@@ -1,0 +1,112 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Editorial Wealth Palette Tokens */
+  --color-canvas: #F8F7F3;
+  --color-surface: #FFFFFF;
+  --color-forest-950: #0A2E1A;
+  --color-forest-900: #14532D;
+  --color-forest-800: #166534;
+  --color-forest-700: #15803D;
+  --color-gold-600: #A37B32;
+  --color-gold-500: #B88E3F;
+  --color-gold-400: #D2AD62;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    background-color: #F8F7F3;
+    color: #18201C;
+  }
+
+  html.dark {
+    background-color: #0B100E;
+    color: #ECF2EE;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom sleek range inputs for interactive wealth sliders */
+input[type="range"].wealth-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 5px;
+  border-radius: 9999px;
+  background: #E4E1D8;
+  outline: none;
+}
+
+html.dark input[type="range"].wealth-slider {
+  background: #23302B;
+}
+
+input[type="range"].wealth-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: #14532D;
+  border: 2.5px solid #FFFFFF;
+  box-shadow: 0 1px 4px rgba(10, 46, 26, 0.25);
+  cursor: pointer;
+  transition: transform 0.15s ease, background-color 0.15s ease;
+}
+
+html.dark input[type="range"].wealth-slider::-webkit-slider-thumb {
+  background: #34D399;
+  border: 2.5px solid #0B100E;
+}
+
+input[type="range"].wealth-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.12);
+}
+
+input[type="range"].wealth-slider::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: #14532D;
+  border: 2.5px solid #FFFFFF;
+  box-shadow: 0 1px 4px rgba(10, 46, 26, 0.25);
+  cursor: pointer;
+}
+
+html.dark input[type="range"].wealth-slider::-moz-range-thumb {
+  background: #34D399;
+  border: 2.5px solid #0B100E;
+}
+
+/* Safe area padding utility for mobile bottom bar */
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+/* Hide horizontal scrollbar while keeping swipe ergonomics */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

@@ -1,0 +1,6 @@
+{
+  "name": "GlidePath",
+  "description": "Goal-based personal finance and wealth management workspace with segregated portfolios, annual SIP step-ups, Equity-to-Debt glide paths, annual rebalancing, and AI-powered CAMS transaction extraction.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

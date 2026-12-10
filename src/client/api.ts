@@ -1,0 +1,175 @@
+import type {
+  CamsExtractionResponse,
+  DashboardSummary,
+  FolioGoalMappingDoc,
+  GoalDoc,
+  GoalProjectionResult,
+  HoldingDoc,
+  InvestmentDoc,
+  PortfolioSnapshotDoc,
+  RedemptionDoc,
+  UserSettingsDoc,
+} from '../shared/types.ts';
+
+async function request<T>(url: string, options?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    ...options,
+    headers: {
+      ...(options?.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
+      ...(options?.headers ?? {}),
+    },
+  });
+  if (!res.ok) {
+    let message = `Request failed (${res.status})`;
+    try {
+      const errBody = await res.json();
+      if (errBody?.error) message = String(errBody.error);
+    } catch {
+      // ignore json parse failure
+    }
+    throw new Error(message);
+  }
+  return (await res.json()) as T;
+}
+
+export interface SettingsResponse extends UserSettingsDoc {
+  storageMode: 'mongodb' | 'local';
+  geminiConfigured: boolean;
+}
+
+export const api = {
+  getDashboard: () => request<DashboardSummary>('/api/dashboard'),
+
+  listGoals: () => request<GoalDoc[]>('/api/goals'),
+  createGoal: (payload: Partial<GoalDoc>) =>
+    request<GoalDoc>('/api/goals', { method: 'POST', body: JSON.stringify(payload) }),
+  updateGoal: (id: string, payload: Partial<GoalDoc>) =>
+    request<GoalDoc>(`/api/goals/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  deleteGoal: (id: string) =>
+    request<{ deleted: boolean }>(`/api/goals/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  getGoalProjection: (id: string) =>
+    request<GoalProjectionResult>(`/api/goals/${encodeURIComponent(id)}/projection`),
+
+  listInvestments: (goalId?: string) =>
+    request<InvestmentDoc[]>(
+      goalId ? `/api/investments?goalId=${encodeURIComponent(goalId)}` : '/api/investments'
+    ),
+  createInvestment: (payload: Omit<InvestmentDoc, '_id'>) =>
+    request<InvestmentDoc>('/api/investments', { method: 'POST', body: JSON.stringify(payload) }),
+  updateInvestment: (id: string, payload: Partial<InvestmentDoc>) =>
+    request<InvestmentDoc>(`/api/investments/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  deleteInvestment: (id: string) =>
+    request<{ deleted: boolean }>(`/api/investments/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+
+  listRedemptions: (goalId?: string) =>
+    request<RedemptionDoc[]>(
+      goalId ? `/api/redemptions?goalId=${encodeURIComponent(goalId)}` : '/api/redemptions'
+    ),
+  createRedemption: (payload: Omit<RedemptionDoc, '_id'>) =>
+    request<RedemptionDoc>('/api/redemptions', { method: 'POST', body: JSON.stringify(payload) }),
+  updateRedemption: (id: string, payload: Partial<RedemptionDoc>) =>
+    request<RedemptionDoc>(`/api/redemptions/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  deleteRedemption: (id: string) =>
+    request<{ deleted: boolean }>(`/api/redemptions/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+
+  upsertHolding: (payload: Partial<HoldingDoc>) =>
+    request<HoldingDoc>('/api/holdings', { method: 'PUT', body: JSON.stringify(payload) }),
+
+  listFolioMappings: () => request<FolioGoalMappingDoc[]>('/api/folio-mappings'),
+  upsertFolioMapping: (payload: Omit<FolioGoalMappingDoc, '_id'>) =>
+    request<FolioGoalMappingDoc>('/api/folio-mappings', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  deleteFolioMapping: (id: string) =>
+    request<{ deleted: boolean }>(`/api/folio-mappings/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+
+  listSnapshots: () => request<PortfolioSnapshotDoc[]>('/api/snapshots'),
+  createSnapshot: (payload: {
+    year: number;
+    label: string;
+    benchmarkReturnPercent: number;
+    notes: string;
+  }) =>
+    request<PortfolioSnapshotDoc>('/api/snapshots', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  deleteSnapshot: (id: string) =>
+    request<{ deleted: boolean }>(`/api/snapshots/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+
+  getSettings: () => request<SettingsResponse>('/api/settings'),
+  updateSettings: (payload: Partial<UserSettingsDoc>) =>
+    request<SettingsResponse>('/api/settings', {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+
+  getCamsSample: () => request<{ sampleText: string }>('/api/cams/sample'),
+  extractCamsPdf: (formData: FormData) =>
+    request<CamsExtractionResponse>('/api/cams/extract', {
+      method: 'POST',
+      body: formData,
+    }),
+  extractCamsText: (statementText: string, model: string) =>
+    request<CamsExtractionResponse>('/api/cams/extract', {
+      method: 'POST',
+      body: JSON.stringify({ statementText, model }),
+    }),
+  importCamsRows: (payload: {
+    rows: Array<{
+      date: string;
+      goalId: string;
+      fundHouse: string;
+      fundType: string;
+      category: string;
+      schemeName: string;
+      folioNumber: string;
+      isin: string;
+      transactionType: string;
+      targetCollection: 'investments' | 'redemptions';
+      amount: number;
+      units: number;
+      nav: number;
+      description: string;
+    }>;
+    portfolios?: Array<{
+      goalId: string;
+      fundHouse: string;
+      fundType: string;
+      category: string;
+      schemeName: string;
+      folioNumber: string;
+      isin: string;
+      latestNav: number;
+      closingUnits: number;
+      marketValue: number;
+    }>;
+    rememberMappings: boolean;
+  }) =>
+    request<{
+      importBatchId: string;
+      investmentsInserted: number;
+      redemptionsInserted: number;
+      mappingsUpdated: number;
+    }>('/api/cams/import', { method: 'POST', body: JSON.stringify(payload) }),
+
+  resetSeedData: () => request<{ reset: boolean }>('/api/admin/reset-seed', { method: 'POST' }),
+};
