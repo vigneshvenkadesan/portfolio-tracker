@@ -61,6 +61,7 @@ export function buildDefaultGlidePath(params: {
   currentAge?: number;
   retirementAge?: number;
   lifeExpectancy?: number;
+  payoutDurationYears?: number;
   equityReturnAssumption: number;
   debtReturnAssumption: number;
 }): GlidePathEntry[] {
@@ -71,14 +72,16 @@ export function buildDefaultGlidePath(params: {
     currentAge,
     retirementAge,
     lifeExpectancy,
+    payoutDurationYears = 1,
     equityReturnAssumption,
     debtReturnAssumption,
   } = params;
 
+  const safePayoutYears = type === 'RETIREMENT' ? 1 : Math.max(1, Math.min(10, Math.round(payoutDurationYears)));
   const endYear =
     type === 'RETIREMENT' && currentAge && lifeExpectancy
       ? startYear + Math.max(targetYear - startYear, lifeExpectancy - currentAge)
-      : targetYear;
+      : targetYear + safePayoutYears - 1;
 
   const totalAccumYears = Math.max(1, targetYear - startYear);
   const rows: GlidePathEntry[] = [];
@@ -126,7 +129,11 @@ export function buildDefaultGlidePath(params: {
       }
     } else {
       const yearsLeft = targetYear - year;
-      if (totalAccumYears <= 3) {
+      if (yearsLeft <= 0) {
+        // Payout / spend years: 100% Debt / Liquid for capital protection
+        equityPercent = 0;
+        debtRet = Math.max(5, Number((debtReturnAssumption - 0.5).toFixed(2)));
+      } else if (totalAccumYears <= 3) {
         equityPercent = 0;
       } else if (yearsLeft <= 2) {
         equityPercent = 0;
@@ -541,7 +548,13 @@ export function calculateGoalProjection(params: {
     currentYear = new Date().getFullYear(),
   } = params;
 
-  const glidePath =
+  const isRetirement = goal.type === 'RETIREMENT';
+  const payoutDurationYears = isRetirement
+    ? Math.max(1, (goal.lifeExpectancy ?? 85) - (goal.retirementAge ?? 60) + 1)
+    : Math.max(1, Math.min(10, Math.round(goal.payoutDurationYears ?? 1)));
+  const hasMultiYearDrawdown = isRetirement || payoutDurationYears > 1;
+
+  const baseGlidePath =
     goal.glidePath && goal.glidePath.length > 0
       ? [...goal.glidePath].sort((a, b) => a.year - b.year)
       : buildDefaultGlidePath({
@@ -551,12 +564,36 @@ export function calculateGoalProjection(params: {
           currentAge: goal.currentAge,
           retirementAge: goal.retirementAge,
           lifeExpectancy: goal.lifeExpectancy,
+          payoutDurationYears,
           equityReturnAssumption: goal.equityReturnAssumption,
           debtReturnAssumption: goal.debtReturnAssumption,
         });
 
-  const inflation = (goal.inflationRate ?? 6) / 100;
-  const isRetirement = goal.type === 'RETIREMENT';
+  // Ensure multi-year non-retirement payout goals always include all payout years (0% equity)
+  const glidePath = [...baseGlidePath];
+  if (!isRetirement && payoutDurationYears > 1) {
+    const requiredEndYear = goal.targetYear + payoutDurationYears - 1;
+    const lastEntry = glidePath[glidePath.length - 1];
+    const lastYear = lastEntry?.year ?? goal.targetYear;
+    for (let y = lastYear + 1; y <= requiredEndYear; y++) {
+      glidePath.push({
+        year: y,
+        age: lastEntry?.age !== undefined ? lastEntry.age + (y - lastYear) : undefined,
+        equityPercent: 0,
+        debtPercent: 100,
+        equityReturnPercent: goal.equityReturnAssumption,
+        debtReturnPercent: Math.max(5, Number((goal.debtReturnAssumption - 0.5).toFixed(2))),
+        actualMonthlySipOverride: null,
+        actualInvestedEquity: null,
+        actualInvestedDebt: null,
+      });
+    }
+  }
+
+  const preInflation = (goal.inflationRate ?? 6) / 100;
+  const postInflation = isRetirement
+    ? (goal.postRetirementInflationRate ?? goal.inflationRate ?? 6) / 100
+    : preInflation;
   const totalActualCorpusToday = Math.max(0, actualEquityValue + actualDebtValue);
 
   // 1. Pre-compute per-year blended returns & inflated target/expenses
@@ -570,27 +607,49 @@ export function calculateGoalProjection(params: {
   );
 
   // 2. Compute required corpus at targetYear
-  //    For Retirement: backward-solve exact corpus needed at start of retirementYear to survive
-  //    every drawdown year through lifeExpectancy without depleting below 0.
-  //    For non-Retirement: inflated target need at targetYear.
+  //    - Retirement (Q_x7kNCMDTA): pre-retirement expenses inflate at preInflation up to targetYear,
+  //      post-retirement expenses inflate at postInflation; backward-solve exact corpus needed at start
+  //      of targetYear to fund every drawdown year through lifeExpectancy without depletion.
+  //    - Non-Retirement Multi-Year Payout (fBPMs7HxBg4, e.g., 4-yr Education / phased Home spend):
+  //      each annual tranche inflates by preInflation up to its payout year; backward-solve exact PV
+  //      needed at start of targetYear while unspent tranches earn safe post-tax debt returns.
+  //    - Non-Retirement One-Time Spend (payoutDurationYears === 1): inflated lump sum at targetYear.
   const targetIdx = Math.max(
     0,
     glidePath.findIndex((g) => g.year === goal.targetYear)
   );
 
+  const yearsToTarget = Math.max(0, goal.targetYear - goal.startYear);
+  const firstYearRetirementExpense = Math.round(
+    goal.baseTargetNeed * Math.pow(1 + preInflation, yearsToTarget)
+  );
+
   const inflatedNeeds = glidePath.map((entry) => {
-    const yearsFromStart = Math.max(0, entry.year - goal.startYear);
-    return goal.baseTargetNeed * Math.pow(1 + inflation, yearsFromStart);
+    if (entry.year <= goal.targetYear) {
+      const yearsFromStart = Math.max(0, entry.year - goal.startYear);
+      return goal.baseTargetNeed * Math.pow(1 + preInflation, yearsFromStart);
+    }
+    const yearsAfterTarget = entry.year - goal.targetYear;
+    return firstYearRetirementExpense * Math.pow(1 + postInflation, yearsAfterTarget);
   });
+
+  // Average post-target nominal & real return (Fisher equation: (1 + r) / (1 + i) - 1)
+  const drawdownReturns = blendedReturns.slice(targetIdx);
+  const avgPostReturn =
+    drawdownReturns.length > 0
+      ? drawdownReturns.reduce((sum, r) => sum + r, 0) / drawdownReturns.length
+      : goal.debtReturnAssumption;
+  const postRetirementRealReturn = Number(
+    (((1 + avgPostReturn / 100) / (1 + postInflation) - 1) * 100).toFixed(2)
+  );
 
   // Backward-solve Minimum Corpus Required for EVERY year
   const minCorpusRequiredByIdx = new Array<number>(glidePath.length).fill(0);
   let requiredRetirementCorpus = inflatedNeeds[targetIdx] ?? goal.baseTargetNeed;
 
-  if (isRetirement) {
-    // At end of final life expectancy year, required remaining corpus is 0
-    // In year i (drawdown): endCorpus_i = (startCorpus_i - expense_i) * (1 + r_i)
-    // Therefore startCorpus_i = expense_i + endCorpus_i / (1 + r_i)
+  if (hasMultiYearDrawdown) {
+    // Drawdown / multi-year payout years (targetIdx .. end):
+    // endCorpus_i = (startCorpus_i - expense_i) * (1 + r_i) => startCorpus_i = expense_i + endCorpus_i / (1 + r_i)
     let neededEndOfYear = 0;
     for (let i = glidePath.length - 1; i >= targetIdx; i--) {
       const r = blendedReturns[i] / 100;
@@ -600,30 +659,27 @@ export function calculateGoalProjection(params: {
     }
     requiredRetirementCorpus = minCorpusRequiredByIdx[targetIdx] ?? 0;
 
-    // For accumulation years prior to retirement, compute minimum corpus trajectory needed
-    // assuming future planned stepped-up SIPs are contributed
+    // Accumulation years prior to targetYear
     let runningMonthlySipForMin = goal.initialMonthlySip;
     const plannedYearlySips: number[] = [];
     for (let i = 0; i < glidePath.length; i++) {
       const entry = glidePath[i];
-      if (i > 0 && entry.year <= goal.targetYear) {
+      if (i > 0 && entry.year < goal.targetYear) {
         const stepUp = getStepUpForYear(goal.stepUpSchedule, entry.year);
         runningMonthlySipForMin = runningMonthlySipForMin * (1 + stepUp / 100);
       }
       plannedYearlySips[i] = entry.year < goal.targetYear ? runningMonthlySipForMin * 12 : 0;
     }
 
-    // Backward discount from retirement target corpus (year targetIdx start) through accumulation
     let neededAtEndOfPrevYear = requiredRetirementCorpus;
     for (let i = targetIdx - 1; i >= 0; i--) {
       const r = blendedReturns[i] / 100;
-      // end_i = (start_i + sip_i) * (1 + r) -> end of year i needs neededAtEndOfPrevYear
       minCorpusRequiredByIdx[i] = neededAtEndOfPrevYear;
       const neededStart = Math.max(0, neededAtEndOfPrevYear / (1 + r) - plannedYearlySips[i]);
       neededAtEndOfPrevYear = neededStart;
     }
   } else {
-    // Non-retirement goal: target corpus at targetYear end = inflatedNeeds[targetIdx]
+    // One-time spend goal (payoutDurationYears === 1): target corpus at targetYear end = inflatedNeeds[targetIdx]
     const goalTargetAmount = inflatedNeeds[targetIdx] ?? goal.baseTargetNeed;
     requiredRetirementCorpus = goalTargetAmount;
 
@@ -647,8 +703,8 @@ export function calculateGoalProjection(params: {
   }
 
   // 2.5 Solve exact Minimum Starting Monthly SIP Required (with tiered step-ups & dynamic blended returns)
-  //     to reach requiredRetirementCorpus by targetYear (accounting for startingCorpus).
-  const accumEndIdx = isRetirement ? Math.max(0, targetIdx - 1) : glidePath.length - 1;
+  //     and compute Existing Corpus Future Value & Net Gap (Freefincal step 4 & 5)
+  const accumEndIdx = hasMultiYearDrawdown ? Math.max(0, targetIdx - 1) : glidePath.length - 1;
   const simulateAccumEndWithStartingSip = (startSip: number): number => {
     let corpus = goal.startingCorpus;
     let mSip = startSip;
@@ -664,8 +720,11 @@ export function calculateGoalProjection(params: {
     return corpus;
   };
 
+  const existingCorpusFutureValue = Math.round(simulateAccumEndWithStartingSip(0));
+  const netCorpusGap = Math.max(0, Math.round(requiredRetirementCorpus - existingCorpusFutureValue));
+
   let minStartingMonthlySipRequired = 0;
-  if (simulateAccumEndWithStartingSip(0) < requiredRetirementCorpus) {
+  if (existingCorpusFutureValue < requiredRetirementCorpus) {
     let lo = 0;
     let hi = Math.max(10000, Math.ceil(requiredRetirementCorpus / 12));
     while (simulateAccumEndWithStartingSip(hi) < requiredRetirementCorpus && hi < 1e9) {
@@ -682,7 +741,7 @@ export function calculateGoalProjection(params: {
     minStartingMonthlySipRequired = Math.ceil(hi);
   }
 
-  // 3. Forward year-by-year projection (Sheet 1 Retirement Calculator + Sheet 2 Asset Allocation)
+  // 3. Forward year-by-year projection (Sheet 1 Calculator + Sheet 2 Asset Allocation)
   const rows: GoalProjectionRow[] = [];
   let runningMonthlySip = goal.initialMonthlySip;
   let runningMinMonthlySip = minStartingMonthlySipRequired;
@@ -693,7 +752,7 @@ export function calculateGoalProjection(params: {
 
   for (let i = 0; i < glidePath.length; i++) {
     const entry = glidePath[i];
-    const isDrawdown = isRetirement && entry.year >= goal.targetYear;
+    const isDrawdown = hasMultiYearDrawdown && entry.year >= goal.targetYear;
     const stepUpPercent =
       i === 0 || isDrawdown ? 0 : getStepUpForYear(goal.stepUpSchedule, entry.year);
 
@@ -854,6 +913,9 @@ export function calculateGoalProjection(params: {
     rows[rows.length - 1];
 
   const targetRow = rows.find((r) => r.year === goal.targetYear) ?? rows[rows.length - 1];
+  const accumLastRow = hasMultiYearDrawdown
+    ? rows[Math.max(0, targetIdx - 1)] ?? targetRow
+    : targetRow;
 
   // 4. Current-Year Corpus & Inflow Rebalancing
   const actualCorpus = Math.max(0, actualEquityValue + actualDebtValue);
@@ -875,23 +937,23 @@ export function calculateGoalProjection(params: {
   const driftThreshold = goal.rebalanceDriftThreshold ?? 5;
   const driftAlert = actualCorpus > 0 && driftPercent >= driftThreshold;
 
-  let actionSummary = 'Portfolio is aligned with this year’s glide path.';
+  let actionSummary = 'On target';
   if (actualCorpus === 0) {
-    actionSummary = 'No holdings recorded yet. Deploy monthly SIP per target split below.';
+    actionSummary = 'No holdings yet';
   } else if (driftAlert && equityDiffValue > 0) {
-    actionSummary = `Equity overweight by ${driftPercent.toFixed(1)}%. Shift ₹${Math.abs(equityDiffValue).toLocaleString('en-IN')} from Equity to Debt (or redirect inflows).`;
+    actionSummary = `Shift ₹${Math.abs(equityDiffValue).toLocaleString('en-IN')} Eq → Debt`;
   } else if (driftAlert && equityDiffValue < 0) {
-    actionSummary = `Equity underweight by ${driftPercent.toFixed(1)}%. Shift ₹${Math.abs(equityDiffValue).toLocaleString('en-IN')} from Debt to Equity (or redirect inflows).`;
+    actionSummary = `Shift ₹${Math.abs(equityDiffValue).toLocaleString('en-IN')} Debt → Eq`;
   }
 
   const plannedMonthlySip = currentRow?.plannedMonthlySip ?? 0;
   const standardEquityMonthlySip = currentRow?.targetEquityMonthlySip ?? 0;
   const standardDebtMonthlySip = currentRow?.targetDebtMonthlySip ?? 0;
 
-  // Drift-correcting inflow split: aim to close corpus gap over the next 12 monthly SIPs without selling
+  // Drift-correcting inflow split: close corpus gap over next 12 monthly SIPs without selling
   let rebalancingEquityMonthlySip = standardEquityMonthlySip;
   let rebalancingDebtMonthlySip = standardDebtMonthlySip;
-  let inflowAdvice = `Invest ₹${standardEquityMonthlySip.toLocaleString('en-IN')}/mo in Equity and ₹${standardDebtMonthlySip.toLocaleString('en-IN')}/mo in Debt.`;
+  let inflowAdvice = `₹${standardEquityMonthlySip.toLocaleString('en-IN')} Eq · ₹${standardDebtMonthlySip.toLocaleString('en-IN')} Debt /mo`;
 
   if (plannedMonthlySip > 0 && actualCorpus > 0 && Math.abs(equityDiffValue) > 1000) {
     const monthlyAdjustment = Math.round(equityDiffValue / 12);
@@ -900,12 +962,7 @@ export function calculateGoalProjection(params: {
       Math.min(plannedMonthlySip, standardEquityMonthlySip - monthlyAdjustment)
     );
     rebalancingDebtMonthlySip = Math.max(0, plannedMonthlySip - rebalancingEquityMonthlySip);
-
-    if (equityDiffValue > 0) {
-      inflowAdvice = `To rebalance via inflows without paying exit load/LTCG, tilt next 12 SIPs to ₹${rebalancingEquityMonthlySip.toLocaleString('en-IN')}/mo Equity and ₹${rebalancingDebtMonthlySip.toLocaleString('en-IN')}/mo Debt.`;
-    } else {
-      inflowAdvice = `To catch up on target equity via inflows, tilt next 12 SIPs to ₹${rebalancingEquityMonthlySip.toLocaleString('en-IN')}/mo Equity and ₹${rebalancingDebtMonthlySip.toLocaleString('en-IN')}/mo Debt.`;
-    }
+    inflowAdvice = `Tilt SIP: ₹${rebalancingEquityMonthlySip.toLocaleString('en-IN')} Eq · ₹${rebalancingDebtMonthlySip.toLocaleString('en-IN')} Debt /mo`;
   }
 
   const rebalancing: CurrentRebalancingStatus = {
@@ -938,8 +995,13 @@ export function calculateGoalProjection(params: {
     rows,
     minStartingMonthlySipRequired,
     requiredRetirementCorpus: Math.round(requiredRetirementCorpus),
-    projectedCorpusAtTarget: targetRow?.actualOrAnchoredCorpus ?? 0,
-    inflatedTargetAtGoalYear: targetRow?.inflatedTargetNeed ?? goal.baseTargetNeed,
+    projectedCorpusAtTarget: accumLastRow?.actualOrAnchoredCorpus ?? 0,
+    inflatedTargetAtGoalYear: Math.round(requiredRetirementCorpus),
+    firstYearRetirementExpense,
+    postRetirementRealReturn,
+    existingCorpusFutureValue,
+    netCorpusGap,
+    payoutDurationYears,
     currentFundingRatio: currentRow?.goalFundingRatio ?? 0,
     depletionYear,
     rebalancing,

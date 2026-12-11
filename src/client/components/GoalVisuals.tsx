@@ -541,19 +541,19 @@ export function computeAllEnrichedGoals(
 
     let status: GoalStatusKey = 'ON_TRACK';
     let statusLabel = 'On Track';
-    let statusDescription = 'Current investments and planned SIPs are progressing on schedule.';
+    let statusDescription = 'On pace';
 
     if (projection.depletionYear !== null || projectedCoveragePercent < 93) {
       status = 'NEEDS_ATTENTION';
-      statusLabel = 'Needs Attention';
+      statusLabel = 'Attention';
       statusDescription =
         projection.depletionYear !== null
-          ? `Projected retirement drawdown depletes by ${projection.depletionYear}.`
-          : `Projected corpus covers ${projectedCoveragePercent.toFixed(0)}% of inflated target.`;
+          ? `Depletes ${projection.depletionYear}`
+          : `${projectedCoveragePercent.toFixed(0)}% of target`;
     } else if (projectedCoveragePercent >= 108 || completionPercent >= 100) {
       status = 'AHEAD';
-      statusLabel = 'Ahead of Schedule';
-      statusDescription = `Projected to finish ${Math.round(projectedCoveragePercent - 100)}% ahead of target corpus.`;
+      statusLabel = 'Ahead';
+      statusDescription = `+${Math.round(projectedCoveragePercent - 100)}% surplus`;
     }
 
     const additionalMonthlySipNeeded =
@@ -621,15 +621,15 @@ export function generateWealthInsights(
     const gap = Math.abs(g.surplusOrShortfall);
     insights.push({
       id: `shortfall-${g.goal._id}`,
-      title: `${g.goal.name} needs a funding boost`,
-      category: 'Funding Gap',
+      title: `${g.goal.name} · ${formatINR(gap, currencyFormat)} gap`,
+      category: 'Shortfall',
       tone: 'warning',
-      what: `At your current SIP of ${formatINR(g.plannedMonthlySip, currencyFormat)}/mo, your ${g.goal.name} corpus is projected to fall short by ${formatINR(gap, currencyFormat)} by ${g.goal.targetYear}.`,
-      why: `Inflation at ${g.goal.inflationRate}% compounds your future need to ${formatINR(g.targetCorpus, currencyFormat)}, leaving a ${Math.max(1, Math.round(100 - g.projectedCoveragePercent))}% funding gap.`,
+      what: `Projected ${g.projectedCoveragePercent.toFixed(0)}% of ${formatINR(g.targetCorpus, currencyFormat)} (${g.goal.targetYear})`,
+      why: '',
       action:
         g.additionalMonthlySipNeeded > 0
-          ? `Increase your monthly SIP by ${formatINR(g.additionalMonthlySipNeeded, 'FULL')}/mo (or raise your annual step-up by 2–3%) to close the shortfall.`
-          : `Review your target timeline or top up with a lump sum inside the Goal Journey simulator.`,
+          ? `+${formatINR(g.additionalMonthlySipNeeded, 'FULL')}/mo SIP`
+          : `Adjust plan`,
       goalId: g.goal._id,
       goalName: g.goal.name,
     });
@@ -646,17 +646,15 @@ export function generateWealthInsights(
     const shiftAmt = Math.abs(g.projection.rebalancing.equityDiffValue);
     insights.push({
       id: `drift-${g.goal._id}`,
-      title: `${g.goal.name} has drifted ${g.driftPercent.toFixed(1)}% off glide path`,
-      category: 'Risk & Rebalancing',
+      title: `${g.goal.name} · ${g.driftPercent.toFixed(1)}% drift`,
+      category: 'Rebalance',
       tone: 'warning',
-      what: `Equity is currently ${g.actualEquityPercent.toFixed(1)}% versus your ${g.projection.rebalancing.year} glide-path target of ${g.targetEquityPercent}%.`,
-      why: overweightEq
-        ? `Carrying excess equity increases downside volatility as you move closer to your ${g.goal.targetYear} milestone.`
-        : `Being underweight equity can slow long-term compounding relative to your planned return assumption.`,
+      what: `Eq ${g.actualEquityPercent.toFixed(0)}% vs ${g.targetEquityPercent}% target`,
+      why: '',
       action:
         g.plannedMonthlySip > 0
-          ? `Redirect upcoming SIPs to ${formatINR(g.projection.rebalancing.rebalancingEquityMonthlySip, 'FULL')}/mo Equity and ${formatINR(g.projection.rebalancing.rebalancingDebtMonthlySip, 'FULL')}/mo Debt to rebalance tax-efficiently without selling.`
-          : `Rebalance ${formatINR(shiftAmt, currencyFormat)} ${overweightEq ? 'from Equity to Debt' : 'from Debt to Equity'} during your annual review.`,
+          ? `SIP: ${formatINR(g.projection.rebalancing.rebalancingEquityMonthlySip, 'FULL')} Eq / ${formatINR(g.projection.rebalancing.rebalancingDebtMonthlySip, 'FULL')} Dt`
+          : `Shift ${formatINR(shiftAmt, currencyFormat)} ${overweightEq ? 'Eq → Dt' : 'Dt → Eq'}`,
       goalId: g.goal._id,
       goalName: g.goal.name,
     });
@@ -672,15 +670,12 @@ export function generateWealthInsights(
     const aheadPct = Math.max(1, Math.round(g.projectedCoveragePercent - 100));
     insights.push({
       id: `ahead-${g.goal._id}`,
-      title: `${g.goal.name} is ${aheadPct}% ahead of target`,
-      category: 'Milestone Momentum',
+      title: `${g.goal.name} · +${aheadPct}% ahead`,
+      category: 'Surplus',
       tone: 'positive',
-      what: `Your ${g.goal.name} portfolio is on pace to reach ${formatINR(g.projectedCorpusAtTarget, currencyFormat)} against a ${formatINR(g.targetCorpus, currencyFormat)} target by ${g.goal.targetYear}.`,
-      why: `Consistent contributions and compounding have built a projected surplus of ${formatINR(Math.max(0, g.surplusOrShortfall), currencyFormat)}.`,
-      action:
-        needingAttention.length > 0
-          ? `Consider channeling part of future SIP step-ups toward ${needingAttention[0].goal.name}, or begin de-risking equity a year early.`
-          : `Stay the course and lock in gains by following the scheduled equity-to-debt glide path.`,
+      what: `${formatINR(g.projectedCorpusAtTarget, currencyFormat)} vs ${formatINR(g.targetCorpus, currencyFormat)} (${g.goal.targetYear})`,
+      why: '',
+      action: `+${formatINR(Math.max(0, g.surplusOrShortfall), currencyFormat)} buffer`,
       goalId: g.goal._id,
       goalName: g.goal.name,
     });
@@ -695,12 +690,12 @@ export function generateWealthInsights(
     const delta = Math.max(0, stepUpCandidate.nextYearMonthlySip - stepUpCandidate.plannedMonthlySip);
     insights.push({
       id: `stepup-${stepUpCandidate.goal._id}`,
-      title: `Next annual SIP step-up adds ${formatINR(delta, 'FULL')}/mo`,
-      category: 'SIP Discipline',
+      title: `${stepUpCandidate.goal.name} · +${stepUpCandidate.currentStepUpPercent}% step-up`,
+      category: 'Next SIP',
       tone: 'neutral',
-      what: `Your ${stepUpCandidate.goal.name} plan steps up by ${stepUpCandidate.currentStepUpPercent}% next year—from ${formatINR(stepUpCandidate.plannedMonthlySip, 'FULL')}/mo to ${formatINR(stepUpCandidate.nextYearMonthlySip, 'FULL')}/mo.`,
-      why: `Annual SIP step-ups do the heavy lifting against inflation without straining today's cash flow.`,
-      action: `Schedule an automatic SIP top-up reminder aligned with your annual appraisal or financial year reset.`,
+      what: `${formatINR(stepUpCandidate.plannedMonthlySip, 'FULL')} → ${formatINR(stepUpCandidate.nextYearMonthlySip, 'FULL')}/mo`,
+      why: '',
+      action: `+${formatINR(delta, 'FULL')}/mo next year`,
       goalId: stepUpCandidate.goal._id,
       goalName: stepUpCandidate.goal.name,
     });
@@ -713,12 +708,12 @@ export function generateWealthInsights(
   if (nearTermWithEquity) {
     insights.push({
       id: `derisk-${nearTermWithEquity.goal._id}`,
-      title: `Protect ${nearTermWithEquity.goal.name} within ${nearTermWithEquity.yearsRemaining} yrs`,
-      category: 'Capital Protection',
+      title: `${nearTermWithEquity.goal.name} · ${nearTermWithEquity.yearsRemaining}y left`,
+      category: 'De-risk',
       tone: 'warning',
-      what: `${nearTermWithEquity.goal.name} matures in ${nearTermWithEquity.goal.targetYear} and still holds ${nearTermWithEquity.actualEquityPercent.toFixed(0)}% in Equity.`,
-      why: `A sudden market drawdown within 3 years of your goal date can delay or shrink the amount available when you need it.`,
-      action: `Shift equity holdings gradually into short-duration debt or liquid funds to safeguard capital.`,
+      what: `${nearTermWithEquity.actualEquityPercent.toFixed(0)}% Equity with ${nearTermWithEquity.goal.targetYear} target`,
+      why: '',
+      action: `Shift to Debt / Liquid`,
       goalId: nearTermWithEquity.goal._id,
       goalName: nearTermWithEquity.goal.name,
     });

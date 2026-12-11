@@ -162,36 +162,28 @@ export function DashboardView({
 
   return (
     <div className="space-y-10 sm:space-y-12 pb-6">
-      {/* 1. Editorial Hero Header */}
-      <header className="flex flex-col md:flex-row md:items-end justify-between gap-5">
-        <div className="max-w-2xl">
-          <p className="text-[11px] uppercase tracking-[0.18em] font-semibold text-[#14532D] dark:text-emerald-400">
-            Personal Wealth & Life Goals
-          </p>
-          <h1 className="mt-2 text-3xl sm:text-4xl font-display font-semibold tracking-tight text-stone-900 dark:text-stone-50 leading-[1.15]">
-            Your Financial Future
-          </h1>
-          <p className="mt-2.5 text-sm sm:text-base text-stone-600 dark:text-stone-400 leading-relaxed">
-            Every investment has a purpose. Track your journey towards the life you want.
-          </p>
-        </div>
+      {/* 1. Header */}
+      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <h1 className="text-2xl sm:text-3xl font-display font-semibold tracking-tight text-stone-900 dark:text-stone-50">
+          Your Financial Future
+        </h1>
 
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={onNavigateCams}
-            className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium rounded-xl border border-stone-300/90 dark:border-stone-700 bg-white dark:bg-[#131B18] text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800/80 transition-colors whitespace-nowrap"
+            className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-xl border border-stone-300/90 dark:border-stone-700 bg-white dark:bg-[#131B18] text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800/80 transition-colors whitespace-nowrap"
           >
             <UploadCloud className="w-4 h-4 text-[#0F766E] dark:text-teal-400" />
-            Import CAMS
+            Import
           </button>
           <button
             type="button"
             onClick={onOpenNewGoal}
-            className="min-h-[44px] inline-flex items-center gap-2 px-4.5 py-2.5 text-sm font-medium rounded-xl bg-[#14532D] hover:bg-[#0F3F22] dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white transition-colors whitespace-nowrap"
+            className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-xl bg-[#14532D] hover:bg-[#0F3F22] dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white transition-colors whitespace-nowrap"
           >
             <Plus className="w-4 h-4" />
-            Plan New Goal
+            New Goal
           </button>
         </div>
       </header>
@@ -227,14 +219,14 @@ export function DashboardView({
             <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2 pb-5 border-b border-stone-200/80 dark:border-stone-800">
               <div>
                 <p className="text-xs uppercase tracking-[0.14em] text-stone-500 dark:text-stone-400 font-medium">
-                  Total Target Wealth Across All Goals
+                  Total Target Wealth
                 </p>
                 <p className="mt-1.5 text-3xl sm:text-4xl font-display font-semibold tracking-tight tabular-nums text-stone-900 dark:text-stone-50">
                   {formatINR(portfolioOverview.totalTargetWealth, currencyFormat)}
                 </p>
               </div>
               <div className="sm:text-right">
-                <p className="text-xs text-stone-500 dark:text-stone-400">Overall Return</p>
+                <p className="text-xs text-stone-500 dark:text-stone-400">Return</p>
                 <p
                   className={`mt-0.5 text-base font-mono font-semibold tabular-nums ${
                     dashboard.overallReturnPercent >= 0
@@ -252,7 +244,7 @@ export function DashboardView({
 
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-6 gap-y-5">
               <div>
-                <p className="text-xs text-stone-500 dark:text-stone-400">Current Portfolio Value</p>
+                <p className="text-xs text-stone-500 dark:text-stone-400">Current Value</p>
                 <p className="mt-1 text-xl sm:text-2xl font-mono font-semibold tabular-nums text-stone-900 dark:text-stone-50">
                   {formatINR(portfolioOverview.totalCurrentValue, currencyFormat)}
                 </p>
@@ -262,21 +254,20 @@ export function DashboardView({
               </div>
 
               <div>
-                <p className="text-xs text-stone-500 dark:text-stone-400">Remaining to Achieve</p>
+                <p className="text-xs text-stone-500 dark:text-stone-400">Remaining</p>
                 <p className="mt-1 text-xl sm:text-2xl font-mono font-semibold tabular-nums text-[#8F6B28] dark:text-amber-300">
                   {formatINR(portfolioOverview.remainingToAchieve, currencyFormat)}
                 </p>
                 <p className="mt-0.5 text-xs text-stone-500 dark:text-stone-400 tabular-nums">
-                  {formatINR(portfolioOverview.totalMonthlySip, 'FULL')}/mo planned SIP
+                  {formatINR(portfolioOverview.totalMonthlySip, 'FULL')}/mo SIP
                 </p>
               </div>
 
               <div className="col-span-2 sm:col-span-1 pt-4 sm:pt-0 border-t sm:border-t-0 border-stone-200/70 dark:border-stone-800">
-                <p className="text-xs text-stone-500 dark:text-stone-400">Goal Health Status</p>
+                <p className="text-xs text-stone-500 dark:text-stone-400">Health</p>
                 <div className="mt-1.5 space-y-1">
                   <p className="text-sm font-medium text-[#14532D] dark:text-emerald-400 tabular-nums">
-                    {portfolioOverview.onTrackCount}{' '}
-                    {portfolioOverview.onTrackCount === 1 ? 'goal' : 'goals'} on track
+                    {portfolioOverview.onTrackCount} on track
                     {portfolioOverview.aheadCount > 0 && (
                       <span className="text-stone-500 dark:text-stone-400 font-normal">
                         {' '}
@@ -291,8 +282,7 @@ export function DashboardView({
                         : 'text-stone-500 dark:text-stone-400'
                     }`}
                   >
-                    {portfolioOverview.attentionCount}{' '}
-                    {portfolioOverview.attentionCount === 1 ? 'goal' : 'goals'} requiring attention
+                    {portfolioOverview.attentionCount} attention
                   </p>
                 </div>
               </div>
@@ -324,18 +314,13 @@ export function DashboardView({
       </section>
 
       {/* 3. Personal Goal Cards */}
-      <section className="space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
-          <div>
-            <h2 className="text-xl sm:text-2xl font-display font-semibold tracking-tight text-stone-900 dark:text-stone-50">
-              Your Life Goals
-            </h2>
-            <p className="text-sm text-stone-600 dark:text-stone-400 mt-0.5">
-              Select any goal to explore its wealth curve, glide path, SIP step-ups, and rebalancing guidance.
-            </p>
-          </div>
-          <span className="text-xs text-stone-500 dark:text-stone-400 tabular-nums">
-            {enrichedGoals.length} segregated {enrichedGoals.length === 1 ? 'portfolio' : 'portfolios'}
+      <section className="space-y-4">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-xl font-display font-semibold tracking-tight text-stone-900 dark:text-stone-50">
+            Life Goals
+          </h2>
+          <span className="text-xs font-mono text-stone-500 dark:text-stone-400 tabular-nums">
+            {enrichedGoals.length} {enrichedGoals.length === 1 ? 'goal' : 'goals'}
           </span>
         </div>
 
@@ -343,18 +328,15 @@ export function DashboardView({
           <div className="rounded-3xl border border-dashed border-stone-300 dark:border-stone-700 bg-white/70 dark:bg-[#121916] p-10 text-center">
             <Compass className="w-9 h-9 mx-auto text-[#14532D] dark:text-emerald-400 opacity-80" />
             <h3 className="mt-3 text-lg font-display font-semibold text-stone-900 dark:text-stone-100">
-              Begin your first goal plan
+              No goals yet
             </h3>
-            <p className="mt-1 text-sm text-stone-600 dark:text-stone-400 max-w-md mx-auto">
-              Map your retirement, dream home, or children’s education to an inflation-adjusted corpus and automatic equity-to-debt glide path.
-            </p>
             <button
               type="button"
               onClick={onOpenNewGoal}
-              className="mt-5 min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium rounded-xl bg-[#14532D] hover:bg-[#0F3F22] dark:bg-emerald-600 text-white transition-colors"
+              className="mt-4 min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium rounded-xl bg-[#14532D] hover:bg-[#0F3F22] dark:bg-emerald-600 text-white transition-colors"
             >
               <Plus className="w-4 h-4" />
-              Create First Goal
+              New Goal
             </button>
           </div>
         ) : (
@@ -382,8 +364,11 @@ export function DashboardView({
                         <p className="text-[11px] uppercase tracking-[0.12em] text-stone-500 dark:text-stone-400 font-medium">
                           {getGoalCategoryLabel(item.motif)} · {item.goal.targetYear} ·{' '}
                           {item.yearsRemaining === 0
-                            ? 'Due this year'
-                            : `${item.yearsRemaining} ${item.yearsRemaining === 1 ? 'yr' : 'yrs'} left`}
+                            ? 'Due'
+                            : `${item.yearsRemaining}y`}
+                          {item.goal.type !== 'RETIREMENT' && (item.goal.payoutDurationYears ?? 1) > 1
+                            ? ` · ${item.goal.payoutDurationYears}y spend`
+                            : ''}
                         </p>
                         <h3 className="mt-1 text-lg font-display font-semibold text-stone-900 dark:text-stone-50 truncate group-hover:text-[#14532D] dark:group-hover:text-emerald-300 transition-colors">
                           {item.goal.name}
@@ -401,7 +386,7 @@ export function DashboardView({
                           {item.driftAlert && item.currentValue > 0 && (
                             <span className="text-amber-700 dark:text-amber-400">
                               {' '}
-                              · Rebalance ({item.driftPercent.toFixed(1)}% drift)
+                              · {item.driftPercent.toFixed(1)}% drift
                             </span>
                           )}
                         </p>
@@ -414,14 +399,14 @@ export function DashboardView({
                   {/* Portfolio Value vs Target Amount */}
                   <div className="mt-5 pt-4 border-t border-stone-100 dark:border-stone-800/80 grid grid-cols-2 gap-4">
                     <div>
-                      <p className="text-xs text-stone-500 dark:text-stone-400">Current Portfolio</p>
+                      <p className="text-xs text-stone-500 dark:text-stone-400">Current</p>
                       <p className="mt-0.5 text-xl font-mono font-semibold tabular-nums text-stone-900 dark:text-stone-50">
                         {formatINR(item.currentValue, currencyFormat)}
                       </p>
                     </div>
                     <div className="text-right">
                       <p className="text-xs text-stone-500 dark:text-stone-400">
-                        Inflated Target ({item.goal.targetYear})
+                        Target ({item.goal.targetYear})
                       </p>
                       <p className="mt-0.5 text-xl font-mono font-semibold tabular-nums text-stone-700 dark:text-stone-200">
                         {formatINR(item.targetCorpus, currencyFormat)}
@@ -483,10 +468,10 @@ export function DashboardView({
                   {/* Subtle inline attention note when behind schedule */}
                   {needsAttention && (
                     <div className="mt-4 pt-3 border-t border-amber-200/70 dark:border-amber-900/50 flex items-center justify-between gap-2 text-xs text-amber-800 dark:text-amber-300">
-                      <span className="inline-flex items-center gap-1.5">
+                      <span className="inline-flex items-center gap-1.5 font-mono tabular-nums">
                         <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                         {item.additionalMonthlySipNeeded > 0
-                          ? `Add ${formatINR(item.additionalMonthlySipNeeded, 'FULL')}/mo to get back on schedule`
+                          ? `+${formatINR(item.additionalMonthlySipNeeded, 'FULL')}/mo needed`
                           : item.statusDescription}
                       </span>
                       <ArrowRight className="w-3.5 h-3.5 shrink-0 opacity-70 group-hover:translate-x-0.5 transition-transform" />
@@ -499,31 +484,26 @@ export function DashboardView({
         )}
       </section>
 
-      {/* 4. Intelligent Financial Insights Section */}
+      {/* 4. Signals & Next Actions */}
       {insights.length > 0 && (
-        <section className="space-y-5">
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <div className="flex items-center gap-2 text-[11px] uppercase tracking-[0.16em] font-semibold text-[#8F6B28] dark:text-amber-400">
-                <Sparkles className="w-3.5 h-3.5" />
-                Actionable Guidance
-              </div>
-              <h2 className="mt-1 text-xl sm:text-2xl font-display font-semibold tracking-tight text-stone-900 dark:text-stone-50">
-                Financial Insights
-              </h2>
-            </div>
+        <section className="space-y-4">
+          <div className="flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-[#8F6B28] dark:text-amber-400" />
+            <h2 className="text-xl font-display font-semibold tracking-tight text-stone-900 dark:text-stone-50">
+              Actions
+            </h2>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {insights.map((insight) => (
               <article
                 key={insight.id}
-                className="rounded-2xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#121916] p-5 sm:p-6 flex flex-col justify-between gap-4"
+                className="rounded-2xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#121916] p-4 sm:p-5 flex flex-col justify-between gap-3"
               >
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
                     <span
-                      className={`text-[11px] uppercase tracking-[0.14em] font-semibold ${
+                      className={`text-[11px] uppercase tracking-[0.12em] font-semibold ${
                         insight.tone === 'warning'
                           ? 'text-amber-700 dark:text-amber-400'
                           : insight.tone === 'positive'
@@ -533,39 +513,33 @@ export function DashboardView({
                     >
                       {insight.category}
                     </span>
-                    {insight.tone === 'positive' ? (
-                      <TrendingUp className="w-4 h-4 text-[#14532D] dark:text-emerald-400 shrink-0" />
-                    ) : insight.tone === 'warning' ? (
-                      <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-                    ) : (
-                      <Compass className="w-4 h-4 text-[#0F766E] dark:text-teal-400 shrink-0" />
-                    )}
+                    <h3 className="mt-0.5 text-sm font-display font-semibold text-stone-900 dark:text-stone-50 truncate">
+                      {insight.title}
+                    </h3>
+                    <p className="mt-1 text-xs font-mono tabular-nums text-stone-600 dark:text-stone-400">
+                      {insight.what}
+                    </p>
                   </div>
-
-                  <h3 className="text-base font-display font-semibold text-stone-900 dark:text-stone-50">
-                    {insight.title}
-                  </h3>
-
-                  <p className="text-sm text-stone-700 dark:text-stone-300 leading-relaxed">
-                    {insight.what}
-                  </p>
-                  <p className="text-xs text-stone-500 dark:text-stone-400 leading-relaxed">
-                    {insight.why}
-                  </p>
+                  {insight.tone === 'positive' ? (
+                    <TrendingUp className="w-4 h-4 text-[#14532D] dark:text-emerald-400 shrink-0 mt-0.5" />
+                  ) : insight.tone === 'warning' ? (
+                    <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                  ) : (
+                    <Compass className="w-4 h-4 text-[#0F766E] dark:text-teal-400 shrink-0 mt-0.5" />
+                  )}
                 </div>
 
-                <div className="pt-3.5 border-t border-stone-100 dark:border-stone-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <p className="text-xs font-medium text-stone-800 dark:text-stone-200 leading-relaxed">
-                    <span className="text-[#14532D] dark:text-emerald-400">Next step:</span>{' '}
+                <div className="pt-2.5 border-t border-stone-100 dark:border-stone-800/80 flex items-center justify-between gap-2">
+                  <span className="text-xs font-mono font-medium text-stone-800 dark:text-stone-200 tabular-nums truncate">
                     {insight.action}
-                  </p>
+                  </span>
                   {insight.goalId && (
                     <button
                       type="button"
                       onClick={() => onSelectGoal(insight.goalId!)}
                       className="min-h-[36px] inline-flex items-center gap-1 text-xs font-semibold text-[#14532D] dark:text-emerald-400 hover:underline whitespace-nowrap shrink-0"
                     >
-                      Open Goal
+                      Open
                       <ArrowRight className="w-3.5 h-3.5" />
                     </button>
                   )}
@@ -578,17 +552,12 @@ export function DashboardView({
 
       {/* 5. Life Milestones Timeline */}
       {timelineGoals.length > 0 && (
-        <section className="rounded-3xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#121916] p-6 sm:p-8 space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
-            <div>
-              <p className="text-[11px] uppercase tracking-[0.16em] font-semibold text-[#8F6B28] dark:text-amber-400">
-                Chronological Roadmap
-              </p>
-              <h2 className="mt-1 text-xl sm:text-2xl font-display font-semibold tracking-tight text-stone-900 dark:text-stone-50">
-                Life Milestones Timeline
-              </h2>
-            </div>
-            <p className="text-xs text-stone-500 dark:text-stone-400 tabular-nums">
+        <section className="rounded-3xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#121916] p-6 sm:p-8 space-y-5">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-xl font-display font-semibold tracking-tight text-stone-900 dark:text-stone-50">
+              Milestones
+            </h2>
+            <p className="text-xs font-mono text-stone-500 dark:text-stone-400 tabular-nums">
               {timelineGoals[0].goal.targetYear} –{' '}
               {timelineGoals[timelineGoals.length - 1].goal.targetYear}
             </p>
@@ -695,18 +664,18 @@ export function DashboardView({
         <button
           type="button"
           onClick={() => setHoldingsExpanded((v) => !v)}
-          className="w-full min-h-[64px] px-6 py-5 flex items-center justify-between gap-4 text-left hover:bg-stone-50/70 dark:hover:bg-stone-900/40 transition-colors"
+          className="w-full min-h-[60px] px-6 py-4 flex items-center justify-between gap-4 text-left hover:bg-stone-50/70 dark:hover:bg-stone-900/40 transition-colors"
         >
-          <div>
+          <div className="flex items-baseline gap-3">
             <h2 className="text-base font-display font-semibold text-stone-900 dark:text-stone-50">
-              Underlying Mutual Fund Folios & NAV Valuations
+              Folios & NAVs
             </h2>
-            <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5 tabular-nums">
-              {activeHoldingsCount} active holdings across {dashboard.fundHouseExposure.length} fund houses · Update latest NAVs or inspect FIFO cost basis
-            </p>
+            <span className="text-xs font-mono text-stone-500 dark:text-stone-400 tabular-nums">
+              {activeHoldingsCount} active · {dashboard.fundHouseExposure.length} AMCs
+            </span>
           </div>
           <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#14532D] dark:text-emerald-400 shrink-0">
-            {holdingsExpanded ? 'Hide Folios' : 'View & Update NAVs'}
+            {holdingsExpanded ? 'Hide' : 'NAVs'}
             {holdingsExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
           </span>
         </button>

@@ -191,6 +191,7 @@ export function GoalPlannerView({
         ? draftGoal.currentAge + (safeTarget - draftGoal.startYear)
         : draftGoal.retirementAge,
       lifeExpectancy: draftGoal.lifeExpectancy,
+      payoutDurationYears: draftGoal.payoutDurationYears ?? 1,
       equityReturnAssumption: draftGoal.equityReturnAssumption,
       debtReturnAssumption: draftGoal.debtReturnAssumption,
     });
@@ -201,6 +202,20 @@ export function GoalPlannerView({
         : draftGoal.retirementAge,
       glidePath: updatedGlide,
     });
+  };
+
+  const handlePayoutDurationChange = (yrs: number) => {
+    if (!draftGoal || draftGoal.type === 'RETIREMENT') return;
+    const safeYrs = Math.max(1, Math.min(10, Math.round(yrs)));
+    const updatedGlide = buildDefaultGlidePath({
+      type: draftGoal.type,
+      startYear: draftGoal.startYear,
+      targetYear: draftGoal.targetYear,
+      payoutDurationYears: safeYrs,
+      equityReturnAssumption: draftGoal.equityReturnAssumption,
+      debtReturnAssumption: draftGoal.debtReturnAssumption,
+    });
+    patchDraft({ payoutDurationYears: safeYrs, glidePath: updatedGlide });
   };
 
   const updateGlideRowByYear = (year: number, patch: Partial<GlidePathEntry>) => {
@@ -236,9 +251,7 @@ export function GoalPlannerView({
       actualInvestedEquity: eqVal,
       actualInvestedDebt: debtVal,
     });
-    setSaveMessage(
-      `Synced live holdings (Eq ${formatINR(eqVal, 'FULL')} · Debt ${formatINR(debtVal, 'FULL')}) into ${yr} review row. Click Save Goal Plan to persist.`
-    );
+    setSaveMessage(`${yr} holdings synced · Save to commit`);
   };
 
   const handleRegenerateGlidePath = () => {
@@ -250,6 +263,7 @@ export function GoalPlannerView({
       currentAge: draftGoal.currentAge,
       retirementAge: draftGoal.retirementAge,
       lifeExpectancy: draftGoal.lifeExpectancy,
+      payoutDurationYears: draftGoal.payoutDurationYears ?? 1,
       equityReturnAssumption: draftGoal.equityReturnAssumption,
       debtReturnAssumption: draftGoal.debtReturnAssumption,
     });
@@ -263,7 +277,7 @@ export function GoalPlannerView({
     try {
       await api.updateGoal(draftGoal._id, draftGoal);
       setHasUnsavedChanges(false);
-      setSaveMessage('Goal plan & annual review actuals saved to database');
+      setSaveMessage('Saved');
       await onRefresh();
     } finally {
       setSaving(false);
@@ -380,7 +394,7 @@ export function GoalPlannerView({
 
   return (
     <div className="space-y-8 pb-8">
-      {/* Top Breadcrumb + Goal Switcher + Save Actions */}
+      {/* Top Bar + Goal Switcher */}
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <button
@@ -389,7 +403,7 @@ export function GoalPlannerView({
             className="min-h-[40px] inline-flex items-center gap-1.5 text-xs font-medium text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100 transition-colors"
           >
             <ArrowLeft className="w-4 h-4" />
-            All Goals Overview
+            Overview
           </button>
 
           <div className="flex items-center gap-2 shrink-0">
@@ -397,10 +411,10 @@ export function GoalPlannerView({
               <button
                 type="button"
                 onClick={handleResetChanges}
-                className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121916] text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 whitespace-nowrap"
+                className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121916] text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 whitespace-nowrap"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                Reset What-If
+                Reset
               </button>
             )}
             <button
@@ -410,7 +424,7 @@ export function GoalPlannerView({
               className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-xl bg-[#14532D] hover:bg-[#0F3F22] dark:bg-emerald-600 dark:hover:bg-emerald-500 disabled:opacity-45 text-white transition-colors whitespace-nowrap"
             >
               <Save className="w-3.5 h-3.5" />
-              {saving ? 'Saving...' : 'Save Goal Plan'}
+              {saving ? 'Saving...' : 'Save'}
             </button>
             <button
               type="button"
@@ -418,7 +432,7 @@ export function GoalPlannerView({
               className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121916] text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 whitespace-nowrap"
             >
               <Plus className="w-3.5 h-3.5" />
-              New Goal
+              Goal
             </button>
           </div>
         </div>
@@ -432,7 +446,7 @@ export function GoalPlannerView({
                 key={g._id}
                 type="button"
                 onClick={() => onSelectGoal(g._id)}
-                className={`min-h-[42px] px-4 py-2 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 transition-colors border ${
+                className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 transition-colors border ${
                   selected
                     ? 'border-[#14532D] dark:border-emerald-500 bg-[#14532D] dark:bg-emerald-600 text-white'
                     : 'border-stone-200 dark:border-stone-800 bg-white dark:bg-[#121916] text-stone-700 dark:text-stone-300 hover:border-stone-300 dark:hover:border-stone-700'
@@ -446,28 +460,32 @@ export function GoalPlannerView({
       </div>
 
       {saveMessage && (
-        <div className="px-4 py-3 rounded-2xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/30 flex items-center gap-2 text-xs font-medium text-[#14532D] dark:text-emerald-300">
+        <div className="px-4 py-2.5 rounded-2xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/30 flex items-center gap-2 text-xs font-medium text-[#14532D] dark:text-emerald-300">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           {saveMessage}
         </div>
       )}
 
       {/* A. GOAL SUMMARY HERO */}
-      <section className="rounded-3xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#121916] p-6 sm:p-8 space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-5">
-          <div className="flex items-start gap-4">
-            <GoalIllustration motif={motif} size={58} />
+      <section className="rounded-3xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#121916] p-6 sm:p-8 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-4">
+            <GoalIllustration motif={motif} size={52} />
             <div>
-              <p className="text-[11px] uppercase tracking-[0.14em] text-stone-500 dark:text-stone-400 font-medium">
-                {getGoalCategoryLabel(motif)} · Target {draftGoal.targetYear} ·{' '}
-                {yearsRemaining === 0 ? 'Due this year' : `${yearsRemaining} years remaining`} ·{' '}
-                {draftGoal.inflationRate}% inflation
+              <p className="text-xs font-mono text-stone-500 dark:text-stone-400 tabular-nums">
+                {getGoalCategoryLabel(motif)} · {draftGoal.targetYear} · {yearsRemaining}y ·{' '}
+                {draftGoal.inflationRate}% inf
+                {draftGoal.type === 'RETIREMENT'
+                  ? ` / ${draftGoal.postRetirementInflationRate ?? draftGoal.inflationRate}% post`
+                  : (draftGoal.payoutDurationYears ?? 1) > 1
+                    ? ` · ${draftGoal.payoutDurationYears}-yr spend`
+                    : ' · 1-time'}
               </p>
-              <h1 className="mt-1 text-2xl sm:text-3xl font-display font-semibold tracking-tight text-stone-900 dark:text-stone-50">
+              <h1 className="mt-0.5 text-2xl sm:text-3xl font-display font-semibold tracking-tight text-stone-900 dark:text-stone-50">
                 {draftGoal.name}
               </h1>
               <p
-                className={`mt-1 text-sm font-medium ${
+                className={`mt-0.5 text-xs font-semibold ${
                   status === 'NEEDS_ATTENTION'
                     ? 'text-amber-700 dark:text-amber-400'
                     : status === 'AHEAD'
@@ -477,115 +495,123 @@ export function GoalPlannerView({
               >
                 {statusLabel}
                 {projection.depletionYear !== null && (
-                  <span> · Corpus depletes in {projection.depletionYear}</span>
+                  <span> · Depletes {projection.depletionYear}</span>
                 )}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-4 self-start sm:self-center">
-            <CompactProgressRing percent={completionPercent} status={status} size={66} strokeWidth={6} />
-            <div className="text-xs">
-              <p className="text-stone-500 dark:text-stone-400">Funded Today</p>
-              <p className="font-mono font-semibold text-base text-stone-900 dark:text-stone-100 tabular-nums">
+          <div className="flex items-center gap-3.5 self-start sm:self-center">
+            <CompactProgressRing percent={completionPercent} status={status} size={60} strokeWidth={5.5} />
+            <div className="text-xs font-mono tabular-nums">
+              <p className="font-semibold text-base text-stone-900 dark:text-stone-100">
                 {completionPercent.toFixed(1)}%
               </p>
-              <p className="text-[11px] text-stone-500 dark:text-stone-400 tabular-nums">
-                {projectedCoverage.toFixed(0)}% projected
+              <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                {projectedCoverage.toFixed(0)}% proj
               </p>
             </div>
           </div>
         </div>
 
-        <div className="grid grid-cols-2 lg:grid-cols-5 gap-x-6 gap-y-5 pt-5 border-t border-stone-200/80 dark:border-stone-800">
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-x-6 gap-y-4 pt-5 border-t border-stone-200/80 dark:border-stone-800">
           <div>
-            <p className="text-xs text-stone-500 dark:text-stone-400">
-              {draftGoal.type === 'RETIREMENT' ? 'Required Corpus' : 'Inflated Target'}
-            </p>
-            <p className="mt-1 text-lg sm:text-xl font-mono font-semibold tabular-nums text-stone-900 dark:text-stone-50">
+            <p className="text-[11px] text-stone-500 dark:text-stone-400">Target Corpus</p>
+            <p className="mt-0.5 text-lg sm:text-xl font-mono font-semibold tabular-nums text-stone-900 dark:text-stone-50">
               {formatINR(targetCorpus, currencyFormat)}
             </p>
-            <p className="text-[11px] text-stone-500 dark:text-stone-400 tabular-nums">
-              {formatINR(draftGoal.baseTargetNeed, currencyFormat)} today
+            <p className="text-[11px] font-mono text-stone-500 dark:text-stone-400 tabular-nums">
+              {formatINR(draftGoal.baseTargetNeed, currencyFormat)}
+              {draftGoal.type === 'RETIREMENT' || (draftGoal.payoutDurationYears ?? 1) > 1 ? '/yr' : ''} today
             </p>
           </div>
 
           <div>
-            <p className="text-xs text-stone-500 dark:text-stone-400">Current Portfolio</p>
-            <p className="mt-1 text-lg sm:text-xl font-mono font-semibold tabular-nums text-stone-900 dark:text-stone-50">
+            <p className="text-[11px] text-stone-500 dark:text-stone-400">Current Value</p>
+            <p className="mt-0.5 text-lg sm:text-xl font-mono font-semibold tabular-nums text-stone-900 dark:text-stone-50">
               {formatINR(currentValue, currencyFormat)}
             </p>
-            <p className="text-[11px] text-stone-500 dark:text-stone-400 tabular-nums">
-              {formatINR(netInvested, currencyFormat)} invested
+            <p className="text-[11px] font-mono text-stone-500 dark:text-stone-400 tabular-nums">
+              {formatINR(netInvested, currencyFormat)} net
             </p>
           </div>
 
           <div>
-            <p className="text-xs text-stone-500 dark:text-stone-400">Projected Future Value</p>
-            <p className="mt-1 text-lg sm:text-xl font-mono font-semibold tabular-nums text-[#14532D] dark:text-emerald-400">
+            <p className="text-[11px] text-stone-500 dark:text-stone-400">Projected ({draftGoal.targetYear})</p>
+            <p className="mt-0.5 text-lg sm:text-xl font-mono font-semibold tabular-nums text-[#14532D] dark:text-emerald-400">
               {formatINR(projection.projectedCorpusAtTarget, currencyFormat)}
             </p>
-            <p className="text-[11px] text-stone-500 dark:text-stone-400 tabular-nums">
-              by {draftGoal.targetYear}
-            </p>
-          </div>
-
-          <div>
-            <p className="text-xs text-stone-500 dark:text-stone-400">
-              {surplusOrShortfall >= 0 ? 'Expected Surplus' : 'Expected Shortfall'}
-            </p>
             <p
-              className={`mt-1 text-lg sm:text-xl font-mono font-semibold tabular-nums ${
+              className={`text-[11px] font-mono tabular-nums ${
                 surplusOrShortfall >= 0
                   ? 'text-[#0F766E] dark:text-teal-400'
                   : 'text-amber-700 dark:text-amber-400'
               }`}
             >
-              {formatINR(Math.abs(surplusOrShortfall), currencyFormat)}
-            </p>
-            <p className="text-[11px] text-stone-500 dark:text-stone-400">
-              {surplusOrShortfall >= 0 ? 'Above inflated goal' : 'Actionable via SIP'}
+              {formatINR(surplusOrShortfall, currencyFormat, { signed: true })}
             </p>
           </div>
 
-          <div className="col-span-2 lg:col-span-1">
-            <p className="text-xs text-stone-500 dark:text-stone-400">Monthly SIP vs Min Req</p>
-            <p className="mt-1 text-lg sm:text-xl font-mono font-semibold tabular-nums text-stone-900 dark:text-stone-50">
-              {formatINR(currentMonthlySip, 'FULL')}
+          <div>
+            <p className="text-[11px] text-stone-500 dark:text-stone-400">
+              {draftGoal.type === 'RETIREMENT' ? '1st-Yr Exp · Real Ret' : 'Existing FV · Gap'}
             </p>
-            <p className="text-[11px] text-stone-500 dark:text-stone-400 tabular-nums">
-              Min req: {formatINR(currentRow?.minMonthlySipRequired ?? projection.minStartingMonthlySipRequired, 'FULL')}/mo
+            <p className="mt-0.5 text-lg sm:text-xl font-mono font-semibold tabular-nums text-stone-900 dark:text-stone-50">
+              {draftGoal.type === 'RETIREMENT'
+                ? formatINR(projection.firstYearRetirementExpense, currencyFormat)
+                : formatINR(projection.existingCorpusFutureValue, currencyFormat)}
             </p>
+            <p className="text-[11px] font-mono text-stone-500 dark:text-stone-400 tabular-nums">
+              {draftGoal.type === 'RETIREMENT'
+                ? `Real ${projection.postRetirementRealReturn >= 0 ? '+' : ''}${projection.postRetirementRealReturn.toFixed(2)}%`
+                : `Gap ${formatINR(projection.netCorpusGap, currencyFormat)}`}
+            </p>
+          </div>
+
+          <div className="col-span-2 lg:col-span-1 flex items-center justify-between lg:block">
+            <div>
+              <p className="text-[11px] text-stone-500 dark:text-stone-400">Monthly SIP / Min</p>
+              <p className="mt-0.5 text-lg sm:text-xl font-mono font-semibold tabular-nums text-stone-900 dark:text-stone-50">
+                {formatINR(currentMonthlySip, 'FULL')}
+              </p>
+              <p className="text-[11px] font-mono text-stone-500 dark:text-stone-400 tabular-nums">
+                Min {formatINR(currentRow?.minMonthlySipRequired ?? projection.minStartingMonthlySipRequired, 'FULL')}
+              </p>
+            </div>
+            {draftGoal.initialMonthlySip < projection.minStartingMonthlySipRequired && (
+              <button
+                type="button"
+                onClick={() => patchDraft({ initialMonthlySip: projection.minStartingMonthlySipRequired })}
+                className="lg:mt-1.5 min-h-[32px] px-2.5 py-1 rounded-lg bg-[#EEF5F0] dark:bg-emerald-950/50 text-[#14532D] dark:text-emerald-300 text-[11px] font-medium hover:bg-[#E1EFE6] whitespace-nowrap"
+              >
+                Apply Min
+              </button>
+            )}
           </div>
         </div>
       </section>
 
       {/* B. WEALTH JOURNEY CHART + LIVE WHAT-IF SIMULATOR */}
-      <section className="rounded-3xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#121916] p-6 sm:p-8 space-y-6">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <p className="text-[11px] uppercase tracking-[0.16em] font-semibold text-[#14532D] dark:text-emerald-400">
-              Wealth Trajectory
-            </p>
-            <h2 className="mt-1 text-xl font-display font-semibold text-stone-900 dark:text-stone-50">
-              Year-by-Year Wealth Journey
-            </h2>
-          </div>
+      <section className="rounded-3xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#121916] p-6 sm:p-8 space-y-5">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <h2 className="text-lg font-display font-semibold text-stone-900 dark:text-stone-50">
+            Wealth Curve
+          </h2>
 
           <div className="flex flex-wrap items-center gap-2">
             <div className="inline-flex items-center p-1 rounded-xl bg-stone-100 dark:bg-stone-900 border border-stone-200/70 dark:border-stone-800">
               {(
                 [
-                  { id: 'PORTFOLIO', label: 'Portfolio Value' },
-                  { id: 'TARGET_VS_PROJECTED', label: 'Target vs Projected' },
-                  { id: 'EQUITY_VS_DEBT', label: 'Equity vs Debt' },
+                  { id: 'PORTFOLIO', label: 'Corpus' },
+                  { id: 'TARGET_VS_PROJECTED', label: 'Target vs Proj' },
+                  { id: 'EQUITY_VS_DEBT', label: 'Eq / Debt' },
                 ] as const
               ).map((mode) => (
                 <button
                   key={mode.id}
                   type="button"
                   onClick={() => setChartMode(mode.id)}
-                  className={`min-h-[36px] px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
+                  className={`min-h-[34px] px-3 py-1 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
                     chartMode === mode.id
                       ? 'bg-white dark:bg-[#18221E] text-stone-900 dark:text-stone-50 shadow-xs'
                       : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
@@ -599,7 +625,7 @@ export function GoalPlannerView({
             <button
               type="button"
               onClick={() => setShowSimulator((v) => !v)}
-              className={`min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-xl border transition-colors whitespace-nowrap ${
+              className={`min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-xl border transition-colors whitespace-nowrap ${
                 showSimulator
                   ? 'border-[#14532D] dark:border-emerald-600 bg-[#EEF5F0] dark:bg-emerald-950/40 text-[#14532D] dark:text-emerald-300'
                   : 'border-stone-200 dark:border-stone-800 text-stone-600 dark:text-stone-400'
@@ -743,23 +769,52 @@ export function GoalPlannerView({
 
         {/* Live What-If Simulator Sliders */}
         {showSimulator && (
-          <div className="pt-5 border-t border-stone-200/80 dark:border-stone-800 space-y-4">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-xs font-semibold text-stone-800 dark:text-stone-200 flex items-center gap-1.5">
+          <div className="pt-4 border-t border-stone-200/80 dark:border-stone-800 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-stone-800 dark:text-stone-200 inline-flex items-center gap-1.5">
                 <Sparkles className="w-3.5 h-3.5 text-[#8F6B28] dark:text-amber-400" />
-                Live Scenario Simulator — adjust sliders to test impact before saving
-              </p>
-              {hasUnsavedChanges && (
-                <span className="text-[11px] font-medium text-amber-700 dark:text-amber-400">
-                  Unsaved simulation active
-                </span>
+                Simulator
+              </span>
+              {draftGoal.type !== 'RETIREMENT' ? (
+                <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-stone-100 dark:bg-stone-900">
+                  {[1, 2, 3, 4].map((yrs) => (
+                    <button
+                      key={yrs}
+                      type="button"
+                      onClick={() => handlePayoutDurationChange(yrs)}
+                      className={`min-h-[30px] px-2.5 py-1 text-[11px] font-mono font-medium rounded-lg transition-colors ${
+                        (draftGoal.payoutDurationYears ?? 1) === yrs
+                          ? 'bg-white dark:bg-[#18221E] text-stone-900 dark:text-stone-50 shadow-xs'
+                          : 'text-stone-600 dark:text-stone-400'
+                      }`}
+                    >
+                      {yrs === 1 ? '1-Time' : `${yrs}y Spend`}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <div className="flex items-center gap-2 text-xs font-mono tabular-nums">
+                  <span className="text-stone-500 dark:text-stone-400">Post-Ret Inf</span>
+                  <input
+                    type="number"
+                    min={3}
+                    max={10}
+                    step={0.5}
+                    value={draftGoal.postRetirementInflationRate ?? draftGoal.inflationRate}
+                    onChange={(e) =>
+                      patchDraft({ postRetirementInflationRate: Number(e.target.value) || 6 })
+                    }
+                    className="w-16 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#0E1412] px-2 py-1 text-right text-xs"
+                  />
+                  <span className="text-stone-500">%</span>
+                </div>
               )}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-5 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 text-xs">
               <div>
-                <div className="flex justify-between mb-1.5">
-                  <span className="text-stone-600 dark:text-stone-400">Starting SIP</span>
+                <div className="flex justify-between mb-1">
+                  <span className="text-stone-500 dark:text-stone-400">SIP</span>
                   <span className="font-mono font-semibold tabular-nums text-stone-900 dark:text-stone-100">
                     {formatINR(draftGoal.initialMonthlySip, 'FULL')}
                   </span>
@@ -776,8 +831,8 @@ export function GoalPlannerView({
               </div>
 
               <div>
-                <div className="flex justify-between mb-1.5">
-                  <span className="text-stone-600 dark:text-stone-400">Tier 1 Step-Up</span>
+                <div className="flex justify-between mb-1">
+                  <span className="text-stone-500 dark:text-stone-400">Step-Up</span>
                   <span className="font-mono font-semibold tabular-nums text-stone-900 dark:text-stone-100">
                     {primaryStepUp}%
                   </span>
@@ -794,8 +849,8 @@ export function GoalPlannerView({
               </div>
 
               <div>
-                <div className="flex justify-between mb-1.5">
-                  <span className="text-stone-600 dark:text-stone-400">Equity Return</span>
+                <div className="flex justify-between mb-1">
+                  <span className="text-stone-500 dark:text-stone-400">Equity Ret</span>
                   <span className="font-mono font-semibold tabular-nums text-stone-900 dark:text-stone-100">
                     {draftGoal.equityReturnAssumption.toFixed(1)}%
                   </span>
@@ -812,8 +867,8 @@ export function GoalPlannerView({
               </div>
 
               <div>
-                <div className="flex justify-between mb-1.5">
-                  <span className="text-stone-600 dark:text-stone-400">Inflation Rate</span>
+                <div className="flex justify-between mb-1">
+                  <span className="text-stone-500 dark:text-stone-400">Inflation</span>
                   <span className="font-mono font-semibold tabular-nums text-stone-900 dark:text-stone-100">
                     {draftGoal.inflationRate.toFixed(1)}%
                   </span>
@@ -830,8 +885,8 @@ export function GoalPlannerView({
               </div>
 
               <div>
-                <div className="flex justify-between mb-1.5">
-                  <span className="text-stone-600 dark:text-stone-400">Target Year</span>
+                <div className="flex justify-between mb-1">
+                  <span className="text-stone-500 dark:text-stone-400">Target Yr</span>
                   <span className="font-mono font-semibold tabular-nums text-stone-900 dark:text-stone-100">
                     {draftGoal.targetYear}
                   </span>
@@ -851,74 +906,32 @@ export function GoalPlannerView({
         )}
       </section>
 
-      {/* C. EQUITY-TO-DEBT GLIDE PATH (Multi-Block + Year-by-Year Editor) */}
-      <section className="rounded-3xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#121916] p-6 sm:p-8 space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-          <div>
-            <p className="text-[11px] uppercase tracking-[0.16em] font-semibold text-[#0F766E] dark:text-teal-400">
-              Risk Protection Curve
-            </p>
-            <h2 className="mt-1 text-xl font-display font-semibold text-stone-900 dark:text-stone-50">
-              Equity-to-Debt Glide Path
+      {/* C. EQUITY-TO-DEBT GLIDE PATH */}
+      <section className="rounded-3xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#121916] p-6 sm:p-8 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+            <h2 className="text-lg font-display font-semibold text-stone-900 dark:text-stone-50">
+              Glide Path
             </h2>
-            <p className="mt-1 text-sm text-stone-600 dark:text-stone-400 max-w-2xl">
-              Multi-block step-down allocation from growth Equity into capital-preserving Debt, feeding its blended Portfolio Return % directly into your Goal Calculator.
-            </p>
+            <span className="text-xs font-mono tabular-nums text-stone-500 dark:text-stone-400">
+              {firstEntry?.year}: {firstEntry?.equityPercent ?? 0}E/{firstEntry?.debtPercent ?? 100}D →{' '}
+              {midEntry?.year}: {midEntry?.equityPercent ?? 0}E/{midEntry?.debtPercent ?? 100}D →{' '}
+              {targetEntry?.year}: {targetEntry?.equityPercent ?? 0}E/{targetEntry?.debtPercent ?? 100}D
+            </span>
           </div>
           <button
             type="button"
             onClick={() => setShowGlideEditor((v) => !v)}
-            className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-xl border border-stone-300 dark:border-stone-700 text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 whitespace-nowrap shrink-0"
+            className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-xl border border-stone-300 dark:border-stone-700 text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 whitespace-nowrap shrink-0"
           >
             <Layers className="w-3.5 h-3.5" />
-            {showGlideEditor ? 'Close Glide Editor' : 'Customize Glide Blocks'}
+            {showGlideEditor ? 'Done' : 'Edit Blocks'}
             {showGlideEditor ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
           </button>
         </div>
 
-        {/* Plain-English 3-Phase Narrative */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div className="rounded-2xl bg-[#FAF9F6] dark:bg-[#0E1412] border border-stone-200/70 dark:border-stone-800/80 p-4">
-            <p className="text-[11px] uppercase tracking-[0.12em] font-semibold text-[#14532D] dark:text-emerald-400">
-              1 · Early Growth ({firstEntry?.year})
-            </p>
-            <p className="mt-1.5 text-lg font-mono font-semibold tabular-nums text-stone-900 dark:text-stone-100">
-              {firstEntry?.equityPercent ?? 0}% Equity / {firstEntry?.debtPercent ?? 100}% Debt
-            </p>
-            <p className="mt-1 text-xs text-stone-600 dark:text-stone-400 leading-relaxed">
-              Maximizes compounding while your horizon has room to absorb market volatility.
-            </p>
-          </div>
-
-          <div className="rounded-2xl bg-[#FAF9F6] dark:bg-[#0E1412] border border-stone-200/70 dark:border-stone-800/80 p-4">
-            <p className="text-[11px] uppercase tracking-[0.12em] font-semibold text-[#0F766E] dark:text-teal-400">
-              2 · Mid-Journey Transition ({midEntry?.year})
-            </p>
-            <p className="mt-1.5 text-lg font-mono font-semibold tabular-nums text-stone-900 dark:text-stone-100">
-              {midEntry?.equityPercent ?? 0}% Equity / {midEntry?.debtPercent ?? 100}% Debt
-            </p>
-            <p className="mt-1 text-xs text-stone-600 dark:text-stone-400 leading-relaxed">
-              Steps down in disciplined 5–10% blocks so gains lock in steadily over time.
-            </p>
-          </div>
-
-          <div className="rounded-2xl bg-[#FAF9F6] dark:bg-[#0E1412] border border-stone-200/70 dark:border-stone-800/80 p-4">
-            <p className="text-[11px] uppercase tracking-[0.12em] font-semibold text-[#8F6B28] dark:text-amber-400">
-              3 · Goal Readiness ({targetEntry?.year})
-            </p>
-            <p className="mt-1.5 text-lg font-mono font-semibold tabular-nums text-stone-900 dark:text-stone-100">
-              {targetEntry?.equityPercent ?? 0}% Equity / {targetEntry?.debtPercent ?? 100}% Debt
-            </p>
-            <p className="mt-1 text-xs text-stone-600 dark:text-stone-400 leading-relaxed">
-              {draftGoal.type === 'RETIREMENT'
-                ? 'Starts drawdown at a balanced bucket, stepping down to 0% equity in late retirement.'
-                : 'Preserves accumulated capital in fixed income ahead of your goal withdrawal.'}
-            </p>
-          </div>
-        </div>
-
         {/* Glide Path Stepped Area Chart */}
-        <div className="h-60 w-full">
+        <div className="h-56 w-full">
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart data={journeyChartData} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
               <CartesianGrid strokeDasharray="3 3" strokeOpacity={0.14} vertical={false} />
@@ -1179,26 +1192,21 @@ export function GoalPlannerView({
         )}
       </section>
 
-      {/* D. SIP STRATEGY & E. ANNUAL REBALANCING (2-Column Balanced Editorial Grid) */}
+      {/* D. SIP STRATEGY & E. REBALANCING */}
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
         {/* D. SIP STRATEGY */}
-        <section className="rounded-3xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#121916] p-6 sm:p-7 flex flex-col justify-between gap-6">
+        <section className="rounded-3xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#121916] p-6 sm:p-7 flex flex-col justify-between gap-5">
           <div className="space-y-5">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <p className="text-[11px] uppercase tracking-[0.16em] font-semibold text-[#14532D] dark:text-emerald-400">
-                  Contribution Plan
-                </p>
-                <h2 className="mt-1 text-xl font-display font-semibold text-stone-900 dark:text-stone-50">
-                  SIP Step-Up Strategy
-                </h2>
-              </div>
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-lg font-display font-semibold text-stone-900 dark:text-stone-50">
+                SIP Plan
+              </h2>
               <button
                 type="button"
                 onClick={() => setShowStepUpEditor((v) => !v)}
-                className="min-h-[38px] px-3 py-1.5 text-xs font-medium rounded-xl border border-stone-300 dark:border-stone-700 text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 whitespace-nowrap"
+                className="min-h-[36px] px-3 py-1.5 text-xs font-medium rounded-xl border border-stone-300 dark:border-stone-700 text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 whitespace-nowrap"
               >
-                {showStepUpEditor ? 'Done Editing' : 'Edit Tiers & Params'}
+                {showStepUpEditor ? 'Done' : 'Edit'}
               </button>
             </div>
 
@@ -1423,20 +1431,15 @@ export function GoalPlannerView({
           )}
         </section>
 
-        {/* E. ANNUAL REBALANCING */}
-        <section className="rounded-3xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#121916] p-6 sm:p-7 flex flex-col justify-between gap-6">
+        {/* E. REBALANCING */}
+        <section className="rounded-3xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#121916] p-6 sm:p-7 flex flex-col justify-between gap-5">
           <div className="space-y-5">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <p className="text-[11px] uppercase tracking-[0.16em] font-semibold text-[#8F6B28] dark:text-amber-400">
-                  Portfolio Discipline ({reb.year})
-                </p>
-                <h2 className="mt-1 text-xl font-display font-semibold text-stone-900 dark:text-stone-50">
-                  Annual Rebalancing
-                </h2>
-              </div>
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-lg font-display font-semibold text-stone-900 dark:text-stone-50">
+                Rebalance ({reb.year})
+              </h2>
               <span
-                className={`text-xs font-semibold tabular-nums ${
+                className={`text-xs font-mono font-semibold tabular-nums ${
                   reb.driftAlert
                     ? 'text-amber-700 dark:text-amber-400'
                     : 'text-[#14532D] dark:text-emerald-400'
@@ -1446,121 +1449,96 @@ export function GoalPlannerView({
               </span>
             </div>
 
-            {/* Visual Target vs Actual Equity/Debt Comparison */}
-            <div className="space-y-4">
+            {/* Target vs Actual Split Bars */}
+            <div className="space-y-3.5">
               <div>
-                <div className="flex justify-between text-xs mb-1.5 tabular-nums">
-                  <span className="font-medium text-stone-700 dark:text-stone-300">
-                    Target Allocation ({reb.year})
-                  </span>
-                  <span className="font-mono text-stone-600 dark:text-stone-400">
-                    Equity {reb.targetEquityPercent}% · Debt {reb.targetDebtPercent}%
+                <div className="flex justify-between text-xs mb-1.5 font-mono tabular-nums">
+                  <span className="font-sans text-stone-600 dark:text-stone-400">Target</span>
+                  <span className="text-stone-800 dark:text-stone-200">
+                    {reb.targetEquityPercent}E / {reb.targetDebtPercent}D
                   </span>
                 </div>
-                <div className="h-3 w-full rounded-full bg-stone-100 dark:bg-stone-800 overflow-hidden flex">
+                <div className="h-2.5 w-full rounded-full bg-stone-100 dark:bg-stone-800 overflow-hidden flex">
                   <div
-                    className="h-full bg-[#14532D]/85 dark:bg-emerald-500/85 transition-all"
+                    className="h-full bg-[#14532D]/85 dark:bg-emerald-500/85"
                     style={{ width: `${reb.targetEquityPercent}%` }}
                   />
                   <div
-                    className="h-full bg-[#B88E3F]/80 transition-all"
+                    className="h-full bg-[#B88E3F]/80"
                     style={{ width: `${reb.targetDebtPercent}%` }}
                   />
                 </div>
               </div>
 
               <div>
-                <div className="flex justify-between text-xs mb-1.5 tabular-nums">
-                  <span className="font-medium text-stone-700 dark:text-stone-300">
-                    Actual Holdings ({formatINR(reb.actualCorpus, currencyFormat)})
+                <div className="flex justify-between text-xs mb-1.5 font-mono tabular-nums">
+                  <span className="font-sans text-stone-600 dark:text-stone-400">
+                    Actual · {formatINR(reb.actualCorpus, currencyFormat)}
                   </span>
-                  <span className="font-mono text-stone-600 dark:text-stone-400">
-                    Equity {reb.actualEquityPercent.toFixed(1)}% · Debt {reb.actualDebtPercent.toFixed(1)}%
+                  <span className="text-stone-800 dark:text-stone-200">
+                    {reb.actualEquityPercent.toFixed(1)}E / {reb.actualDebtPercent.toFixed(1)}D
                   </span>
                 </div>
-                <div className="h-3 w-full rounded-full bg-stone-100 dark:bg-stone-800 overflow-hidden flex">
+                <div className="h-2.5 w-full rounded-full bg-stone-100 dark:bg-stone-800 overflow-hidden flex">
                   <div
-                    className={`h-full transition-all ${
-                      reb.driftAlert ? 'bg-amber-500' : 'bg-[#0F766E] dark:bg-teal-400'
-                    }`}
+                    className={reb.driftAlert ? 'h-full bg-amber-500' : 'h-full bg-[#0F766E] dark:bg-teal-400'}
                     style={{ width: `${reb.actualEquityPercent}%` }}
                   />
                   <div
-                    className="h-full bg-stone-400/70 dark:bg-stone-600 transition-all"
+                    className="h-full bg-stone-400/70 dark:bg-stone-600"
                     style={{ width: `${reb.actualDebtPercent}%` }}
                   />
                 </div>
               </div>
             </div>
 
-            {/* Corpus Rebalancing Recommendation */}
+            {/* Action Callout */}
             <div
-              className={`rounded-2xl p-4 border ${
+              className={`rounded-2xl px-4 py-3 border flex items-center gap-2.5 text-xs font-mono tabular-nums ${
                 reb.driftAlert
-                  ? 'border-amber-200 dark:border-amber-900/60 bg-amber-50/60 dark:bg-amber-950/25'
-                  : 'border-stone-200/80 dark:border-stone-800 bg-[#FAF9F6] dark:bg-[#0E1412]'
+                  ? 'border-amber-200 dark:border-amber-900/60 bg-amber-50/60 dark:bg-amber-950/25 text-amber-800 dark:text-amber-300'
+                  : 'border-stone-200/80 dark:border-stone-800 bg-[#FAF9F6] dark:bg-[#0E1412] text-[#14532D] dark:text-emerald-400'
               }`}
             >
-              <div className="flex items-start gap-2.5">
-                {reb.driftAlert ? (
-                  <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-                ) : (
-                  <CheckCircle2 className="w-4 h-4 text-[#14532D] dark:text-emerald-400 shrink-0 mt-0.5" />
-                )}
-                <div className="text-xs leading-relaxed">
-                  <p className="font-semibold text-stone-900 dark:text-stone-100">
-                    Corpus Rebalancing Guidance
-                  </p>
-                  <p className="mt-1 text-stone-700 dark:text-stone-300">{reb.actionSummary}</p>
-                </div>
-              </div>
+              {reb.driftAlert ? (
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+              ) : (
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+              )}
+              <span className="font-semibold">{reb.actionSummary}</span>
             </div>
 
-            {/* Tax-Efficient Inflow Rebalancing */}
-            <div className="rounded-2xl p-4 border border-stone-200/80 dark:border-stone-800 bg-[#FAF9F6] dark:bg-[#0E1412] space-y-3">
-              <p className="text-xs font-semibold text-stone-900 dark:text-stone-100">
-                Tax-Efficient Inflow Split (Next 12 Monthly SIPs)
-              </p>
-              <div className="grid grid-cols-2 gap-3 tabular-nums">
-                <div className="p-3 rounded-xl bg-white dark:bg-[#131B18] border border-stone-200/70 dark:border-stone-800">
-                  <span className="text-[11px] text-stone-500 dark:text-stone-400">Equity SIP</span>
-                  <p className="mt-0.5 text-base font-mono font-semibold text-[#14532D] dark:text-emerald-400">
-                    {formatINR(reb.rebalancingEquityMonthlySip, 'FULL')}/mo
-                  </p>
-                </div>
-                <div className="p-3 rounded-xl bg-white dark:bg-[#131B18] border border-stone-200/70 dark:border-stone-800">
-                  <span className="text-[11px] text-stone-500 dark:text-stone-400">Debt SIP</span>
-                  <p className="mt-0.5 text-base font-mono font-semibold text-[#8F6B28] dark:text-amber-300">
-                    {formatINR(reb.rebalancingDebtMonthlySip, 'FULL')}/mo
-                  </p>
-                </div>
+            {/* Inflow SIP Split */}
+            <div className="grid grid-cols-2 gap-3 tabular-nums">
+              <div className="p-3.5 rounded-2xl bg-[#FAF9F6] dark:bg-[#0E1412] border border-stone-200/70 dark:border-stone-800">
+                <span className="text-[11px] text-stone-500 dark:text-stone-400">Equity SIP</span>
+                <p className="mt-0.5 text-base font-mono font-semibold text-[#14532D] dark:text-emerald-400">
+                  {formatINR(reb.rebalancingEquityMonthlySip, 'FULL')}/mo
+                </p>
               </div>
-              <p className="text-xs text-stone-600 dark:text-stone-400 leading-relaxed">
-                {reb.inflowAdvice}
-              </p>
+              <div className="p-3.5 rounded-2xl bg-[#FAF9F6] dark:bg-[#0E1412] border border-stone-200/70 dark:border-stone-800">
+                <span className="text-[11px] text-stone-500 dark:text-stone-400">Debt SIP</span>
+                <p className="mt-0.5 text-base font-mono font-semibold text-[#8F6B28] dark:text-amber-300">
+                  {formatINR(reb.rebalancingDebtMonthlySip, 'FULL')}/mo
+                </p>
+              </div>
             </div>
           </div>
         </section>
       </div>
 
-      {/* F. TWO-SHEET GOAL CALCULATOR & ASSET ALLOCATION REBALANCING LEDGER */}
+      {/* F. TWO-SHEET WORKBOOK */}
       <section className="rounded-3xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#121916] overflow-hidden">
-        <div className="px-6 py-5 border-b border-stone-200/80 dark:border-stone-800 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="px-6 py-4 border-b border-stone-200/80 dark:border-stone-800 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <button
             type="button"
             onClick={() => setShowSheetWorkbook((v) => !v)}
-            className="flex items-start gap-3 text-left"
+            className="flex items-center gap-2.5 text-left"
           >
-            <Table2 className="w-5 h-5 text-[#14532D] dark:text-emerald-400 shrink-0 mt-0.5" />
-            <div>
-              <h2 className="text-base sm:text-lg font-display font-semibold text-stone-900 dark:text-stone-50">
-                Year-by-Year Goal Plan & Asset Allocation Sheet
-              </h2>
-              <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5 tabular-nums">
-                Linked 2-sheet engine ({projection.rows[0]?.year} –{' '}
-                {projection.rows[projection.rows.length - 1]?.year}) · Edit actual yearly SIPs & record invested Equity/Debt balances for annual rebalancing
-              </p>
-            </div>
+            <Table2 className="w-4.5 h-4.5 text-[#14532D] dark:text-emerald-400 shrink-0" />
+            <h2 className="text-base font-display font-semibold text-stone-900 dark:text-stone-50">
+              Yearly Plan ({projection.rows[0]?.year}–{projection.rows[projection.rows.length - 1]?.year})
+            </h2>
           </button>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -1570,24 +1548,24 @@ export function GoalPlannerView({
                   <button
                     type="button"
                     onClick={() => setSheetTab('CALCULATOR')}
-                    className={`min-h-[36px] px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
+                    className={`min-h-[34px] px-3 py-1 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
                       sheetTab === 'CALCULATOR'
                         ? 'bg-white dark:bg-[#18221E] text-stone-900 dark:text-stone-50 shadow-xs'
                         : 'text-stone-600 dark:text-stone-400'
                     }`}
                   >
-                    1 · Goal Calculator
+                    1 · Calculator
                   </button>
                   <button
                     type="button"
                     onClick={() => setSheetTab('ALLOCATION')}
-                    className={`min-h-[36px] px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
+                    className={`min-h-[34px] px-3 py-1 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
                       sheetTab === 'ALLOCATION'
                         ? 'bg-white dark:bg-[#18221E] text-stone-900 dark:text-stone-50 shadow-xs'
                         : 'text-stone-600 dark:text-stone-400'
                     }`}
                   >
-                    2 · Asset Allocation & Rebalancing
+                    2 · Allocation
                   </button>
                 </div>
 
@@ -1595,10 +1573,10 @@ export function GoalPlannerView({
                   <button
                     type="button"
                     onClick={handleSyncLiveHoldingsToCurrentYear}
-                    className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-xl border border-[#14532D]/30 dark:border-emerald-700/60 bg-[#EEF5F0] dark:bg-emerald-950/40 text-[#14532D] dark:text-emerald-300 hover:bg-[#E1EFE6] transition-colors whitespace-nowrap"
+                    className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded-xl border border-[#14532D]/30 dark:border-emerald-700/60 bg-[#EEF5F0] dark:bg-emerald-950/40 text-[#14532D] dark:text-emerald-300 hover:bg-[#E1EFE6] transition-colors whitespace-nowrap"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
-                    Sync {currentYear} Holdings
+                    Sync {currentYear}
                   </button>
                 )}
               </>
@@ -1607,9 +1585,9 @@ export function GoalPlannerView({
             <button
               type="button"
               onClick={() => setShowSheetWorkbook((v) => !v)}
-              className="min-h-[36px] px-2.5 text-xs font-medium text-stone-500 hover:text-stone-900 dark:hover:text-stone-100 inline-flex items-center gap-1"
+              aria-label={showSheetWorkbook ? 'Collapse table' : 'Expand table'}
+              className="min-h-[36px] min-w-[36px] text-stone-500 hover:text-stone-900 dark:hover:text-stone-100 inline-flex items-center justify-center"
             >
-              {showSheetWorkbook ? 'Collapse' : 'Expand'}
               {showSheetWorkbook ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
             </button>
           </div>

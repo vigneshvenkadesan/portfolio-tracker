@@ -36,12 +36,12 @@ const NAV_ITEMS: Array<{
   mobileLabel: string;
   icon: React.ComponentType<{ className?: string }>;
 }> = [
-  { id: 'overview', label: 'Financial Future', mobileLabel: 'Overview', icon: Compass },
-  { id: 'goals', label: 'Goal Journey', mobileLabel: 'Goals', icon: Target },
-  { id: 'cams', label: 'Import CAMS AI', mobileLabel: 'Import', icon: FileUp },
-  { id: 'transactions', label: 'Transactions', mobileLabel: 'Ledger', icon: ArrowLeftRight },
-  { id: 'review', label: 'Annual Review', mobileLabel: 'Review', icon: CalendarCheck },
-  { id: 'settings', label: 'Preferences', mobileLabel: 'Settings', icon: Settings },
+  { id: 'overview', label: 'Overview', mobileLabel: 'Overview', icon: Compass },
+  { id: 'goals', label: 'Goals', mobileLabel: 'Goals', icon: Target },
+  { id: 'cams', label: 'Import', mobileLabel: 'Import', icon: FileUp },
+  { id: 'transactions', label: 'Ledger', mobileLabel: 'Ledger', icon: ArrowLeftRight },
+  { id: 'review', label: 'Review', mobileLabel: 'Review', icon: CalendarCheck },
+  { id: 'settings', label: 'Settings', mobileLabel: 'Settings', icon: Settings },
 ];
 
 const MOBILE_TABS: NavTab[] = ['overview', 'goals', 'cams', 'transactions', 'settings'];
@@ -189,7 +189,7 @@ export default function App() {
             className="w-full min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-[#14532D] hover:bg-[#0F3F22] dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-xs font-medium transition-colors"
           >
             <Plus className="w-4 h-4" />
-            Plan New Goal
+            New Goal
           </button>
 
           <div className="flex items-center justify-between gap-2 pt-1">

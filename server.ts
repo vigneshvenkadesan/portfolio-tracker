@@ -6,14 +6,25 @@ import { createServer as createViteServer } from 'vite';
 import { repository } from './src/server/db/repository.ts';
 import apiRouter from './src/server/routes/api.ts';
 
-async function startServer(): Promise<void> {
-  const mode = await repository.init();
-  console.log(`[GlidePath] Data layer ready (${mode === 'mongodb' ? 'MongoDB' : 'Local JSON Store'})`);
+function resolvePort(): number {
+  const portFlagIndex = process.argv.indexOf('--port');
+  if (portFlagIndex !== -1 && process.argv[portFlagIndex + 1]) {
+    const parsed = Number(process.argv[portFlagIndex + 1]);
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+  return Number(process.env.PORT) || 3000;
+}
 
+async function startServer(): Promise<void> {
   const app = express();
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '5mb' }));
   app.use(express.urlencoded({ extended: true, limit: '5mb' }));
+
+  let storageMode: 'mongodb' | 'local' = 'local';
+  app.get('/api/health', (_req, res) => {
+    res.json({ status: 'ok', storageMode });
+  });
 
   app.use('/api', apiRouter);
 
@@ -21,19 +32,26 @@ async function startServer(): Promise<void> {
   const distDir = path.resolve(process.cwd(), 'dist');
 
   if (isProd && fs.existsSync(distDir)) {
+    storageMode = await repository.init();
     app.use(express.static(distDir));
     app.get('/{*splat}', (_req, res) => {
       res.sendFile(path.join(distDir, 'index.html'));
     });
   } else {
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
-      appType: 'spa',
-    });
+    const [mode, vite] = await Promise.all([
+      repository.init(),
+      createViteServer({
+        server: { middlewareMode: true },
+        appType: 'spa',
+      }),
+    ]);
+    storageMode = mode;
     app.use(vite.middlewares);
   }
 
-  const port = Number(process.env.PORT) || 3000;
+  console.log(`[GlidePath] Data layer ready (${storageMode === 'mongodb' ? 'MongoDB' : 'Local JSON Store'})`);
+
+  const port = resolvePort();
   app.listen(port, '0.0.0.0', () => {
     console.log(`[GlidePath] Listening on http://0.0.0.0:${port}`);
   });

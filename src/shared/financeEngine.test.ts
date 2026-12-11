@@ -268,3 +268,117 @@ test('2-sheet retirement pattern solves min monthly SIP, steps down allocation b
   assert.equal(res.rows.find((r) => r.year === 2041)?.stepUpPercent, 7);
 });
 
+test('Freefincal multi-year payout (4-yr education) and retirement post-retirement inflation & real return', () => {
+  // 1) 4-year education goal (2025 -> 2035 start, 4 payout years: 2035..2038)
+  const eduGlide = buildDefaultGlidePath({
+    type: 'EDUCATION',
+    startYear: 2025,
+    targetYear: 2035,
+    payoutDurationYears: 4,
+    equityReturnAssumption: 11,
+    debtReturnAssumption: 6.5,
+  });
+
+  // Glide path spans 2025..2038 (14 rows), with 0% equity in final 2 accum years and all 4 payout years
+  assert.equal(eduGlide.length, 14);
+  assert.equal(eduGlide.find((g) => g.year === 2035)?.equityPercent, 0);
+  assert.equal(eduGlide.find((g) => g.year === 2038)?.equityPercent, 0);
+
+  const eduGoal: GoalDoc = {
+    _id: 'edu-4yr',
+    name: 'UG Degree',
+    type: 'EDUCATION',
+    startYear: 2025,
+    targetYear: 2035,
+    startingCorpus: 200000,
+    initialMonthlySip: 10000,
+    baseTargetNeed: 500000, // ₹5L/yr today
+    inflationRate: 10,
+    payoutDurationYears: 4,
+    stepUpSchedule: [{ fromYear: 2025, toYear: 2035, stepUpPercent: 8 }],
+    equityReturnAssumption: 11,
+    debtReturnAssumption: 6.5,
+    rebalanceDriftThreshold: 5,
+    glidePath: eduGlide,
+    createdAt: '2025-01-01',
+    updatedAt: '2025-01-01',
+  };
+
+  const eduRes = calculateGoalProjection({
+    goal: eduGoal,
+    actualAnnualInflowsByYear: {},
+    actualEquityValue: 0,
+    actualDebtValue: 0,
+    currentYear: 2025,
+  });
+
+  assert.equal(eduRes.payoutDurationYears, 4);
+  assert.equal(eduRes.rows.filter((r) => r.phase === 'DRAWDOWN').length, 4);
+  assert.ok(eduRes.existingCorpusFutureValue > 200000);
+  assert.ok(eduRes.requiredRetirementCorpus > eduRes.firstYearRetirementExpense * 3.5);
+
+  // Funding at solved minStartingMonthlySipRequired must survive all 4 payout years without depletion
+  const fullyFundedEdu = calculateGoalProjection({
+    goal: { ...eduGoal, initialMonthlySip: eduRes.minStartingMonthlySipRequired },
+    actualAnnualInflowsByYear: {},
+    actualEquityValue: 0,
+    actualDebtValue: 0,
+    currentYear: 2025,
+  });
+  assert.equal(fullyFundedEdu.depletionYear, null);
+
+  // 2) Retirement with lower post-retirement inflation (7% pre, 5% post)
+  const retGlide = buildDefaultGlidePath({
+    type: 'RETIREMENT',
+    startYear: 2025,
+    targetYear: 2045,
+    currentAge: 35,
+    retirementAge: 55,
+    lifeExpectancy: 85,
+    equityReturnAssumption: 11,
+    debtReturnAssumption: 7,
+  });
+  const baseRetGoal: GoalDoc = {
+    _id: 'ret-inf',
+    name: 'Retirement',
+    type: 'RETIREMENT',
+    startYear: 2025,
+    targetYear: 2045,
+    currentAge: 35,
+    retirementAge: 55,
+    lifeExpectancy: 85,
+    startingCorpus: 1000000,
+    initialMonthlySip: 50000,
+    baseTargetNeed: 900000,
+    inflationRate: 7,
+    postRetirementInflationRate: 7,
+    stepUpSchedule: [{ fromYear: 2025, toYear: 2045, stepUpPercent: 8 }],
+    equityReturnAssumption: 11,
+    debtReturnAssumption: 7,
+    rebalanceDriftThreshold: 5,
+    glidePath: retGlide,
+    createdAt: '2025-01-01',
+    updatedAt: '2025-01-01',
+  };
+  const retHighPost = calculateGoalProjection({
+    goal: baseRetGoal,
+    actualAnnualInflowsByYear: {},
+    actualEquityValue: 0,
+    actualDebtValue: 0,
+    currentYear: 2025,
+  });
+  const retLowerPost = calculateGoalProjection({
+    goal: { ...baseRetGoal, postRetirementInflationRate: 5 },
+    actualAnnualInflowsByYear: {},
+    actualEquityValue: 0,
+    actualDebtValue: 0,
+    currentYear: 2025,
+  });
+
+  // Same 1st-year retirement expense, but lower post-retirement inflation yields higher real return & lower corpus needed
+  assert.equal(retHighPost.firstYearRetirementExpense, retLowerPost.firstYearRetirementExpense);
+  assert.ok(retLowerPost.postRetirementRealReturn > retHighPost.postRetirementRealReturn);
+  assert.ok(retLowerPost.requiredRetirementCorpus < retHighPost.requiredRetirementCorpus);
+});
+
+

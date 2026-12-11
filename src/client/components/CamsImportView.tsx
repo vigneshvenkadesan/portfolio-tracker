@@ -344,27 +344,18 @@ export function CamsImportView({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div>
-          <p className="text-[11px] uppercase tracking-[0.16em] font-semibold text-[#14532D] dark:text-emerald-400">
-            Statement Ingestion
-          </p>
-          <h1 className="mt-1 text-2xl sm:text-3xl font-display font-semibold tracking-tight text-stone-900 dark:text-stone-50">
-            Import CAMS / MFCentral Statement
-          </h1>
-          <p className="mt-1 text-sm text-stone-600 dark:text-stone-400">
-            Upload password-protected or unlocked CAS PDFs, review every extracted portfolio balance, tag each folio to its target Goal, and commit transactions atomically.
-          </p>
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={handleLoadSample}
-            className="min-h-[42px] px-4 py-2 text-xs font-medium rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121916] text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors whitespace-nowrap shrink-0"
-          >
-            Load Sample CAS Statement
-          </button>
-        </div>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <h1 className="text-2xl sm:text-3xl font-display font-semibold tracking-tight text-stone-900 dark:text-stone-50">
+          Import CAMS
+        </h1>
+        <button
+          type="button"
+          onClick={handleLoadSample}
+          className="min-h-[42px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121916] text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors whitespace-nowrap shrink-0"
+        >
+          <FileText className="w-3.5 h-3.5" />
+          Sample
+        </button>
       </div>
 
       {importSuccess && (
@@ -403,7 +394,7 @@ export function CamsImportView({
                   : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
               }`}
             >
-              Upload CAS PDF
+              PDF
             </button>
             <button
               type="button"
@@ -414,16 +405,16 @@ export function CamsImportView({
                   : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
               }`}
             >
-              Paste Statement Text
+              Text
             </button>
           </div>
 
-          <div className="flex items-center gap-3 text-xs">
+          <div className="flex items-center gap-2.5 text-xs">
             <label
               htmlFor="cams-model"
               className="text-slate-600 dark:text-slate-400 whitespace-nowrap"
             >
-              Extraction Model
+              Model
             </label>
             <select
               id="cams-model"
@@ -431,8 +422,8 @@ export function CamsImportView({
               onChange={(e) => setModel(e.target.value)}
               className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-600"
             >
-              <option value="gemini-4-hydrogen">Gemini Flash (Recommended)</option>
-              <option value="gemini-3.5-flash-lite">Gemini Flash Lite (Fastest)</option>
+              <option value="gemini-4-hydrogen">Gemini Flash</option>
+              <option value="gemini-3.5-flash-lite">Gemini Flash Lite</option>
             </select>
           </div>
         </div>
@@ -482,10 +473,10 @@ export function CamsImportView({
                 ) : (
                   <div className="mt-3">
                     <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
-                      Drop your CAMS, KFintech, or MFCentral CAS PDF here
+                      Drop CAMS / MFCentral PDF
                     </p>
                     <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                      Supports password-protected digital PDFs & printed/flattened PDFs up to 15 MB · Decrypted strictly in RAM
+                      Protected or unlocked · Max 15 MB
                     </p>
                   </div>
                 )}
@@ -497,7 +488,7 @@ export function CamsImportView({
                     htmlFor="pdf-password"
                     className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5"
                   >
-                    PDF Password (Optional — leave blank if PDF is unlocked)
+                    PDF Password (optional)
                   </label>
                   <div className="relative">
                     <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -506,7 +497,7 @@ export function CamsImportView({
                       type="password"
                       value={pdfPassword}
                       onChange={(e) => setPdfPassword(e.target.value)}
-                      placeholder="Enter CAS password if protected"
+                      placeholder="Password"
                       autoComplete="off"
                       className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-600"
                     />
@@ -517,17 +508,17 @@ export function CamsImportView({
                     type="button"
                     disabled={extracting || !selectedFile}
                     onClick={handleExtract}
-                    className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium rounded-lg bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white transition-colors whitespace-nowrap shrink-0"
+                    className="min-h-[42px] inline-flex items-center gap-2 px-5 py-2 text-sm font-medium rounded-xl bg-[#14532D] hover:bg-[#0F3F22] dark:bg-emerald-600 dark:hover:bg-emerald-500 disabled:opacity-50 text-white transition-colors whitespace-nowrap shrink-0"
                   >
                     {extracting ? (
                       <>
                         <Loader2 className="w-4 h-4 animate-spin" />
-                        Decrypting & Extracting...
+                        Extracting...
                       </>
                     ) : (
                       <>
                         <Sparkles className="w-4 h-4" />
-                        Extract Portfolios & Transactions
+                        Extract
                       </>
                     )}
                   </button>
@@ -537,18 +528,13 @@ export function CamsImportView({
           ) : (
             <div className="space-y-4">
               <div>
-                <label
-                  htmlFor="cas-raw-text"
-                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5"
-                >
-                  CAMS / MFCentral Statement Text
-                </label>
                 <textarea
                   id="cas-raw-text"
-                  rows={9}
+                  aria-label="CAMS statement text"
+                  rows={8}
                   value={statementText}
                   onChange={(e) => setStatementText(e.target.value)}
-                  placeholder="Paste raw text from your CAMS / MFCentral Consolidated Account Statement, or click 'Load Sample CAS Statement' above..."
+                  placeholder="Paste CAMS / MFCentral text or click Sample..."
                   className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950 px-3.5 py-2.5 text-xs font-mono text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-teal-600"
                 />
               </div>
@@ -557,17 +543,17 @@ export function CamsImportView({
                   type="button"
                   disabled={extracting || !statementText.trim()}
                   onClick={handleExtract}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium rounded-lg bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white transition-colors whitespace-nowrap shrink-0"
+                  className="min-h-[42px] inline-flex items-center gap-2 px-5 py-2 text-sm font-medium rounded-xl bg-[#14532D] hover:bg-[#0F3F22] dark:bg-emerald-600 dark:hover:bg-emerald-500 disabled:opacity-50 text-white transition-colors whitespace-nowrap shrink-0"
                 >
                   {extracting ? (
                     <>
                       <Loader2 className="w-4 h-4 animate-spin" />
-                      Parsing Statement...
+                      Extracting...
                     </>
                   ) : (
                     <>
                       <Sparkles className="w-4 h-4" />
-                      Extract Portfolios & Transactions
+                      Extract
                     </>
                   )}
                 </button>
@@ -654,22 +640,17 @@ export function CamsImportView({
 
             {/* Actionable Prompt Banner when portfolios with amounts need goal tagging */}
             {summary.untaggedPortfoliosCount > 0 ? (
-              <div className="p-3.5 rounded-lg border border-amber-300 dark:border-amber-800/80 bg-amber-50/80 dark:bg-amber-950/30 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                <div className="flex items-start gap-2.5 text-amber-900 dark:text-amber-200">
-                  <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-                  <div>
-                    <span className="font-semibold">
-                      Action required: {summary.untaggedPortfoliosCount} extracted portfolio
-                      {summary.untaggedPortfoliosCount > 1 ? 's have' : ' has'} an active balance.
-                    </span>{' '}
-                    Select which Goal each folio should be tagged to below — assigning a Goal on a portfolio automatically tags all of its historical SIPs, purchases, and redemptions.
-                  </div>
-                </div>
+              <div className="p-3 rounded-xl border border-amber-300 dark:border-amber-800/80 bg-amber-50/80 dark:bg-amber-950/30 flex items-center gap-2.5 text-xs text-amber-900 dark:text-amber-200">
+                <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                <span className="font-medium">
+                  Tag {summary.untaggedPortfoliosCount} active portfolio
+                  {summary.untaggedPortfoliosCount > 1 ? 's' : ''} to a Goal below.
+                </span>
               </div>
             ) : (
-              <div className="p-3 rounded-lg border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/60 dark:bg-emerald-950/20 flex items-center gap-2 text-xs text-emerald-800 dark:text-emerald-300">
+              <div className="p-3 rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/60 dark:bg-emerald-950/20 flex items-center gap-2 text-xs text-emerald-800 dark:text-emerald-300">
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
-                All selected portfolios with balances are tagged to a Goal and ready to commit.
+                Ready to import.
               </div>
             )}
 
@@ -974,14 +955,9 @@ export function CamsImportView({
               ) : (
                 <ChevronDown className="w-4 h-4 text-slate-500" />
               )}
-              <div>
-                <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  Transaction-Level Ledger Preview ({filteredRows.length} of {rows.length} rows)
-                </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Inspect individual SIPs, purchases, redemptions, reversals, and duplicate detection before importing.
-                </p>
-              </div>
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
+                Transactions ({filteredRows.length} / {rows.length})
+              </h2>
             </button>
 
             <div className="flex items-center gap-2">

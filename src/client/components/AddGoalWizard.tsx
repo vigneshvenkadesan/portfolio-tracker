@@ -38,12 +38,14 @@ interface AddGoalWizardProps {
 interface GoalPreset {
   id: string;
   label: string;
-  subtitle: string;
+  meta: string;
   motif: GoalMotifKind;
   goalType: GoalType;
   defaultYears: number;
+  defaultPayoutYears: number;
   defaultTargetToday: number;
   defaultInflation: number;
+  defaultPostInflation?: number;
   defaultEqReturn: number;
   defaultDebtReturn: number;
   defaultSip: number;
@@ -54,12 +56,29 @@ const GOAL_PRESETS: GoalPreset[] = [
   {
     id: 'retirement',
     label: 'Retirement',
-    subtitle: 'Lifetime inflation-indexed income with block glide path',
+    meta: '25y · Drawdown',
     motif: 'retirement',
     goalType: 'RETIREMENT',
     defaultYears: 25,
+    defaultPayoutYears: 1,
     defaultTargetToday: 720000,
     defaultInflation: 6,
+    defaultPostInflation: 6,
+    defaultEqReturn: 11,
+    defaultDebtReturn: 7,
+    defaultSip: 25000,
+    defaultStepUp: 10,
+  },
+  {
+    id: 'education',
+    label: "Child's Education",
+    meta: '14y · 4-yr spend',
+    motif: 'education',
+    goalType: 'EDUCATION',
+    defaultYears: 14,
+    defaultPayoutYears: 4,
+    defaultTargetToday: 700000,
+    defaultInflation: 10,
     defaultEqReturn: 11,
     defaultDebtReturn: 7,
     defaultSip: 25000,
@@ -67,11 +86,12 @@ const GOAL_PRESETS: GoalPreset[] = [
   },
   {
     id: 'home',
-    label: 'Dream Home',
-    subtitle: 'Down payment or debt-free home purchase',
+    label: 'Home Fund',
+    meta: '8y · 1-time',
     motif: 'home',
     goalType: 'HOME',
     defaultYears: 8,
+    defaultPayoutYears: 1,
     defaultTargetToday: 4000000,
     defaultInflation: 7,
     defaultEqReturn: 11,
@@ -80,28 +100,16 @@ const GOAL_PRESETS: GoalPreset[] = [
     defaultStepUp: 8,
   },
   {
-    id: 'education',
-    label: "Children's Education",
-    subtitle: 'Undergraduate or global postgraduate tuition',
-    motif: 'education',
-    goalType: 'EDUCATION',
-    defaultYears: 14,
-    defaultTargetToday: 2500000,
-    defaultInflation: 10,
-    defaultEqReturn: 11,
-    defaultDebtReturn: 7,
-    defaultSip: 25000,
-    defaultStepUp: 10,
-  },
-  {
     id: 'freedom',
-    label: 'Financial Freedom',
-    subtitle: 'Early work-optional corpus with drawdown bucket',
+    label: 'Early FIRE',
+    meta: '15y · Drawdown',
     motif: 'freedom',
     goalType: 'RETIREMENT',
     defaultYears: 15,
+    defaultPayoutYears: 1,
     defaultTargetToday: 1200000,
     defaultInflation: 6.5,
+    defaultPostInflation: 6,
     defaultEqReturn: 11,
     defaultDebtReturn: 7,
     defaultSip: 60000,
@@ -110,10 +118,11 @@ const GOAL_PRESETS: GoalPreset[] = [
   {
     id: 'car',
     label: 'Dream Car',
-    subtitle: 'Debt-free upgrade without auto loan EMIs',
+    meta: '5y · 1-time',
     motif: 'car',
     goalType: 'CUSTOM',
     defaultYears: 5,
+    defaultPayoutYears: 1,
     defaultTargetToday: 1800000,
     defaultInflation: 6,
     defaultEqReturn: 10,
@@ -123,11 +132,12 @@ const GOAL_PRESETS: GoalPreset[] = [
   },
   {
     id: 'vacation',
-    label: 'International Vacation',
-    subtitle: 'Planned family milestone getaway',
+    label: 'Vacation',
+    meta: '4y · 1-time',
     motif: 'vacation',
     goalType: 'CUSTOM',
     defaultYears: 4,
+    defaultPayoutYears: 1,
     defaultTargetToday: 600000,
     defaultInflation: 7,
     defaultEqReturn: 10,
@@ -137,11 +147,12 @@ const GOAL_PRESETS: GoalPreset[] = [
   },
   {
     id: 'emergency',
-    label: 'Emergency Reserve',
-    subtitle: '12 months of liquid household security',
+    label: 'Emergency Fund',
+    meta: '3y · Debt',
     motif: 'emergency',
     goalType: 'EMERGENCY',
     defaultYears: 3,
+    defaultPayoutYears: 1,
     defaultTargetToday: 900000,
     defaultInflation: 5,
     defaultEqReturn: 8,
@@ -151,11 +162,12 @@ const GOAL_PRESETS: GoalPreset[] = [
   },
   {
     id: 'insurance',
-    label: 'Yearly Insurance',
-    subtitle: 'Dedicated sinking fund for annual premiums',
+    label: 'Insurance',
+    meta: '2y · Debt',
     motif: 'insurance',
     goalType: 'INSURANCE',
     defaultYears: 2,
+    defaultPayoutYears: 1,
     defaultTargetToday: 150000,
     defaultInflation: 8,
     defaultEqReturn: 8,
@@ -165,11 +177,12 @@ const GOAL_PRESETS: GoalPreset[] = [
   },
   {
     id: 'custom',
-    label: 'Custom Milestone',
-    subtitle: 'Sabbatical, business seed capital, or legacy gift',
+    label: 'Custom',
+    meta: '10y · 1-time',
     motif: 'custom',
     goalType: 'CUSTOM',
     defaultYears: 10,
+    defaultPayoutYears: 1,
     defaultTargetToday: 2000000,
     defaultInflation: 6,
     defaultEqReturn: 11,
@@ -179,15 +192,7 @@ const GOAL_PRESETS: GoalPreset[] = [
   },
 ];
 
-const STEP_LABELS = [
-  'Life Goal',
-  'Target & Year',
-  'Inflation',
-  'Returns',
-  'SIP & Step-Ups',
-  'Asset Allocation',
-  'Review Plan',
-];
+const STEP_LABELS = ['Goal', 'Target', 'Inflation', 'Returns', 'SIP', 'Glide Path', 'Review'];
 
 export function AddGoalWizard({
   open,
@@ -206,9 +211,11 @@ export function AddGoalWizard({
   const [targetYear, setTargetYear] = useState(currentYear + 25);
   const [currentAge, setCurrentAge] = useState(25);
   const [lifeExpectancy, setLifeExpectancy] = useState(85);
+  const [payoutDurationYears, setPayoutDurationYears] = useState(1);
   const [baseTargetNeed, setBaseTargetNeed] = useState(720000);
   const [startingCorpus, setStartingCorpus] = useState(0);
   const [inflationRate, setInflationRate] = useState(6);
+  const [postRetirementInflationRate, setPostRetirementInflationRate] = useState(6);
   const [equityReturn, setEquityReturn] = useState(11);
   const [debtReturn, setDebtReturn] = useState(7);
   const [monthlySip, setMonthlySip] = useState(25000);
@@ -228,8 +235,10 @@ export function AddGoalWizard({
     setGoalType(preset.goalType);
     setMotif(preset.motif);
     setTargetYear(nextTarget);
+    setPayoutDurationYears(preset.defaultPayoutYears);
     setBaseTargetNeed(preset.defaultTargetToday);
     setInflationRate(preset.defaultInflation);
+    setPostRetirementInflationRate(preset.defaultPostInflation ?? preset.defaultInflation);
     setEquityReturn(preset.defaultEqReturn);
     setDebtReturn(preset.defaultDebtReturn);
     setMonthlySip(preset.defaultSip);
@@ -259,6 +268,7 @@ export function AddGoalWizard({
       retirementAge:
         goalType === 'RETIREMENT' ? currentAge + Math.max(1, targetYear - startYear) : undefined,
       lifeExpectancy: goalType === 'RETIREMENT' ? lifeExpectancy : undefined,
+      payoutDurationYears: goalType === 'RETIREMENT' ? 1 : payoutDurationYears,
       equityReturnAssumption: equityReturn,
       debtReturnAssumption: debtReturn,
     });
@@ -277,7 +287,17 @@ export function AddGoalWizard({
         debtPercent: 100 - eq,
       };
     });
-  }, [goalType, startYear, targetYear, currentAge, lifeExpectancy, equityReturn, debtReturn, riskProfile]);
+  }, [
+    goalType,
+    startYear,
+    targetYear,
+    currentAge,
+    lifeExpectancy,
+    payoutDurationYears,
+    equityReturn,
+    debtReturn,
+    riskProfile,
+  ]);
 
   const activeBlocks = useMemo(
     () => customBlocks ?? extractAllocationBlocks(baseGlidePath),
@@ -311,6 +331,9 @@ export function AddGoalWizard({
       initialMonthlySip: Math.max(0, monthlySip),
       baseTargetNeed: Math.max(10000, baseTargetNeed),
       inflationRate,
+      postRetirementInflationRate:
+        goalType === 'RETIREMENT' ? postRetirementInflationRate : undefined,
+      payoutDurationYears: goalType === 'RETIREMENT' ? 1 : payoutDurationYears,
       stepUpSchedule: stepUpTiers,
       equityReturnAssumption: equityReturn,
       debtReturnAssumption: debtReturn,
@@ -328,10 +351,7 @@ export function AddGoalWizard({
       currentYear: startYear,
     });
 
-    const targetCorpus =
-      goalType === 'RETIREMENT'
-        ? result.requiredRetirementCorpus
-        : result.inflatedTargetAtGoalYear;
+    const targetCorpus = result.requiredRetirementCorpus;
 
     const totalPlannedInvested = result.rows
       .filter((r) => r.phase === 'ACCUMULATION')
@@ -357,10 +377,12 @@ export function AddGoalWizard({
     targetYear,
     currentAge,
     lifeExpectancy,
+    payoutDurationYears,
     startingCorpus,
     monthlySip,
     baseTargetNeed,
     inflationRate,
+    postRetirementInflationRate,
     stepUpTiers,
     equityReturn,
     debtReturn,
@@ -387,6 +409,9 @@ export function AddGoalWizard({
         initialMonthlySip: Math.max(0, monthlySip),
         baseTargetNeed: Math.max(10000, baseTargetNeed),
         inflationRate,
+        postRetirementInflationRate:
+          goalType === 'RETIREMENT' ? postRetirementInflationRate : undefined,
+        payoutDurationYears: goalType === 'RETIREMENT' ? 1 : payoutDurationYears,
         stepUpSchedule: stepUpTiers,
         equityReturnAssumption: equityReturn,
         debtReturnAssumption: debtReturn,
@@ -465,237 +490,290 @@ export function AddGoalWizard({
             </div>
           )}
 
-          {/* STEP 1: Choose Life Goal */}
+          {/* STEP 1: Choose Goal */}
           {step === 0 && (
-            <div className="space-y-4">
-              <div>
-                <h3 className="text-lg font-display font-semibold text-stone-900 dark:text-stone-50">
-                  What milestone are you investing for?
-                </h3>
-                <p className="text-sm text-stone-600 dark:text-stone-400 mt-1">
-                  Each goal automatically generates a linked Goal Calculator (accumulation & drawdown) and a block-stepped Asset Allocation schedule.
-                </p>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                {GOAL_PRESETS.map((preset) => {
-                  const active = selectedPresetId === preset.id;
-                  return (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      onClick={() => selectPreset(preset)}
-                      className={`text-left p-4 rounded-2xl border transition-all min-h-[44px] flex items-start gap-3.5 ${
-                        active
-                          ? 'border-[#14532D] dark:border-emerald-500 bg-white dark:bg-[#17221E] shadow-xs'
-                          : 'border-stone-200/90 dark:border-stone-800 bg-white/70 dark:bg-[#131B18]/70 hover:border-stone-300 dark:hover:border-stone-700'
-                      }`}
-                    >
-                      <GoalIllustration motif={preset.motif} size={42} />
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold text-stone-900 dark:text-stone-100">
-                          {preset.label}
-                        </p>
-                        <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5 leading-relaxed">
-                          {preset.subtitle}
-                        </p>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {GOAL_PRESETS.map((preset) => {
+                const active = selectedPresetId === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => selectPreset(preset)}
+                    className={`text-left p-3.5 rounded-2xl border transition-all min-h-[44px] flex items-center gap-3 ${
+                      active
+                        ? 'border-[#14532D] dark:border-emerald-500 bg-white dark:bg-[#17221E]'
+                        : 'border-stone-200/90 dark:border-stone-800 bg-white/70 dark:bg-[#131B18]/70 hover:border-stone-300 dark:hover:border-stone-700'
+                    }`}
+                  >
+                    <GoalIllustration motif={preset.motif} size={40} />
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-stone-900 dark:text-stone-100 truncate">
+                        {preset.label}
+                      </p>
+                      <p className="text-[11px] font-mono text-stone-500 dark:text-stone-400">
+                        {preset.meta}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
             </div>
           )}
 
-          {/* STEP 2: Target Amount & Target Year */}
+          {/* STEP 2: Target & Timeline */}
           {step === 1 && (
-            <div className="space-y-5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-medium text-stone-600 dark:text-stone-400 mb-1.5">
+                  Goal Name
+                </label>
+                <input
+                  type="text"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Retirement, Child UG, Home..."
+                  className="w-full min-h-[44px] rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#131B18] px-3.5 py-2.5 text-sm text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-[#14532D]/40"
+                />
+              </div>
+
+              {goalType !== 'RETIREMENT' && (
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-medium text-stone-600 dark:text-stone-400 mb-1.5">
+                    Spend Duration
+                  </label>
+                  <div className="grid grid-cols-4 gap-2">
+                    {[
+                      { yrs: 1, label: '1-Time' },
+                      { yrs: 2, label: '2 Yrs' },
+                      { yrs: 3, label: '3 Yrs' },
+                      { yrs: 4, label: '4 Yrs' },
+                    ].map((opt) => (
+                      <button
+                        key={opt.yrs}
+                        type="button"
+                        onClick={() => {
+                          setPayoutDurationYears(opt.yrs);
+                          setCustomBlocks(null);
+                        }}
+                        className={`min-h-[42px] px-3 py-2 rounded-xl border text-xs font-medium transition-colors whitespace-nowrap ${
+                          payoutDurationYears === opt.yrs
+                            ? 'border-[#14532D] dark:border-emerald-500 bg-[#EEF5F0] dark:bg-emerald-950/50 text-[#14532D] dark:text-emerald-300'
+                            : 'border-stone-200 dark:border-stone-800 bg-white dark:bg-[#131B18] text-stone-600 dark:text-stone-400'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <div>
-                <h3 className="text-lg font-display font-semibold text-stone-900 dark:text-stone-50">
-                  Define your target & timeline
-                </h3>
-                <p className="text-sm text-stone-600 dark:text-stone-400 mt-1">
-                  Enter today’s cost—we compound it for inflation and solve the exact corpus required.
+                <label className="block text-xs font-medium text-stone-600 dark:text-stone-400 mb-1.5">
+                  {goalType === 'RETIREMENT'
+                    ? 'Annual Expense Today (₹)'
+                    : payoutDurationYears > 1
+                      ? 'Annual Cost Today (₹/yr)'
+                      : 'Cost Today (₹)'}
+                </label>
+                <input
+                  type="number"
+                  min={10000}
+                  step={50000}
+                  value={baseTargetNeed}
+                  onChange={(e) => setBaseTargetNeed(Math.max(10000, Number(e.target.value) || 0))}
+                  className="w-full min-h-[44px] rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#131B18] px-3.5 py-2.5 text-sm font-mono tabular-nums text-stone-900 dark:text-stone-100"
+                />
+                <p className="text-[11px] font-mono text-stone-500 dark:text-stone-400 mt-1 tabular-nums">
+                  {formatINR(baseTargetNeed, currencyFormat)}
+                  {goalType !== 'RETIREMENT' && payoutDurationYears > 1
+                    ? ` × ${payoutDurationYears} yrs`
+                    : ''}
                 </p>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="sm:col-span-2">
-                  <label className="block text-xs font-medium text-stone-700 dark:text-stone-300 mb-1.5">
-                    Personal Goal Name
-                  </label>
-                  <input
-                    type="text"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="e.g., Retirement at 51, Daughter's MBA"
-                    className="w-full min-h-[44px] rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#131B18] px-3.5 py-2.5 text-sm text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-[#14532D]/40"
-                  />
-                </div>
+              <div>
+                <label className="block text-xs font-medium text-stone-600 dark:text-stone-400 mb-1.5">
+                  {goalType === 'RETIREMENT'
+                    ? `Retire Year (Age ${currentAge + yearsHorizon})`
+                    : payoutDurationYears > 1
+                      ? `Start Year (${targetYear}–${targetYear + payoutDurationYears - 1})`
+                      : `Target Year (${yearsHorizon}y)`}
+                </label>
+                <input
+                  type="number"
+                  min={startYear + 1}
+                  max={startYear + 45}
+                  value={targetYear}
+                  onChange={(e) => handleTargetYearChange(Number(e.target.value) || startYear + 1)}
+                  className="w-full min-h-[44px] rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#131B18] px-3.5 py-2.5 text-sm font-mono tabular-nums text-stone-900 dark:text-stone-100"
+                />
+                <input
+                  type="range"
+                  min={startYear + 1}
+                  max={startYear + 35}
+                  value={Math.min(startYear + 35, targetYear)}
+                  onChange={(e) => handleTargetYearChange(Number(e.target.value))}
+                  className="w-full mt-2 wealth-slider"
+                />
+              </div>
 
-                <div>
-                  <label className="block text-xs font-medium text-stone-700 dark:text-stone-300 mb-1.5">
-                    {goalType === 'RETIREMENT'
-                      ? 'Annual Living Expense Today (₹)'
-                      : 'Target Cost Today (₹)'}
-                  </label>
-                  <input
-                    type="number"
-                    min={10000}
-                    step={50000}
-                    value={baseTargetNeed}
-                    onChange={(e) => setBaseTargetNeed(Math.max(10000, Number(e.target.value) || 0))}
-                    className="w-full min-h-[44px] rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#131B18] px-3.5 py-2.5 text-sm font-mono tabular-nums text-stone-900 dark:text-stone-100"
-                  />
-                  <p className="text-xs text-stone-500 dark:text-stone-400 mt-1 tabular-nums">
-                    {formatINR(baseTargetNeed, currencyFormat)} in {startYear} rupees
-                  </p>
-                </div>
+              <div>
+                <label className="block text-xs font-medium text-stone-600 dark:text-stone-400 mb-1.5">
+                  Existing Corpus (₹)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  step={25000}
+                  value={startingCorpus}
+                  onChange={(e) => setStartingCorpus(Math.max(0, Number(e.target.value) || 0))}
+                  className="w-full min-h-[44px] rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#131B18] px-3.5 py-2.5 text-sm font-mono tabular-nums text-stone-900 dark:text-stone-100"
+                />
+              </div>
 
-                <div>
-                  <label className="block text-xs font-medium text-stone-700 dark:text-stone-300 mb-1.5">
-                    {goalType === 'RETIREMENT'
-                      ? `Retirement Year (Age ${currentAge + yearsHorizon} · ${yearsHorizon} yrs)`
-                      : `Target Year (${yearsHorizon} ${yearsHorizon === 1 ? 'year' : 'years'} away)`}
-                  </label>
-                  <input
-                    type="number"
-                    min={startYear + 1}
-                    max={startYear + 45}
-                    value={targetYear}
-                    onChange={(e) => handleTargetYearChange(Number(e.target.value) || startYear + 1)}
-                    className="w-full min-h-[44px] rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#131B18] px-3.5 py-2.5 text-sm font-mono tabular-nums text-stone-900 dark:text-stone-100"
-                  />
+              {goalType === 'RETIREMENT' && (
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-stone-600 dark:text-stone-400 mb-1.5">
+                      Age Now
+                    </label>
+                    <input
+                      type="number"
+                      min={18}
+                      max={75}
+                      value={currentAge}
+                      onChange={(e) => {
+                        setCurrentAge(Number(e.target.value) || 25);
+                        setCustomBlocks(null);
+                      }}
+                      className="w-full min-h-[44px] rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#131B18] px-3 py-2.5 text-sm font-mono tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-stone-600 dark:text-stone-400 mb-1.5">
+                      Live Till
+                    </label>
+                    <input
+                      type="number"
+                      min={65}
+                      max={100}
+                      value={lifeExpectancy}
+                      onChange={(e) => {
+                        setLifeExpectancy(Number(e.target.value) || 85);
+                        setCustomBlocks(null);
+                      }}
+                      className="w-full min-h-[44px] rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#131B18] px-3 py-2.5 text-sm font-mono tabular-nums"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* STEP 3: Inflation */}
+          {step === 2 && (
+            <div className="space-y-4">
+              <div className="p-5 rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#131B18] space-y-5">
+                <div className="space-y-3">
+                  <div className="flex items-baseline justify-between">
+                    <span className="text-sm font-medium text-stone-700 dark:text-stone-300">
+                      {goalType === 'RETIREMENT' ? 'Pre-Retirement Inflation' : 'Inflation Rate'}
+                    </span>
+                    <span className="text-2xl font-mono font-semibold tabular-nums text-[#14532D] dark:text-emerald-400">
+                      {inflationRate.toFixed(1)}%
+                    </span>
+                  </div>
                   <input
                     type="range"
-                    min={startYear + 1}
-                    max={startYear + 35}
-                    value={Math.min(startYear + 35, targetYear)}
-                    onChange={(e) => handleTargetYearChange(Number(e.target.value))}
-                    className="w-full mt-2.5 wealth-slider"
+                    min={3}
+                    max={14}
+                    step={0.5}
+                    value={inflationRate}
+                    onChange={(e) => setInflationRate(Number(e.target.value))}
+                    className="w-full wealth-slider"
                   />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-medium text-stone-700 dark:text-stone-300 mb-1.5">
-                    Existing Starting Corpus (₹)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    step={25000}
-                    value={startingCorpus}
-                    onChange={(e) => setStartingCorpus(Math.max(0, Number(e.target.value) || 0))}
-                    className="w-full min-h-[44px] rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#131B18] px-3.5 py-2.5 text-sm font-mono tabular-nums text-stone-900 dark:text-stone-100"
-                  />
+                  <div className="grid grid-cols-4 gap-2">
+                    {[
+                      { label: '5%', val: 5 },
+                      { label: '6% CPI', val: 6 },
+                      { label: '8%', val: 8 },
+                      { label: '10% Edu', val: 10 },
+                    ].map((opt) => (
+                      <button
+                        key={opt.label}
+                        type="button"
+                        onClick={() => setInflationRate(opt.val)}
+                        className={`min-h-[40px] px-2.5 py-1.5 rounded-xl border text-xs font-mono font-medium transition-colors ${
+                          inflationRate === opt.val
+                            ? 'border-[#14532D] dark:border-emerald-500 bg-[#EEF5F0] dark:bg-emerald-950/50 text-[#14532D] dark:text-emerald-300'
+                            : 'border-stone-200 dark:border-stone-800 text-stone-600 dark:text-stone-400'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
                 {goalType === 'RETIREMENT' && (
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-medium text-stone-700 dark:text-stone-300 mb-1.5">
-                        Current Age
-                      </label>
-                      <input
-                        type="number"
-                        min={18}
-                        max={75}
-                        value={currentAge}
-                        onChange={(e) => {
-                          setCurrentAge(Number(e.target.value) || 25);
-                          setCustomBlocks(null);
-                        }}
-                        className="w-full min-h-[44px] rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#131B18] px-3 py-2.5 text-sm font-mono tabular-nums"
-                      />
+                  <div className="pt-4 border-t border-stone-200/80 dark:border-stone-800 space-y-2.5">
+                    <div className="flex items-baseline justify-between">
+                      <span className="text-sm font-medium text-stone-700 dark:text-stone-300">
+                        Post-Retirement Inflation
+                      </span>
+                      <span className="text-xl font-mono font-semibold tabular-nums text-[#0F766E] dark:text-teal-400">
+                        {postRetirementInflationRate.toFixed(1)}%
+                      </span>
                     </div>
-                    <div>
-                      <label className="block text-xs font-medium text-stone-700 dark:text-stone-300 mb-1.5">
-                        Life Expectancy
-                      </label>
-                      <input
-                        type="number"
-                        min={65}
-                        max={100}
-                        value={lifeExpectancy}
-                        onChange={(e) => {
-                          setLifeExpectancy(Number(e.target.value) || 85);
-                          setCustomBlocks(null);
-                        }}
-                        className="w-full min-h-[44px] rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#131B18] px-3 py-2.5 text-sm font-mono tabular-nums"
-                      />
-                    </div>
+                    <input
+                      type="range"
+                      min={3}
+                      max={10}
+                      step={0.5}
+                      value={postRetirementInflationRate}
+                      onChange={(e) => setPostRetirementInflationRate(Number(e.target.value))}
+                      className="w-full wealth-slider"
+                    />
                   </div>
                 )}
               </div>
-            </div>
-          )}
 
-          {/* STEP 3: Inflation Assumptions */}
-          {step === 2 && (
-            <div className="space-y-5">
-              <div>
-                <h3 className="text-lg font-display font-semibold text-stone-900 dark:text-stone-50">
-                  Account for future inflation
-                </h3>
-                <p className="text-sm text-stone-600 dark:text-stone-400 mt-1">
-                  Compounds your yearly need every year through both accumulation and retirement drawdown.
-                </p>
-              </div>
-
-              <div className="p-5 rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#131B18] space-y-5">
-                <div className="flex items-baseline justify-between">
-                  <span className="text-sm font-medium text-stone-700 dark:text-stone-300">
-                    Annual Inflation Rate
-                  </span>
-                  <span className="text-2xl font-mono font-semibold tabular-nums text-[#14532D] dark:text-emerald-400">
-                    {inflationRate.toFixed(1)}%
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={3}
-                  max={14}
-                  step={0.5}
-                  value={inflationRate}
-                  onChange={(e) => setInflationRate(Number(e.target.value))}
-                  className="w-full wealth-slider"
-                />
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {[
-                    { label: 'Conservative', val: 5 },
-                    { label: 'General CPI', val: 6 },
-                    { label: 'Lifestyle', val: 8 },
-                    { label: 'Education', val: 10 },
-                  ].map((opt) => (
-                    <button
-                      key={opt.label}
-                      type="button"
-                      onClick={() => setInflationRate(opt.val)}
-                      className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-medium transition-colors ${
-                        inflationRate === opt.val
-                          ? 'border-[#14532D] dark:border-emerald-500 bg-[#EEF5F0] dark:bg-emerald-950/50 text-[#14532D] dark:text-emerald-300'
-                          : 'border-stone-200 dark:border-stone-800 text-stone-600 dark:text-stone-400 hover:border-stone-300'
-                      }`}
-                    >
-                      {opt.label} · {opt.val}%
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4 p-4 rounded-2xl bg-stone-100/80 dark:bg-stone-900/60">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 p-4 rounded-2xl bg-stone-100/80 dark:bg-stone-900/60 font-mono tabular-nums">
                 <div>
-                  <p className="text-xs text-stone-500 dark:text-stone-400">
-                    {goalType === 'RETIREMENT' ? 'Yearly Expense Today' : 'Cost in Today’s Rupees'}
+                  <p className="font-sans text-[11px] text-stone-500 dark:text-stone-400">
+                    {goalType === 'RETIREMENT'
+                      ? `1st-Yr Expense (${targetYear})`
+                      : payoutDurationYears > 1
+                        ? `Yr 1 Outflow (${targetYear})`
+                        : 'Today'}
                   </p>
-                  <p className="mt-1 text-lg font-mono font-semibold tabular-nums text-stone-900 dark:text-stone-100">
-                    {formatINR(baseTargetNeed, currencyFormat)}
+                  <p className="mt-1 text-base font-semibold text-stone-900 dark:text-stone-100">
+                    {formatINR(
+                      goalType === 'RETIREMENT' || payoutDurationYears > 1
+                        ? preview.result.firstYearRetirementExpense
+                        : baseTargetNeed,
+                      currencyFormat
+                    )}
                   </p>
                 </div>
+                {goalType === 'RETIREMENT' && (
+                  <div>
+                    <p className="font-sans text-[11px] text-stone-500 dark:text-stone-400">
+                      Post-Ret Real Ret
+                    </p>
+                    <p className="mt-1 text-base font-semibold text-[#0F766E] dark:text-teal-400">
+                      {preview.result.postRetirementRealReturn >= 0 ? '+' : ''}
+                      {preview.result.postRetirementRealReturn.toFixed(2)}%
+                    </p>
+                  </div>
+                )}
                 <div>
-                  <p className="text-xs text-stone-500 dark:text-stone-400">
-                    Future Corpus Required ({targetYear})
+                  <p className="font-sans text-[11px] text-stone-500 dark:text-stone-400">
+                    Corpus Needed ({targetYear})
                   </p>
-                  <p className="mt-1 text-lg font-mono font-semibold tabular-nums text-[#B0893E] dark:text-amber-300">
+                  <p className="mt-1 text-base font-semibold text-[#B0893E] dark:text-amber-300">
                     {formatINR(preview.targetCorpus, currencyFormat)}
                   </p>
                 </div>
@@ -703,155 +781,129 @@ export function AddGoalWizard({
             </div>
           )}
 
-          {/* STEP 4: Expected Return Assumptions */}
+          {/* STEP 4: Returns */}
           {step === 3 && (
-            <div className="space-y-5">
-              <div>
-                <h3 className="text-lg font-display font-semibold text-stone-900 dark:text-stone-50">
-                  Set starting Equity & Debt return assumptions
-                </h3>
-                <p className="text-sm text-stone-600 dark:text-stone-400 mt-1">
-                  For multi-decade goals, long-term Equity and Debt returns automatically step down conservatively in later blocks (you can customize every block in Step 6).
-                </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="p-5 rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#131B18] space-y-3">
+                <div className="flex items-baseline justify-between">
+                  <span className="text-sm font-medium text-stone-800 dark:text-stone-200">
+                    Equity Return
+                  </span>
+                  <span className="text-xl font-mono font-semibold tabular-nums text-[#14532D] dark:text-emerald-400">
+                    {equityReturn.toFixed(1)}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={7}
+                  max={15}
+                  step={0.5}
+                  value={equityReturn}
+                  onChange={(e) => {
+                    setEquityReturn(Number(e.target.value));
+                    setCustomBlocks(null);
+                  }}
+                  className="w-full wealth-slider"
+                />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="p-5 rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#131B18] space-y-3">
-                  <div className="flex items-baseline justify-between">
-                    <span className="text-sm font-medium text-stone-800 dark:text-stone-200">
-                      Initial Equity Return (Post-Tax)
-                    </span>
-                    <span className="text-xl font-mono font-semibold tabular-nums text-[#14532D] dark:text-emerald-400">
-                      {equityReturn.toFixed(1)}%
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={7}
-                    max={15}
-                    step={0.5}
-                    value={equityReturn}
-                    onChange={(e) => {
-                      setEquityReturn(Number(e.target.value));
-                      setCustomBlocks(null);
-                    }}
-                    className="w-full wealth-slider"
-                  />
-                  <p className="text-xs text-stone-500 dark:text-stone-400">
-                    Starts at {equityReturn.toFixed(1)}% early; steps down 1% in later decades for safety.
-                  </p>
+              <div className="p-5 rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#131B18] space-y-3">
+                <div className="flex items-baseline justify-between">
+                  <span className="text-sm font-medium text-stone-800 dark:text-stone-200">
+                    Debt Return
+                  </span>
+                  <span className="text-xl font-mono font-semibold tabular-nums text-[#0F766E] dark:text-teal-400">
+                    {debtReturn.toFixed(1)}%
+                  </span>
                 </div>
-
-                <div className="p-5 rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#131B18] space-y-3">
-                  <div className="flex items-baseline justify-between">
-                    <span className="text-sm font-medium text-stone-800 dark:text-stone-200">
-                      Initial Debt Return (Post-Tax)
-                    </span>
-                    <span className="text-xl font-mono font-semibold tabular-nums text-[#0F766E] dark:text-teal-400">
-                      {debtReturn.toFixed(1)}%
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={4}
-                    max={9}
-                    step={0.25}
-                    value={debtReturn}
-                    onChange={(e) => {
-                      setDebtReturn(Number(e.target.value));
-                      setCustomBlocks(null);
-                    }}
-                    className="w-full wealth-slider"
-                  />
-                  <p className="text-xs text-stone-500 dark:text-stone-400">
-                    Blends with Equity allocation each year into your Expected Portfolio Return %.
-                  </p>
-                </div>
+                <input
+                  type="range"
+                  min={4}
+                  max={9}
+                  step={0.25}
+                  value={debtReturn}
+                  onChange={(e) => {
+                    setDebtReturn(Number(e.target.value));
+                    setCustomBlocks(null);
+                  }}
+                  className="w-full wealth-slider"
+                />
               </div>
             </div>
           )}
 
-          {/* STEP 5: Monthly SIP & Tiered Step-Up Schedule */}
+          {/* STEP 5: SIP & Step-Up */}
           {step === 4 && (
-            <div className="space-y-5">
-              <div>
-                <h3 className="text-lg font-display font-semibold text-stone-900 dark:text-stone-50">
-                  Monthly SIP & Tiered Annual Step-Up
-                </h3>
-                <p className="text-sm text-stone-600 dark:text-stone-400 mt-1">
-                  Model higher step-ups in early career years (e.g. 10%) tapering in later years (e.g. 7%), just like a structured retirement sheet.
-                </p>
+            <div className="p-5 rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#131B18] space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-stone-600 dark:text-stone-400 mb-1.5">
+                    Monthly SIP (₹)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step={500}
+                    value={monthlySip}
+                    onChange={(e) => setMonthlySip(Math.max(0, Number(e.target.value) || 0))}
+                    className="w-full sm:w-52 min-h-[44px] rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#0F1513] px-3.5 py-2.5 text-base font-mono font-semibold tabular-nums"
+                  />
+                </div>
+                <div className="text-xs font-mono tabular-nums text-stone-600 dark:text-stone-400">
+                  Yr 1: <strong className="text-stone-900 dark:text-stone-100">{formatINR(preview.firstYearEquitySip, 'FULL')}</strong> Eq ·{' '}
+                  <strong className="text-stone-900 dark:text-stone-100">{formatINR(preview.firstYearDebtSip, 'FULL')}</strong> Debt
+                </div>
               </div>
 
-              <div className="p-5 rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#131B18] space-y-5">
-                <div>
-                  <label className="block text-xs font-medium text-stone-700 dark:text-stone-300 mb-1.5">
-                    Starting Monthly SIP (₹)
-                  </label>
-                  <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-                    <input
-                      type="number"
-                      min={0}
-                      step={500}
-                      value={monthlySip}
-                      onChange={(e) => setMonthlySip(Math.max(0, Number(e.target.value) || 0))}
-                      className="w-full sm:w-56 min-h-[44px] rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#0F1513] px-3.5 py-2.5 text-base font-mono font-semibold tabular-nums"
-                    />
-                    <div className="text-xs text-stone-500 dark:text-stone-400 tabular-nums">
-                      Year 1 split: <strong className="font-mono text-stone-800 dark:text-stone-200">{formatINR(preview.firstYearEquitySip, 'FULL')}</strong> Eq ·{' '}
-                      <strong className="font-mono text-stone-800 dark:text-stone-200">{formatINR(preview.firstYearDebtSip, 'FULL')}</strong> Debt
-                    </div>
-                  </div>
-                </div>
-
-                {/* Exact Solved Min Monthly SIP Helper */}
-                <div className="p-4 rounded-xl bg-[#EEF5F0] dark:bg-emerald-950/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="flex items-start gap-2.5">
-                    <Sparkles className="w-4 h-4 text-[#14532D] dark:text-emerald-400 shrink-0 mt-0.5" />
-                    <div className="text-xs text-stone-800 dark:text-stone-200 leading-relaxed">
-                      <strong>Min Monthly SIP Required:</strong> Based on your tiered step-up and cross-linked glide path returns, you need at least{' '}
-                      <span className="font-mono font-semibold text-[#14532D] dark:text-emerald-300">
-                        {formatINR(preview.recommendedSip, 'FULL')}/mo
-                      </span>{' '}
-                      to reach {formatINR(preview.targetCorpus, currencyFormat)}.
-                    </div>
-                  </div>
-                  {monthlySip !== preview.recommendedSip && (
-                    <button
-                      type="button"
-                      onClick={() => setMonthlySip(preview.recommendedSip)}
-                      className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-[#14532D] hover:bg-[#0F3F22] dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-xs font-medium whitespace-nowrap shrink-0 transition-colors"
-                    >
-                      Apply Min Required SIP
-                    </button>
+              {/* Exact Solved Min SIP CTA */}
+              <div className="p-3.5 rounded-xl bg-[#EEF5F0] dark:bg-emerald-950/40 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 text-xs font-mono tabular-nums">
+                  <Sparkles className="w-4 h-4 text-[#14532D] dark:text-emerald-400 shrink-0" />
+                  <span className="text-stone-700 dark:text-stone-200">
+                    Min SIP <strong className="text-[#14532D] dark:text-emerald-300">{formatINR(preview.recommendedSip, 'FULL')}/mo</strong>
+                  </span>
+                  {preview.result.existingCorpusFutureValue > 0 && (
+                    <span className="text-stone-500 dark:text-stone-400">
+                      · Existing FV {formatINR(preview.result.existingCorpusFutureValue, currencyFormat)}
+                    </span>
                   )}
                 </div>
+                {monthlySip !== preview.recommendedSip && (
+                  <button
+                    type="button"
+                    onClick={() => setMonthlySip(preview.recommendedSip)}
+                    className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#14532D] hover:bg-[#0F3F22] dark:bg-emerald-600 text-white text-xs font-medium whitespace-nowrap shrink-0"
+                  >
+                    Apply Min SIP
+                  </button>
+                )}
+              </div>
 
-                {/* Tiered Step-Up Schedule Editor */}
-                <div className="pt-2 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-stone-800 dark:text-stone-200">
-                      Annual SIP Step-Up Tiers
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const lastTo = stepUpTiers[stepUpTiers.length - 1]?.toYear ?? startYear;
-                        setStepUpTiers([
-                          ...stepUpTiers,
-                          {
-                            fromYear: Math.min(targetYear, lastTo + 1),
-                            toYear: targetYear,
-                            stepUpPercent: 5,
-                          },
-                        ]);
-                      }}
-                      className="inline-flex items-center gap-1 text-xs font-medium text-[#14532D] dark:text-emerald-400 hover:underline"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      Add Tier
-                    </button>
-                  </div>
+              {/* Tiered Step-Up Schedule Editor */}
+              <div className="pt-1 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-stone-800 dark:text-stone-200">
+                    Step-Up Tiers
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const lastTo = stepUpTiers[stepUpTiers.length - 1]?.toYear ?? startYear;
+                      setStepUpTiers([
+                        ...stepUpTiers,
+                        {
+                          fromYear: Math.min(targetYear, lastTo + 1),
+                          toYear: targetYear,
+                          stepUpPercent: 5,
+                        },
+                      ]);
+                    }}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-[#14532D] dark:text-emerald-400 hover:underline"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Tier
+                  </button>
+                </div>
 
                   <div className="space-y-2">
                     {stepUpTiers.map((tier, idx) => (
@@ -915,41 +967,32 @@ export function AddGoalWizard({
                     ))}
                   </div>
                 </div>
-              </div>
             </div>
           )}
 
-          {/* STEP 6: Asset Allocation & Return Blocks (Sheet 2 Pattern) */}
+          {/* STEP 6: Glide Path Blocks */}
           {step === 5 && (
-            <div className="space-y-5">
-              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
-                <div>
-                  <h3 className="text-lg font-display font-semibold text-stone-900 dark:text-stone-50">
-                    Asset Allocation & Step-Down Glide Blocks
-                  </h3>
-                  <p className="text-sm text-stone-600 dark:text-stone-400 mt-1">
-                    Each phase defines your Equity/Debt split and expected returns—automatically computing the Portfolio Return % fed into your Goal Calculator.
-                  </p>
-                </div>
-                {customBlocks && (
+            <div className="space-y-4">
+              {customBlocks && (
+                <div className="flex justify-end">
                   <button
                     type="button"
                     onClick={() => setCustomBlocks(null)}
                     className="inline-flex items-center gap-1 text-xs font-medium text-[#14532D] dark:text-emerald-400 hover:underline shrink-0"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
-                    Reset Blocks
+                    Reset
                   </button>
-                )}
-              </div>
+                </div>
+              )}
 
               {goalType !== 'EMERGENCY' && goalType !== 'INSURANCE' && (
-                <div className="grid grid-cols-3 gap-2.5">
+                <div className="grid grid-cols-3 gap-2">
                   {(
                     [
-                      { id: 'CONSERVATIVE', label: 'Conservative', desc: '-10% equity tilt' },
-                      { id: 'BALANCED', label: 'Balanced Glide', desc: '70% -> 50% -> 0%' },
-                      { id: 'GROWTH', label: 'Growth Tilt', desc: '+10% early equity' },
+                      { id: 'CONSERVATIVE', label: 'Conservative', desc: '-10% Eq' },
+                      { id: 'BALANCED', label: 'Balanced', desc: 'Default' },
+                      { id: 'GROWTH', label: 'Growth', desc: '+10% Eq' },
                     ] as const
                   ).map((opt) => (
                     <button
@@ -1073,92 +1116,83 @@ export function AddGoalWizard({
             </div>
           )}
 
-          {/* STEP 7: Review Complete Plan */}
+          {/* STEP 7: Review */}
           {step === 6 && (
-            <div className="space-y-5">
-              <div>
-                <h3 className="text-lg font-display font-semibold text-stone-900 dark:text-stone-50">
-                  Your Complete Two-Sheet Financial Plan
-                </h3>
-                <p className="text-sm text-stone-600 dark:text-stone-400 mt-1">
-                  Your Goal Calculator and Asset Allocation Rebalancing schedule are synchronized and ready to track year by year.
-                </p>
-              </div>
-
-              <div className="p-5 rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#131B18] space-y-5">
-                <div className="flex items-center justify-between gap-4 pb-4 border-b border-stone-200/80 dark:border-stone-800">
-                  <div className="flex items-center gap-3.5">
-                    <GoalIllustration motif={motif} size={50} />
-                    <div>
-                      <h4 className="text-base font-display font-semibold text-stone-900 dark:text-stone-50">
-                        {name}
-                      </h4>
-                      <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5 tabular-nums">
-                        Target {targetYear} · {yearsHorizon} yrs · {inflationRate}% inflation ·{' '}
-                        {activeBlocks.length} allocation {activeBlocks.length === 1 ? 'phase' : 'phases'}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="text-right">
-                    <p
-                      className={`text-sm font-semibold ${
-                        preview.coveragePercent >= 95 && preview.result.depletionYear === null
-                          ? 'text-[#14532D] dark:text-emerald-400'
-                          : 'text-amber-700 dark:text-amber-400'
-                      }`}
-                    >
-                      {preview.result.depletionYear !== null
-                        ? `Depletes in ${preview.result.depletionYear}`
-                        : preview.coveragePercent >= 105
-                          ? 'Ahead of Schedule'
-                          : preview.coveragePercent >= 95
-                            ? 'On Track'
-                            : 'Shortfall Projected'}
-                    </p>
-                    <p className="text-xs font-mono tabular-nums text-stone-500 dark:text-stone-400">
-                      {preview.coveragePercent.toFixed(0)}% funded
+            <div className="p-5 rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#131B18] space-y-5">
+              <div className="flex items-center justify-between gap-4 pb-4 border-b border-stone-200/80 dark:border-stone-800">
+                <div className="flex items-center gap-3.5">
+                  <GoalIllustration motif={motif} size={46} />
+                  <div>
+                    <h4 className="text-base font-display font-semibold text-stone-900 dark:text-stone-50">
+                      {name}
+                    </h4>
+                    <p className="text-xs font-mono text-stone-500 dark:text-stone-400 mt-0.5 tabular-nums">
+                      {targetYear} · {yearsHorizon}y · {inflationRate}% inf
+                      {goalType !== 'RETIREMENT' && payoutDurationYears > 1
+                        ? ` · ${payoutDurationYears}-yr spend`
+                        : ''}
                     </p>
                   </div>
                 </div>
+                <div className="text-right">
+                  <p
+                    className={`text-sm font-semibold ${
+                      preview.coveragePercent >= 95 && preview.result.depletionYear === null
+                        ? 'text-[#14532D] dark:text-emerald-400'
+                        : 'text-amber-700 dark:text-amber-400'
+                    }`}
+                  >
+                    {preview.result.depletionYear !== null
+                      ? `Depletes ${preview.result.depletionYear}`
+                      : preview.coveragePercent >= 105
+                        ? 'Ahead'
+                        : preview.coveragePercent >= 95
+                          ? 'On Track'
+                          : 'Shortfall'}
+                  </p>
+                  <p className="text-xs font-mono tabular-nums text-stone-500 dark:text-stone-400">
+                    {preview.coveragePercent.toFixed(0)}%
+                  </p>
+                </div>
+              </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                  <div>
-                    <p className="text-xs text-stone-500 dark:text-stone-400">Required Corpus</p>
-                    <p className="mt-1 text-base font-mono font-semibold tabular-nums text-stone-900 dark:text-stone-50">
-                      {formatINR(preview.targetCorpus, currencyFormat)}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-xs text-stone-500 dark:text-stone-400">Projected Corpus</p>
-                    <p className="mt-1 text-base font-mono font-semibold tabular-nums text-[#14532D] dark:text-emerald-400">
-                      {formatINR(preview.result.projectedCorpusAtTarget, currencyFormat)}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-xs text-stone-500 dark:text-stone-400">Min SIP vs Planned</p>
-                    <p className="mt-1 text-base font-mono font-semibold tabular-nums text-stone-900 dark:text-stone-50">
-                      {formatINR(monthlySip, 'FULL')}/mo
-                    </p>
-                    <p className="text-[11px] text-stone-500 dark:text-stone-400 tabular-nums">
-                      Min req: {formatINR(preview.recommendedSip, 'FULL')}/mo
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-xs text-stone-500 dark:text-stone-400">Year 1 Allocation</p>
-                    <p className="mt-1 text-base font-mono font-semibold tabular-nums text-[#0F766E] dark:text-teal-400">
-                      {glidePath[0]?.equityPercent ?? 0}E / {glidePath[0]?.debtPercent ?? 100}D
-                    </p>
-                    <p className="text-[11px] text-stone-500 dark:text-stone-400 tabular-nums">
-                      {preview.firstYearBlendedReturn.toFixed(1)}% blended ret.
-                    </p>
-                  </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                <div>
+                  <p className="text-[11px] text-stone-500 dark:text-stone-400">Target Corpus</p>
+                  <p className="mt-1 text-base font-mono font-semibold tabular-nums text-stone-900 dark:text-stone-50">
+                    {formatINR(preview.targetCorpus, currencyFormat)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[11px] text-stone-500 dark:text-stone-400">Projected</p>
+                  <p className="mt-1 text-base font-mono font-semibold tabular-nums text-[#14532D] dark:text-emerald-400">
+                    {formatINR(preview.result.projectedCorpusAtTarget, currencyFormat)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[11px] text-stone-500 dark:text-stone-400">SIP / Min</p>
+                  <p className="mt-1 text-base font-mono font-semibold tabular-nums text-stone-900 dark:text-stone-50">
+                    {formatINR(monthlySip, 'FULL')}
+                  </p>
+                  <p className="text-[11px] font-mono text-stone-500 dark:text-stone-400 tabular-nums">
+                    Min {formatINR(preview.recommendedSip, 'FULL')}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[11px] text-stone-500 dark:text-stone-400">Yr 1 Split</p>
+                  <p className="mt-1 text-base font-mono font-semibold tabular-nums text-[#0F766E] dark:text-teal-400">
+                    {glidePath[0]?.equityPercent ?? 0}E / {glidePath[0]?.debtPercent ?? 100}D
+                  </p>
+                  <p className="text-[11px] font-mono text-stone-500 dark:text-stone-400 tabular-nums">
+                    {preview.firstYearBlendedReturn.toFixed(1)}% ret
+                  </p>
                 </div>
               </div>
             </div>
           )}
         </div>
 
-        {/* Live Bottom Footer */}
+        {/* Bottom Bar */}
         <div className="px-5 sm:px-7 py-4 border-t border-stone-200/80 dark:border-stone-800 bg-white dark:bg-[#131B18] flex items-center justify-between gap-3 shrink-0 pb-safe">
           <button
             type="button"
@@ -1166,13 +1200,13 @@ export function AddGoalWizard({
             className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-xl border border-stone-300 dark:border-stone-700 text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors"
           >
             <ArrowLeft className="w-4 h-4" />
-            {step === 0 ? 'Cancel' : 'Back'}
+            {step === 0 ? 'Close' : 'Back'}
           </button>
 
-          <div className="hidden sm:flex items-center gap-3 text-xs text-stone-500 dark:text-stone-400 tabular-nums">
-            <span>Min SIP: {formatINR(preview.recommendedSip, 'FULL')}/mo</span>
+          <div className="hidden sm:flex items-center gap-3 text-xs font-mono text-stone-500 dark:text-stone-400 tabular-nums">
+            <span>Min {formatINR(preview.recommendedSip, 'FULL')}/mo</span>
             <span>·</span>
-            <span>Target: {formatINR(preview.targetCorpus, currencyFormat)}</span>
+            <span>{formatINR(preview.targetCorpus, currencyFormat)}</span>
           </div>
 
           {step < STEP_LABELS.length - 1 ? (
@@ -1181,7 +1215,7 @@ export function AddGoalWizard({
               onClick={() => setStep((s) => s + 1)}
               className="min-h-[44px] inline-flex items-center gap-1.5 px-5 py-2 text-sm font-medium rounded-xl bg-[#14532D] hover:bg-[#0F3F22] dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white transition-colors"
             >
-              Continue
+              Next
               <ArrowRight className="w-4 h-4" />
             </button>
           ) : (
@@ -1192,7 +1226,7 @@ export function AddGoalWizard({
               className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2 text-sm font-medium rounded-xl bg-[#14532D] hover:bg-[#0F3F22] dark:bg-emerald-600 dark:hover:bg-emerald-500 disabled:opacity-50 text-white transition-colors"
             >
               <Check className="w-4 h-4" />
-              {submitting ? 'Creating Plan...' : 'Create Financial Goal'}
+              {submitting ? 'Saving...' : 'Create Goal'}
             </button>
           )}
         </div>

@@ -226,18 +226,10 @@ export function TransactionsView({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div>
-          <p className="text-[11px] uppercase tracking-[0.16em] font-semibold text-[#14532D] dark:text-emerald-400">
-            Activity & Cost Basis
-          </p>
-          <h1 className="mt-1 text-2xl sm:text-3xl font-display font-semibold tracking-tight text-stone-900 dark:text-stone-50">
-            Transactions Ledger
-          </h1>
-          <p className="mt-1 text-sm text-stone-600 dark:text-stone-400">
-            Goal-tagged investment inflows and redemptions powering exact FIFO cost-basis tracking.
-          </p>
-        </div>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <h1 className="text-2xl sm:text-3xl font-display font-semibold tracking-tight text-stone-900 dark:text-stone-50">
+          Ledger
+        </h1>
         <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
@@ -245,7 +237,7 @@ export function TransactionsView({
             className="min-h-[42px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-xl bg-[#14532D] hover:bg-[#0F3F22] dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white transition-colors whitespace-nowrap shrink-0"
           >
             <Plus className="w-3.5 h-3.5" />
-            Add Investment
+            Investment
           </button>
           <button
             type="button"
@@ -253,7 +245,7 @@ export function TransactionsView({
             className="min-h-[42px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121916] text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors whitespace-nowrap shrink-0"
           >
             <Plus className="w-3.5 h-3.5" />
-            Log Redemption
+            Redemption
           </button>
         </div>
       </div>

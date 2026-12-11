@@ -70,6 +70,8 @@ export interface GoalDoc {
   initialMonthlySip: number;
   baseTargetNeed: number;
   inflationRate: number;
+  postRetirementInflationRate?: number;
+  payoutDurationYears?: number; // 1 = one-time spend, 2-4+ = multi-year spend (e.g., 4-yr college)
   stepUpSchedule: StepUpTier[];
   equityReturnAssumption: number;
   debtReturnAssumption: number;
@@ -331,6 +333,11 @@ export interface GoalProjectionResult {
   requiredRetirementCorpus: number;
   projectedCorpusAtTarget: number;
   inflatedTargetAtGoalYear: number;
+  firstYearRetirementExpense: number;
+  postRetirementRealReturn: number;
+  existingCorpusFutureValue: number;
+  netCorpusGap: number;
+  payoutDurationYears: number;
   currentFundingRatio: number;
   depletionYear: number | null;
   rebalancing: CurrentRebalancingStatus;

@@ -96,6 +96,12 @@ function serializeGoal(doc: any): GoalDoc {
     initialMonthlySip: Number(doc.initialMonthlySip ?? 0),
     baseTargetNeed: Number(doc.baseTargetNeed ?? 0),
     inflationRate: Number(doc.inflationRate ?? 6),
+    postRetirementInflationRate:
+      doc.postRetirementInflationRate != null
+        ? Number(doc.postRetirementInflationRate)
+        : undefined,
+    payoutDurationYears:
+      doc.payoutDurationYears != null ? Math.max(1, Number(doc.payoutDurationYears)) : 1,
     stepUpSchedule: Array.isArray(doc.stepUpSchedule) ? doc.stepUpSchedule : [],
     equityReturnAssumption: Number(doc.equityReturnAssumption ?? 12),
     debtReturnAssumption: Number(doc.debtReturnAssumption ?? 6.5),
@@ -314,6 +320,9 @@ export const repository = {
     const eqRet = Number(input.equityReturnAssumption ?? 11.5);
     const dtRet = Number(input.debtReturnAssumption ?? 6.5);
 
+    const payoutDurationYears =
+      type === 'RETIREMENT' ? 1 : Math.max(1, Math.min(10, Math.round(Number(input.payoutDurationYears ?? 1))));
+
     const glidePath =
       Array.isArray(input.glidePath) && input.glidePath.length > 0
         ? input.glidePath
@@ -324,6 +333,7 @@ export const repository = {
             currentAge: input.currentAge,
             retirementAge: input.retirementAge,
             lifeExpectancy: input.lifeExpectancy,
+            payoutDurationYears,
             equityReturnAssumption: eqRet,
             debtReturnAssumption: dtRet,
           });
@@ -340,6 +350,11 @@ export const repository = {
       initialMonthlySip: Math.max(0, Number(input.initialMonthlySip ?? 10000)),
       baseTargetNeed: Math.max(1000, Number(input.baseTargetNeed ?? 1000000)),
       inflationRate: Number(input.inflationRate ?? 6),
+      postRetirementInflationRate:
+        input.postRetirementInflationRate !== undefined
+          ? Number(input.postRetirementInflationRate)
+          : undefined,
+      payoutDurationYears,
       stepUpSchedule:
         Array.isArray(input.stepUpSchedule) && input.stepUpSchedule.length > 0
           ? input.stepUpSchedule
@@ -377,6 +392,10 @@ export const repository = {
       safePatch.initialMonthlySip = Number(patch.initialMonthlySip);
     if (patch.baseTargetNeed !== undefined) safePatch.baseTargetNeed = Number(patch.baseTargetNeed);
     if (patch.inflationRate !== undefined) safePatch.inflationRate = Number(patch.inflationRate);
+    if (patch.postRetirementInflationRate !== undefined)
+      safePatch.postRetirementInflationRate = Number(patch.postRetirementInflationRate);
+    if (patch.payoutDurationYears !== undefined)
+      safePatch.payoutDurationYears = Math.max(1, Math.min(10, Math.round(Number(patch.payoutDurationYears))));
     if (patch.stepUpSchedule !== undefined) safePatch.stepUpSchedule = patch.stepUpSchedule;
     if (patch.equityReturnAssumption !== undefined)
       safePatch.equityReturnAssumption = Number(patch.equityReturnAssumption);

@@ -42,6 +42,8 @@ export function createSeedState(): FullStoreState {
       initialMonthlySip: 75000,
       baseTargetNeed: 960000, // ₹80,000/month current annual expense
       inflationRate: 7,
+      postRetirementInflationRate: 6,
+      payoutDurationYears: 1,
       stepUpSchedule: [
         { fromYear: 2024, toYear: 2032, stepUpPercent: 10 },
         { fromYear: 2033, toYear: 2040, stepUpPercent: 7 },
@@ -71,8 +73,9 @@ export function createSeedState(): FullStoreState {
       targetYear: 2036,
       startingCorpus: 450000,
       initialMonthlySip: 28000,
-      baseTargetNeed: 2500000, // ₹25L today @ 10% education inflation
+      baseTargetNeed: 700000, // ₹7L/year today across 4 college years @ 10% education inflation
       inflationRate: 10,
+      payoutDurationYears: 4,
       stepUpSchedule: [
         { fromYear: 2024, toYear: 2030, stepUpPercent: 9 },
         { fromYear: 2031, toYear: 2036, stepUpPercent: 6 },
@@ -84,6 +87,7 @@ export function createSeedState(): FullStoreState {
         type: 'EDUCATION',
         startYear: 2024,
         targetYear: 2036,
+        payoutDurationYears: 4,
         equityReturnAssumption: 11.5,
         debtReturnAssumption: 6.5,
       }),
@@ -100,6 +104,7 @@ export function createSeedState(): FullStoreState {
       initialMonthlySip: 35000,
       baseTargetNeed: 3200000,
       inflationRate: 6,
+      payoutDurationYears: 1,
       stepUpSchedule: [{ fromYear: 2024, toYear: 2029, stepUpPercent: 6 }],
       equityReturnAssumption: 10.5,
       debtReturnAssumption: 6.8,
@@ -108,6 +113,7 @@ export function createSeedState(): FullStoreState {
         type: 'HOME',
         startYear: 2024,
         targetYear: 2029,
+        payoutDurationYears: 1,
         equityReturnAssumption: 10.5,
         debtReturnAssumption: 6.8,
       }),

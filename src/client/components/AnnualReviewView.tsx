@@ -324,32 +324,22 @@ export function AnnualReviewView({
   return (
     <div className="space-y-8">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div>
-          <p className="text-[11px] uppercase tracking-[0.16em] font-semibold text-[#14532D] dark:text-emerald-400">
-            Yearly Milestones &amp; Rebalancing
-          </p>
-          <h1 className="mt-1 text-2xl sm:text-3xl font-display font-semibold tracking-tight text-stone-900 dark:text-stone-50">
-            Annual Portfolio Review
-          </h1>
-          <p className="mt-1 text-sm text-stone-600 dark:text-stone-400 max-w-2xl">
-            Compare every goal&apos;s actual Equity &amp; Debt corpus against its glide-path plan, calculate exact rebalancing shifts, and lock in next year&apos;s stepped-up SIP split.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => {
-              setYear(reviewYear);
-              setLabel(`FY ${reviewYear} Annual Audit`);
-              setShowModal(true);
-            }}
-            className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 text-xs font-medium rounded-xl bg-[#14532D] hover:bg-[#0F3F22] dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white transition-colors whitespace-nowrap shrink-0"
-          >
-            <Camera className="w-3.5 h-3.5" />
-            Capture Audit Snapshot
-          </button>
-        </div>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <h1 className="text-2xl sm:text-3xl font-display font-semibold tracking-tight text-stone-900 dark:text-stone-50">
+          Annual Review
+        </h1>
+        <button
+          type="button"
+          onClick={() => {
+            setYear(reviewYear);
+            setLabel(`FY ${reviewYear} Audit`);
+            setShowModal(true);
+          }}
+          className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 text-xs font-medium rounded-xl bg-[#14532D] hover:bg-[#0F3F22] dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white transition-colors whitespace-nowrap shrink-0"
+        >
+          <Camera className="w-3.5 h-3.5" />
+          Snapshot
+        </button>
       </div>
 
       {/* ============================================================
@@ -357,33 +347,28 @@ export function AnnualReviewView({
       ============================================================ */}
       <section className="rounded-3xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#121916] overflow-hidden">
         {/* Workbench Controls Header */}
-        <div className="p-5 sm:p-6 border-b border-stone-200/80 dark:border-stone-800 flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="flex items-start gap-3">
+        <div className="p-5 sm:px-6 border-b border-stone-200/80 dark:border-stone-800 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-2xl bg-[#EEF5F0] dark:bg-emerald-950/60 text-[#14532D] dark:text-emerald-300 flex items-center justify-center shrink-0">
               <Scale className="w-5 h-5" />
             </div>
-            <div>
-              <h2 className="text-base sm:text-lg font-display font-semibold text-stone-900 dark:text-stone-50">
-                Yearly Goal Rebalancing Workbench
-              </h2>
-              <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
-                Record closing Equity &amp; Debt balances per goal each year to track Sheet 2 expected vs. invested diffs and rebalance back to your glide path.
-              </p>
-            </div>
+            <h2 className="text-base sm:text-lg font-display font-semibold text-stone-900 dark:text-stone-50">
+              Rebalancing Workbench
+            </h2>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
             <label className="inline-flex items-center gap-2 min-h-[44px] px-3 rounded-xl border border-stone-200 dark:border-stone-800 bg-[#F8F7F3] dark:bg-[#0D1311] text-xs font-medium text-stone-700 dark:text-stone-200">
               <Calendar className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400 shrink-0" />
-              <span>Review Year</span>
               <select
+                aria-label="Review year"
                 value={reviewYear}
                 onChange={(e) => setReviewYear(Number(e.target.value))}
                 className="bg-transparent font-mono font-semibold text-stone-900 dark:text-stone-50 focus:outline-none cursor-pointer"
               >
                 {availableYears.map((y) => (
                   <option key={y} value={y} className="bg-white dark:bg-[#121916]">
-                    {y} {y === currentYear ? '(Current)' : ''}
+                    {y} {y === currentYear ? '· Now' : ''}
                   </option>
                 ))}
               </select>
@@ -396,7 +381,7 @@ export function AnnualReviewView({
               className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-[#14532D]/30 dark:border-emerald-700/60 bg-[#EEF5F0] hover:bg-[#E1EFE6] dark:bg-emerald-950/50 dark:hover:bg-emerald-950/80 text-[#14532D] dark:text-emerald-300 text-xs font-medium transition-colors disabled:opacity-50 whitespace-nowrap"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${syncingAll ? 'animate-spin' : ''}`} />
-              {syncingAll ? 'Locking Live Balances...' : `Lock Live Holdings for ${reviewYear}`}
+              {syncingAll ? 'Syncing...' : `Sync Live (${reviewYear})`}
             </button>
           </div>
         </div>
@@ -477,16 +462,13 @@ export function AnnualReviewView({
 
           <div className="p-5">
             <p className="text-[11px] uppercase tracking-[0.12em] font-medium text-stone-500 dark:text-stone-400">
-              {reviewYear} Actuals Logged
+              {reviewYear} Logged
             </p>
             <p className="mt-1.5 text-xl font-mono font-semibold tabular-nums text-stone-900 dark:text-stone-50">
               {workbenchMetrics.recordedCount}{' '}
               <span className="text-sm font-sans font-normal text-stone-500 dark:text-stone-400">
-                / {workbenchMetrics.activeCount} goals
+                / {workbenchMetrics.activeCount}
               </span>
-            </p>
-            <p className="mt-1 text-xs text-stone-500 dark:text-stone-400">
-              Saved directly to each goal&apos;s glide path
             </p>
           </div>
         </div>
@@ -563,23 +545,23 @@ export function AnnualReviewView({
                             {reviewRow ? ` · ${reviewRow.phase === 'DRAWDOWN' ? 'Drawdown' : 'Accumulation'}` : ''}
                           </span>
                         </div>
-                        <p className="text-xs mt-0.5">
+                        <p className="text-xs mt-0.5 font-mono tabular-nums">
                           {!glideEntry ? (
                             <span className="text-stone-500 dark:text-stone-400">
-                              Year {reviewYear} is outside this goal&apos;s glide-path window ({goal.startYear}–{goal.glidePath[goal.glidePath.length - 1]?.year ?? goal.targetYear}).
+                              Outside window ({goal.startYear}–{goal.glidePath[goal.glidePath.length - 1]?.year ?? goal.targetYear})
                             </span>
                           ) : actualTotal <= 0 ? (
                             <span className="text-stone-500 dark:text-stone-400">
-                              Enter {reviewYear} closing Equity &amp; Debt balances to compute drift and rebalancing action.
+                              Enter {reviewYear} Eq &amp; Debt
                             </span>
                           ) : needsRebalance ? (
                             <span className="font-medium text-amber-700 dark:text-amber-400">
                               Drift {driftPct >= 0 ? '+' : ''}
-                              {driftPct.toFixed(1)}% vs {targetEqPct}% equity target (threshold ±{goal.rebalanceDriftThreshold}%)
+                              {driftPct.toFixed(1)}% vs {targetEqPct}% Eq (±{goal.rebalanceDriftThreshold}%)
                             </span>
                           ) : (
                             <span className="font-medium text-[#14532D] dark:text-emerald-400">
-                              Balanced within ±{goal.rebalanceDriftThreshold}% band ({actualEqPct.toFixed(1)}% Eq vs {targetEqPct}% target)
+                              Balanced · {actualEqPct.toFixed(1)}% / {targetEqPct}% Eq
                             </span>
                           )}
                         </p>
@@ -591,7 +573,7 @@ export function AnnualReviewView({
                       onClick={() => onSelectGoal(goal._id)}
                       className="self-start sm:self-center min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-stone-200 dark:border-stone-800 hover:bg-stone-50 dark:hover:bg-stone-900 text-xs font-medium text-stone-700 dark:text-stone-200 transition-colors whitespace-nowrap shrink-0"
                     >
-                      Open 2-Sheet Plan
+                      Open Plan
                       <ArrowRight className="w-3.5 h-3.5" />
                     </button>
                   </div>
@@ -716,14 +698,14 @@ export function AnnualReviewView({
                       <div className="pt-1 text-xs leading-relaxed">
                         {actualTotal <= 0 ? (
                           <span className="text-stone-500 dark:text-stone-400">
-                            Awaiting {reviewYear} actual balances.
+                            No {reviewYear} balance
                           </span>
                         ) : needsRebalance && shiftAbs > 0 ? (
                           <div className="space-y-1">
                             <p className="font-medium text-amber-800 dark:text-amber-300 font-mono tabular-nums">
                               {rebalanceShiftEq > 0
-                                ? `Shift ${formatINR(shiftAbs, currencyFormat)} Equity → Debt`
-                                : `Shift ${formatINR(shiftAbs, currencyFormat)} Debt → Equity`}
+                                ? `Shift ${formatINR(shiftAbs, currencyFormat)} Eq → Dt`
+                                : `Shift ${formatINR(shiftAbs, currencyFormat)} Dt → Eq`}
                             </p>
                             {inflowTiltText && (
                               <p className="text-[11px] text-stone-600 dark:text-stone-400">
@@ -733,7 +715,7 @@ export function AnnualReviewView({
                           </div>
                         ) : (
                           <p className="text-[#14532D] dark:text-emerald-400 font-medium">
-                            No corpus trade required. Continue scheduled monthly SIP split.
+                            On target · No shift
                           </p>
                         )}
                       </div>
@@ -851,7 +833,7 @@ export function AnnualReviewView({
                             ) : (
                               <>
                                 <Save className="w-3.5 h-3.5" />
-                                Save Actuals
+                                Save
                               </>
                             )}
                           </button>
@@ -871,12 +853,9 @@ export function AnnualReviewView({
       ============================================================ */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <section className="rounded-3xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#121916] p-6">
-          <h2 className="text-base font-display font-semibold text-stone-900 dark:text-stone-50">
-            Actual Corpus vs. Target Corpus
+          <h2 className="text-base font-display font-semibold text-stone-900 dark:text-stone-50 mb-4">
+            Actual vs. Target Corpus
           </h2>
-          <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5 mb-4">
-            Annual progression across audit checkpoints
-          </p>
           <div className="h-60">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={chartData} margin={{ top: 4, right: 12, left: 4, bottom: 0 }}>
@@ -905,12 +884,9 @@ export function AnnualReviewView({
         </section>
 
         <section className="rounded-3xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#121916] p-6">
-          <h2 className="text-base font-display font-semibold text-stone-900 dark:text-stone-50">
-            Portfolio Return % vs. Benchmark Return %
+          <h2 className="text-base font-display font-semibold text-stone-900 dark:text-stone-50 mb-4">
+            Return % vs. Benchmark
           </h2>
-          <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5 mb-4">
-            Annualized portfolio gain compared against blended benchmark
-          </p>
           <div className="h-60">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={chartData} margin={{ top: 4, right: 12, left: 0, bottom: 0 }}>
@@ -944,14 +920,9 @@ export function AnnualReviewView({
       ============================================================ */}
       <section className="rounded-3xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#121916] overflow-hidden">
         <div className="px-6 py-4 border-b border-stone-200/80 dark:border-stone-800 flex items-center justify-between gap-3">
-          <div>
-            <h2 className="text-base font-display font-semibold text-stone-900 dark:text-stone-50">
-              Annual Audit Snapshots
-            </h2>
-            <p className="text-xs text-stone-500 dark:text-stone-400">
-              Immutable year-end snapshots of holdings, gains, and benchmark alpha
-            </p>
-          </div>
+          <h2 className="text-base font-display font-semibold text-stone-900 dark:text-stone-50">
+            Audit Snapshots
+          </h2>
         </div>
 
         <div className="overflow-x-auto">

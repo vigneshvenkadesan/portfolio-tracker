@@ -59,33 +59,20 @@ export function SettingsView({
 
   return (
     <div className="space-y-6">
-      <div>
-        <p className="text-[11px] uppercase tracking-[0.16em] font-semibold text-[#14532D] dark:text-emerald-400">
-          Workspace Configuration
-        </p>
-        <h1 className="mt-1 text-2xl sm:text-3xl font-display font-semibold tracking-tight text-stone-900 dark:text-stone-50">
-          Preferences & Data Portability
-        </h1>
-        <p className="mt-1 text-sm text-stone-600 dark:text-stone-400">
-          Configure INR display precision, rebalancing thresholds, CAMS folio-to-goal auto-mapping rules, and full Excel / JSON backups.
-        </p>
-      </div>
+      <h1 className="text-2xl sm:text-3xl font-display font-semibold tracking-tight text-stone-900 dark:text-stone-50">
+        Settings
+      </h1>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Display & Engine Settings */}
         <section className="rounded-3xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#121916] p-6 space-y-5">
           <h2 className="text-base font-display font-semibold text-stone-900 dark:text-stone-50">
-            Workspace Preferences
+            Preferences
           </h2>
 
           <div className="space-y-4 text-xs">
             <div className="flex items-center justify-between gap-4 pb-4 border-b border-stone-200/80 dark:border-stone-800">
-              <div>
-                <p className="font-medium text-stone-900 dark:text-stone-100">INR Formatting Mode</p>
-                <p className="text-stone-500 dark:text-stone-400 mt-0.5">
-                  Switch between Lakhs/Crores compact readability and full Indian comma digits.
-                </p>
-              </div>
+              <p className="font-medium text-stone-900 dark:text-stone-100">INR Format</p>
               <div className="flex items-center gap-1 p-1 bg-stone-100 dark:bg-stone-900 rounded-xl shrink-0">
                 {(['COMPACT', 'FULL'] as CurrencyFormat[]).map((mode) => (
                   <button
@@ -105,12 +92,7 @@ export function SettingsView({
             </div>
 
             <div className="flex items-center justify-between gap-4 pb-4 border-b border-stone-200/80 dark:border-stone-800">
-              <div>
-                <p className="font-medium text-stone-900 dark:text-stone-100">Color Theme</p>
-                <p className="text-stone-500 dark:text-stone-400 mt-0.5">
-                  Warm editorial light or deep forest dark workspace surface.
-                </p>
-              </div>
+              <p className="font-medium text-stone-900 dark:text-stone-100">Theme</p>
               <div className="flex items-center gap-1 p-1 bg-stone-100 dark:bg-stone-900 rounded-xl shrink-0">
                 {(['light', 'dark'] as const).map((t) => (
                   <button
@@ -130,14 +112,9 @@ export function SettingsView({
             </div>
 
             <div className="flex items-center justify-between gap-4 pb-4 border-b border-stone-200/80 dark:border-stone-800">
-              <div>
-                <p className="font-medium text-stone-900 dark:text-stone-100">
-                  Default Rebalance Drift Threshold
-                </p>
-                <p className="text-stone-500 dark:text-stone-400 mt-0.5">
-                  Alert threshold (%) when actual Equity drifts from the annual glide path.
-                </p>
-              </div>
+              <p className="font-medium text-stone-900 dark:text-stone-100">
+                Drift Band (±%)
+              </p>
               <input
                 type="number"
                 min={1}
@@ -151,36 +128,26 @@ export function SettingsView({
             </div>
 
             <div className="flex items-center justify-between gap-4">
-              <div>
-                <p className="font-medium text-stone-900 dark:text-stone-100">
-                  Default CAMS AI Extraction Model
-                </p>
-                <p className="text-stone-500 dark:text-stone-400 mt-0.5">
-                  Server-side Gemini model used for structured CAS PDF parsing.
-                </p>
-              </div>
+              <p className="font-medium text-stone-900 dark:text-stone-100">
+                CAMS AI Model
+              </p>
               <select
                 value={settings.preferredModel}
                 onChange={(e) => onUpdateSettings({ preferredModel: e.target.value })}
                 className="min-h-[38px] rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#0E1412] px-2.5 py-1.5 text-xs"
               >
-                <option value="gemini-4-hydrogen">Gemini Flash (Recommended)</option>
-                <option value="gemini-3.5-flash-lite">Gemini Flash Lite (Fastest)</option>
+                <option value="gemini-4-hydrogen">Gemini Flash</option>
+                <option value="gemini-3.5-flash-lite">Gemini Flash Lite</option>
               </select>
             </div>
           </div>
         </section>
 
         {/* Export & Data Management */}
-        <section className="rounded-3xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#121916] p-6 space-y-5">
-          <div>
-            <h2 className="text-base font-display font-semibold text-stone-900 dark:text-stone-50">
-              Export & Backup
-            </h2>
-            <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
-              Download your complete goal-segregated ledger, glide paths, and annual audit snapshots.
-            </p>
-          </div>
+        <section className="rounded-3xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#121916] p-6 space-y-4">
+          <h2 className="text-base font-display font-semibold text-stone-900 dark:text-stone-50">
+            Export & Backup
+          </h2>
 
           <div className="space-y-3">
             <a
@@ -190,10 +157,10 @@ export function SettingsView({
             >
               <div>
                 <p className="text-sm font-medium text-stone-900 dark:text-stone-100">
-                  Export Multi-Sheet Excel Workbook (.xlsx)
+                  Excel Workbook (.xlsx)
                 </p>
                 <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
-                  Includes Holdings, Goals, Investments, Redemptions, Annual Snapshots, and Folio Mappings.
+                  Goals, Holdings, Ledger & Snapshots
                 </p>
               </div>
               <FileSpreadsheet className="w-5 h-5 text-[#14532D] dark:text-emerald-400 shrink-0" />
@@ -206,10 +173,10 @@ export function SettingsView({
             >
               <div>
                 <p className="text-sm font-medium text-stone-900 dark:text-stone-100">
-                  Export Full Collection JSON Backup (.json)
+                  JSON Backup (.json)
                 </p>
                 <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
-                  Portable backup of all 7 MongoDB collections for archival or migration.
+                  Full database archive
                 </p>
               </div>
               <Download className="w-5 h-5 text-stone-500 dark:text-stone-400 shrink-0" />
@@ -217,9 +184,9 @@ export function SettingsView({
           </div>
 
           <div className="pt-4 border-t border-stone-200/80 dark:border-stone-800 flex items-center justify-between gap-4">
-            <div className="text-xs text-stone-500 dark:text-stone-400">
-              Restore the default sample wealth goals, folios, and annual snapshots.
-            </div>
+            <span className="text-xs font-medium text-stone-700 dark:text-stone-300">
+              Sample Data
+            </span>
             <button
               type="button"
               disabled={resetting}
@@ -227,7 +194,7 @@ export function SettingsView({
               className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-xl border border-stone-300 dark:border-stone-700 text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 whitespace-nowrap shrink-0"
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              {resetting ? 'Resetting...' : 'Reset Sample Data'}
+              {resetting ? 'Resetting...' : 'Reset'}
             </button>
           </div>
         </section>
@@ -235,13 +202,10 @@ export function SettingsView({
 
       {/* Folio-to-Goal Mapping Rules */}
       <section className="rounded-3xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#121916] overflow-hidden">
-        <div className="p-6 border-b border-stone-200/80 dark:border-stone-800">
+        <div className="px-6 py-4 border-b border-stone-200/80 dark:border-stone-800">
           <h2 className="text-base font-display font-semibold text-stone-900 dark:text-stone-50">
-            Folio → Goal Auto-Mapping Rules
+            Folio → Goal Rules
           </h2>
-          <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
-            Future CAMS AI imports automatically tag extracted transactions using these folio rules.
-          </p>
         </div>
 
         <form

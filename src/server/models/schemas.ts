@@ -42,6 +42,8 @@ const GoalSchema = new Schema(
     initialMonthlySip: { type: Number, default: 0 },
     baseTargetNeed: { type: Number, required: true },
     inflationRate: { type: Number, default: 6 },
+    postRetirementInflationRate: { type: Number },
+    payoutDurationYears: { type: Number, default: 1, min: 1 },
     stepUpSchedule: { type: [StepUpTierSchema], default: [] },
     equityReturnAssumption: { type: Number, default: 12 },
     debtReturnAssumption: { type: Number, default: 6.5 },
