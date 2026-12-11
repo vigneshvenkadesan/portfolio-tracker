@@ -1,8 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  AlertTriangle,
   ArrowLeft,
-  CheckCircle2,
   ChevronDown,
   ChevronUp,
   Layers,
@@ -11,7 +9,6 @@ import {
   RotateCcw,
   Save,
   Sliders,
-  Sparkles,
   Table2,
   Trash2,
 } from 'lucide-react';
@@ -92,7 +89,6 @@ export function GoalPlannerView({
   const [saving, setSaving] = useState(false);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
 
-  // Interactive visual controls
   const [chartMode, setChartMode] = useState<JourneyChartMode>('TARGET_VS_PROJECTED');
   const [showSimulator, setShowSimulator] = useState(true);
   const [showGlideEditor, setShowGlideEditor] = useState(false);
@@ -301,15 +297,15 @@ export function GoalPlannerView({
 
   if (!draftGoal || !projection) {
     return (
-      <div className="rounded-3xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#121916] p-10 text-center">
-        <p className="text-sm text-stone-600 dark:text-stone-400">No financial goals configured yet.</p>
+      <div className="poster-band bg-[var(--paper)] text-[var(--ink)] text-center py-16">
+        <p className="poster-section-title">NO FINANCIAL GOALS YET</p>
         <button
           type="button"
           onClick={onOpenNewGoal}
-          className="mt-4 min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium rounded-xl bg-[#14532D] text-white"
+          className="mt-5 poster-btn-primary inline-flex items-center gap-2 px-5 text-sm uppercase"
         >
-          <Plus className="w-4 h-4" />
-          Plan Your First Goal
+          <Plus className="w-4 h-4 stroke-[3]" />
+          PLAN YOUR FIRST GOAL
         </button>
       </div>
     );
@@ -326,7 +322,8 @@ export function GoalPlannerView({
     targetCorpus > 0 ? Math.min(100, Number(((currentValue / targetCorpus) * 100).toFixed(1))) : 0;
   const yearsRemaining = Math.max(0, draftGoal.targetYear - currentYear);
   const surplusOrShortfall = projection.projectedCorpusAtTarget - targetCorpus;
-  const projectedCoverage = targetCorpus > 0 ? (projection.projectedCorpusAtTarget / targetCorpus) * 100 : 100;
+  const projectedCoverage =
+    targetCorpus > 0 ? (projection.projectedCorpusAtTarget / targetCorpus) * 100 : 100;
 
   const status: GoalStatusKey =
     projection.depletionYear !== null || projectedCoverage < 93
@@ -337,10 +334,10 @@ export function GoalPlannerView({
 
   const statusLabel =
     status === 'AHEAD'
-      ? 'Ahead of Schedule'
+      ? 'AHEAD OF SCHEDULE'
       : status === 'NEEDS_ATTENTION'
-        ? 'Needs Attention'
-        : 'On Track';
+        ? 'NEEDS ATTENTION'
+        : 'ON TRACK';
 
   const motif = getGoalMotifKind(draftGoal.type, draftGoal.name);
   const primaryStepUp = draftGoal.stepUpSchedule[0]?.stepUpPercent ?? 0;
@@ -360,10 +357,8 @@ export function GoalPlannerView({
     draftGoal.startingCorpus
   );
 
-  // Lookup map from draftGoal.glidePath for inline editing
   const glideEntryByYear = new Map(draftGoal.glidePath.map((e) => [e.year, e]));
 
-  // Chart data
   const journeyChartData = projection.rows.map((r) => ({
     year: String(r.year),
     projectedCorpus: r.actualOrAnchoredCorpus,
@@ -391,54 +386,57 @@ export function GoalPlannerView({
     draftGoal.glidePath[draftGoal.glidePath.length - 1];
 
   const reb = projection.rebalancing;
+  const heroTargetText = formatINR(targetCorpus, currencyFormat);
+  const heroFit = Math.max(5.5, Number((heroTargetText.length * 0.68).toFixed(2)));
 
   return (
-    <div className="space-y-8 pb-8">
-      {/* Top Bar + Goal Switcher */}
-      <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="w-full">
+      {/* BAND 1: GOAL SWITCHER + HERO SUMMARY (VERMILION) */}
+      <section className="poster-band bg-[var(--vermilion)] text-[var(--ink)]">
+        {/* Action Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <button
             type="button"
             onClick={onBackToOverview}
-            className="min-h-[40px] inline-flex items-center gap-1.5 text-xs font-medium text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100 transition-colors"
+            className="poster-btn-secondary inline-flex items-center gap-1.5 px-3.5 text-xs uppercase"
           >
-            <ArrowLeft className="w-4 h-4" />
-            Overview
+            <ArrowLeft className="w-4 h-4 stroke-[2.5]" />
+            OVERVIEW
           </button>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             {hasUnsavedChanges && (
               <button
                 type="button"
                 onClick={handleResetChanges}
-                className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121916] text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 whitespace-nowrap"
+                className="poster-btn-secondary inline-flex items-center gap-1.5 px-3.5 text-xs uppercase whitespace-nowrap"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                Reset
+                RESET
               </button>
             )}
             <button
               type="button"
               disabled={!hasUnsavedChanges || saving}
               onClick={handleSaveGoal}
-              className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-xl bg-[#14532D] hover:bg-[#0F3F22] dark:bg-emerald-600 dark:hover:bg-emerald-500 disabled:opacity-45 text-white transition-colors whitespace-nowrap"
+              className="poster-btn-primary inline-flex items-center gap-1.5 px-4 text-xs uppercase whitespace-nowrap"
             >
               <Save className="w-3.5 h-3.5" />
-              {saving ? 'Saving...' : 'Save'}
+              {saving ? 'SAVING...' : 'SAVE PLAN'}
             </button>
             <button
               type="button"
               onClick={onOpenNewGoal}
-              className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121916] text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 whitespace-nowrap"
+              className="poster-btn-ink inline-flex items-center gap-1.5 px-3.5 text-xs uppercase whitespace-nowrap"
             >
               <Plus className="w-3.5 h-3.5" />
-              Goal
+              GOAL
             </button>
           </div>
         </div>
 
         {/* Horizontal Goal Switcher Strip */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+        <div className="flex items-center gap-2 overflow-x-auto pb-2 no-scrollbar border-b-[3px] border-[var(--ink)] mb-5">
           {goals.map((g) => {
             const selected = g._id === draftGoal._id;
             return (
@@ -446,10 +444,10 @@ export function GoalPlannerView({
                 key={g._id}
                 type="button"
                 onClick={() => onSelectGoal(g._id)}
-                className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 transition-colors border ${
+                className={`min-h-[44px] px-4 text-xs font-extrabold uppercase whitespace-nowrap shrink-0 border-2 border-[var(--ink)] transition-colors ${
                   selected
-                    ? 'border-[#14532D] dark:border-emerald-500 bg-[#14532D] dark:bg-emerald-600 text-white'
-                    : 'border-stone-200 dark:border-stone-800 bg-white dark:bg-[#121916] text-stone-700 dark:text-stone-300 hover:border-stone-300 dark:hover:border-stone-700'
+                    ? 'bg-[var(--ink)] text-[var(--lime)]'
+                    : 'bg-[var(--paper)] text-[var(--ink)] hover:bg-[var(--yellow)]'
                 }`}
               >
                 {g.name} · {g.targetYear}
@@ -457,576 +455,579 @@ export function GoalPlannerView({
             );
           })}
         </div>
-      </div>
 
-      {saveMessage && (
-        <div className="px-4 py-2.5 rounded-2xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/30 flex items-center gap-2 text-xs font-medium text-[#14532D] dark:text-emerald-300">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          {saveMessage}
-        </div>
-      )}
+        {saveMessage && (
+          <div className="mb-4 px-4 py-2.5 bg-[var(--lime)] border-2 border-[var(--ink)] font-mono text-xs font-medium uppercase">
+            ▲ {saveMessage}
+          </div>
+        )}
 
-      {/* A. GOAL SUMMARY HERO */}
-      <section className="rounded-3xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#121916] p-6 sm:p-8 space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
-            <GoalIllustration motif={motif} size={52} />
-            <div>
-              <p className="text-xs font-mono text-stone-500 dark:text-stone-400 tabular-nums">
-                {getGoalCategoryLabel(motif)} · {draftGoal.targetYear} · {yearsRemaining}y ·{' '}
-                {draftGoal.inflationRate}% inf
+        {/* Goal Title + Target Hero Number */}
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+          <div className="flex items-start gap-4 min-w-0">
+            <GoalIllustration motif={motif} size={56} />
+            <div className="min-w-0">
+              <p className="font-mono text-xs uppercase tracking-wider">
+                {getGoalCategoryLabel(motif)} · {draftGoal.targetYear} · {yearsRemaining}Y ·{' '}
+                {draftGoal.inflationRate}% INF
                 {draftGoal.type === 'RETIREMENT'
-                  ? ` / ${draftGoal.postRetirementInflationRate ?? draftGoal.inflationRate}% post`
+                  ? ` / ${draftGoal.postRetirementInflationRate ?? draftGoal.inflationRate}% POST`
                   : (draftGoal.payoutDurationYears ?? 1) > 1
-                    ? ` · ${draftGoal.payoutDurationYears}-yr spend`
-                    : ' · 1-time'}
+                    ? ` · ${draftGoal.payoutDurationYears}Y SPEND`
+                    : ' · 1-TIME'}
               </p>
-              <h1 className="mt-0.5 text-2xl sm:text-3xl font-display font-semibold tracking-tight text-stone-900 dark:text-stone-50">
+              <h1 className="mt-1 poster-display text-4xl sm:text-5xl uppercase leading-none">
                 {draftGoal.name}
               </h1>
-              <p
-                className={`mt-0.5 text-xs font-semibold ${
-                  status === 'NEEDS_ATTENTION'
-                    ? 'text-amber-700 dark:text-amber-400'
-                    : status === 'AHEAD'
-                      ? 'text-[#14532D] dark:text-emerald-400'
-                      : 'text-[#0F766E] dark:text-teal-400'
-                }`}
-              >
-                {statusLabel}
-                {projection.depletionYear !== null && (
-                  <span> · Depletes {projection.depletionYear}</span>
-                )}
+              {/* On vermilion: ALWAYS ink with ▲ / ● / ▼ */}
+              <p className="mt-2 font-mono text-xs sm:text-sm font-medium uppercase text-[var(--ink)]">
+                {status === 'NEEDS_ATTENTION' ? '▼' : status === 'AHEAD' ? '▲' : '●'} {statusLabel}
+                {' · '}
+                {surplusOrShortfall >= 0 ? '▲' : '▼'}{' '}
+                {formatINR(surplusOrShortfall, currencyFormat, { signed: true })} VS TARGET
+                {projection.depletionYear !== null ? ` · DEPLETES ${projection.depletionYear}` : ''}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-3.5 self-start sm:self-center">
-            <CompactProgressRing percent={completionPercent} status={status} size={60} strokeWidth={5.5} />
-            <div className="text-xs font-mono tabular-nums">
-              <p className="font-semibold text-base text-stone-900 dark:text-stone-100">
-                {completionPercent.toFixed(1)}%
-              </p>
-              <p className="text-[11px] text-stone-500 dark:text-stone-400">
-                {projectedCoverage.toFixed(0)}% proj
-              </p>
+          <div className="flex items-center gap-4 shrink-0">
+            <CompactProgressRing percent={completionPercent} status={status} size={60} />
+            <div>
+              <span className="block font-mono text-[11px] uppercase">TARGET CORPUS</span>
+              <span
+                className="poster-display text-4xl sm:text-5xl leading-none tabular-nums"
+                style={{ ['--hero-fit' as string]: heroFit }}
+              >
+                {heroTargetText}
+              </span>
             </div>
           </div>
         </div>
 
-        <div className="grid grid-cols-2 lg:grid-cols-5 gap-x-6 gap-y-4 pt-5 border-t border-stone-200/80 dark:border-stone-800">
-          <div>
-            <p className="text-[11px] text-stone-500 dark:text-stone-400">Target Corpus</p>
-            <p className="mt-0.5 text-lg sm:text-xl font-mono font-semibold tabular-nums text-stone-900 dark:text-stone-50">
-              {formatINR(targetCorpus, currencyFormat)}
-            </p>
-            <p className="text-[11px] font-mono text-stone-500 dark:text-stone-400 tabular-nums">
-              {formatINR(draftGoal.baseTargetNeed, currencyFormat)}
-              {draftGoal.type === 'RETIREMENT' || (draftGoal.payoutDurationYears ?? 1) > 1 ? '/yr' : ''} today
-            </p>
-          </div>
-
-          <div>
-            <p className="text-[11px] text-stone-500 dark:text-stone-400">Current Value</p>
-            <p className="mt-0.5 text-lg sm:text-xl font-mono font-semibold tabular-nums text-stone-900 dark:text-stone-50">
-              {formatINR(currentValue, currencyFormat)}
-            </p>
-            <p className="text-[11px] font-mono text-stone-500 dark:text-stone-400 tabular-nums">
-              {formatINR(netInvested, currencyFormat)} net
-            </p>
-          </div>
-
-          <div>
-            <p className="text-[11px] text-stone-500 dark:text-stone-400">Projected ({draftGoal.targetYear})</p>
-            <p className="mt-0.5 text-lg sm:text-xl font-mono font-semibold tabular-nums text-[#14532D] dark:text-emerald-400">
-              {formatINR(projection.projectedCorpusAtTarget, currencyFormat)}
-            </p>
-            <p
-              className={`text-[11px] font-mono tabular-nums ${
-                surplusOrShortfall >= 0
-                  ? 'text-[#0F766E] dark:text-teal-400'
-                  : 'text-amber-700 dark:text-amber-400'
-              }`}
-            >
-              {formatINR(surplusOrShortfall, currencyFormat, { signed: true })}
-            </p>
-          </div>
-
-          <div>
-            <p className="text-[11px] text-stone-500 dark:text-stone-400">
-              {draftGoal.type === 'RETIREMENT' ? '1st-Yr Exp · Real Ret' : 'Existing FV · Gap'}
-            </p>
-            <p className="mt-0.5 text-lg sm:text-xl font-mono font-semibold tabular-nums text-stone-900 dark:text-stone-50">
-              {draftGoal.type === 'RETIREMENT'
-                ? formatINR(projection.firstYearRetirementExpense, currencyFormat)
-                : formatINR(projection.existingCorpusFutureValue, currencyFormat)}
-            </p>
-            <p className="text-[11px] font-mono text-stone-500 dark:text-stone-400 tabular-nums">
-              {draftGoal.type === 'RETIREMENT'
-                ? `Real ${projection.postRetirementRealReturn >= 0 ? '+' : ''}${projection.postRetirementRealReturn.toFixed(2)}%`
-                : `Gap ${formatINR(projection.netCorpusGap, currencyFormat)}`}
-            </p>
-          </div>
-
-          <div className="col-span-2 lg:col-span-1 flex items-center justify-between lg:block">
-            <div>
-              <p className="text-[11px] text-stone-500 dark:text-stone-400">Monthly SIP / Min</p>
-              <p className="mt-0.5 text-lg sm:text-xl font-mono font-semibold tabular-nums text-stone-900 dark:text-stone-50">
-                {formatINR(currentMonthlySip, 'FULL')}
-              </p>
-              <p className="text-[11px] font-mono text-stone-500 dark:text-stone-400 tabular-nums">
-                Min {formatINR(currentRow?.minMonthlySipRequired ?? projection.minStartingMonthlySipRequired, 'FULL')}
-              </p>
+        {/* 4 Key Stats with 3px Top Ink Rules */}
+        <div className="mt-7 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-8 gap-y-5">
+          <div className="border-t-[3px] border-[var(--ink)] pt-3">
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="font-mono text-xs uppercase">CURRENT VALUE</span>
+              <span className="poster-stat-value">{formatINR(currentValue, currencyFormat)}</span>
             </div>
-            {draftGoal.initialMonthlySip < projection.minStartingMonthlySipRequired && (
-              <button
-                type="button"
-                onClick={() => patchDraft({ initialMonthlySip: projection.minStartingMonthlySipRequired })}
-                className="lg:mt-1.5 min-h-[32px] px-2.5 py-1 rounded-lg bg-[#EEF5F0] dark:bg-emerald-950/50 text-[#14532D] dark:text-emerald-300 text-[11px] font-medium hover:bg-[#E1EFE6] whitespace-nowrap"
-              >
-                Apply Min
-              </button>
-            )}
+            <p className="mt-1 font-mono text-xs tabular-nums">
+              NET INVESTED {formatINR(netInvested, currencyFormat)}
+            </p>
+          </div>
+
+          <div className="border-t-[3px] border-[var(--ink)] pt-3">
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="font-mono text-xs uppercase">PROJECTED ({draftGoal.targetYear})</span>
+              <span className="poster-stat-value">
+                {formatINR(projection.projectedCorpusAtTarget, currencyFormat)}
+              </span>
+            </div>
+            <p className="mt-1 font-mono text-xs tabular-nums">
+              {projectedCoverage.toFixed(0)}% COVERAGE
+            </p>
+          </div>
+
+          <div className="border-t-[3px] border-[var(--ink)] pt-3">
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="font-mono text-xs uppercase">
+                {draftGoal.type === 'RETIREMENT' ? '1ST-YR EXPENSE' : 'EXISTING FV'}
+              </span>
+              <span className="poster-stat-value">
+                {draftGoal.type === 'RETIREMENT'
+                  ? formatINR(projection.firstYearRetirementExpense, currencyFormat)
+                  : formatINR(projection.existingCorpusFutureValue, currencyFormat)}
+              </span>
+            </div>
+            <p className="mt-1 font-mono text-xs tabular-nums">
+              {draftGoal.type === 'RETIREMENT'
+                ? `REAL RET ${projection.postRetirementRealReturn >= 0 ? '+' : ''}${projection.postRetirementRealReturn.toFixed(2)}%`
+                : `NET GAP ${formatINR(projection.netCorpusGap, currencyFormat)}`}
+            </p>
+          </div>
+
+          <div className="border-t-[3px] border-[var(--ink)] pt-3">
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="font-mono text-xs uppercase">MONTHLY SIP</span>
+              <span className="poster-stat-value">{formatINR(currentMonthlySip, currencyFormat)}</span>
+            </div>
+            <div className="mt-1 flex items-center justify-between gap-2">
+              <span className="font-mono text-xs tabular-nums">
+                MIN {formatINR(currentRow?.minMonthlySipRequired ?? projection.minStartingMonthlySipRequired, 'FULL')}
+              </span>
+              {draftGoal.initialMonthlySip < projection.minStartingMonthlySipRequired && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    patchDraft({ initialMonthlySip: projection.minStartingMonthlySipRequired })
+                  }
+                  className="px-2.5 py-1 bg-[var(--lime)] border-2 border-[var(--ink)] text-[11px] font-extrabold uppercase whitespace-nowrap"
+                >
+                  APPLY MIN
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </section>
 
-      {/* B. WEALTH JOURNEY CHART + LIVE WHAT-IF SIMULATOR */}
-      <section className="rounded-3xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#121916] p-6 sm:p-8 space-y-5">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <h2 className="text-lg font-display font-semibold text-stone-900 dark:text-stone-50">
-            Wealth Curve
-          </h2>
+      {/* BAND 2: WEALTH CURVE CHART (INK) */}
+      <section className="on-ink poster-band bg-[var(--ink)] text-[var(--paper)]">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-5">
+          <h2 className="poster-section-title text-[var(--paper)]">WEALTH CURVE</h2>
 
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex items-center p-1 rounded-xl bg-stone-100 dark:bg-stone-900 border border-stone-200/70 dark:border-stone-800">
-              {(
-                [
-                  { id: 'PORTFOLIO', label: 'Corpus' },
-                  { id: 'TARGET_VS_PROJECTED', label: 'Target vs Proj' },
-                  { id: 'EQUITY_VS_DEBT', label: 'Eq / Debt' },
-                ] as const
-              ).map((mode) => (
-                <button
-                  key={mode.id}
-                  type="button"
-                  onClick={() => setChartMode(mode.id)}
-                  className={`min-h-[34px] px-3 py-1 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
-                    chartMode === mode.id
-                      ? 'bg-white dark:bg-[#18221E] text-stone-900 dark:text-stone-50 shadow-xs'
-                      : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
-                  }`}
-                >
-                  {mode.label}
-                </button>
-              ))}
-            </div>
+            {(
+              [
+                { id: 'PORTFOLIO', label: 'CORPUS' },
+                { id: 'TARGET_VS_PROJECTED', label: 'TARGET VS PROJ' },
+                { id: 'EQUITY_VS_DEBT', label: 'EQ / DEBT' },
+              ] as const
+            ).map((mode) => (
+              <button
+                key={mode.id}
+                type="button"
+                onClick={() => setChartMode(mode.id)}
+                className={`min-h-[44px] px-3.5 text-xs font-extrabold uppercase border-2 transition-colors whitespace-nowrap ${
+                  chartMode === mode.id
+                    ? 'bg-[var(--lime)] text-[var(--ink)] border-[var(--lime)]'
+                    : 'bg-[var(--ink)] text-[var(--paper)] border-[var(--paper)] hover:border-[var(--lime)] hover:text-[var(--lime)]'
+                }`}
+              >
+                {mode.label}
+              </button>
+            ))}
 
             <button
               type="button"
               onClick={() => setShowSimulator((v) => !v)}
-              className={`min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-xl border transition-colors whitespace-nowrap ${
+              className={`min-h-[44px] inline-flex items-center gap-1.5 px-3.5 text-xs font-extrabold uppercase border-2 transition-colors whitespace-nowrap ${
                 showSimulator
-                  ? 'border-[#14532D] dark:border-emerald-600 bg-[#EEF5F0] dark:bg-emerald-950/40 text-[#14532D] dark:text-emerald-300'
-                  : 'border-stone-200 dark:border-stone-800 text-stone-600 dark:text-stone-400'
+                  ? 'bg-[var(--yellow)] text-[var(--ink)] border-[var(--yellow)]'
+                  : 'bg-[var(--ink)] text-[var(--paper)] border-[var(--paper)] hover:border-[var(--lime)]'
               }`}
             >
               <Sliders className="w-3.5 h-3.5" />
-              What-If
+              WHAT-IF
             </button>
           </div>
         </div>
 
-        {/* Main Interactive Wealth Chart */}
-        <div className="h-72 sm:h-80 w-full">
+        <div className="h-[280px] sm:h-[340px] w-full">
           <ResponsiveContainer width="100%" height="100%">
             {chartMode === 'PORTFOLIO' ? (
-              <AreaChart data={journeyChartData} margin={{ top: 10, right: 12, left: 4, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="portfolioFill" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#14532D" stopOpacity={0.28} />
-                    <stop offset="95%" stopColor="#14532D" stopOpacity={0.02} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" strokeOpacity={0.14} vertical={false} />
-                <XAxis dataKey="year" tick={{ fontSize: 11, fill: '#78716C' }} axisLine={false} tickLine={false} />
+              <LineChart data={journeyChartData} margin={{ top: 10, right: 16, left: 4, bottom: 0 }}>
+                <CartesianGrid stroke="#2A2A27" strokeDasharray="3 3" vertical={false} />
+                <XAxis
+                  dataKey="year"
+                  tick={{ fontSize: 12, fill: '#F1F1EA', fontFamily: 'DM Mono, monospace' }}
+                  axisLine={{ stroke: '#F1F1EA', strokeWidth: 2 }}
+                  tickLine={false}
+                />
                 <YAxis
                   tickFormatter={(v) => formatINR(Number(v), 'COMPACT', { decimals: 1 })}
-                  tick={{ fontSize: 11, fill: '#78716C' }}
-                  axisLine={false}
+                  tick={{ fontSize: 12, fill: '#F1F1EA', fontFamily: 'DM Mono, monospace' }}
+                  axisLine={{ stroke: '#F1F1EA', strokeWidth: 2 }}
                   tickLine={false}
-                  width={68}
+                  width={72}
                 />
                 <Tooltip
                   formatter={(v) => formatINR(Number(v ?? 0), currencyFormat)}
                   contentStyle={{
-                    borderRadius: '14px',
-                    border: '1px solid rgba(168,162,158,0.28)',
+                    backgroundColor: '#111111',
+                    border: '2px solid #F1F1EA',
+                    borderRadius: 0,
+                    color: '#F1F1EA',
+                    fontFamily: 'DM Mono, monospace',
                     fontSize: '12px',
                   }}
                 />
                 <ReferenceLine
                   x={String(draftGoal.targetYear)}
-                  stroke="#B88E3F"
+                  stroke="#FFD23F"
                   strokeDasharray="4 4"
-                  label={{ value: `Goal ${draftGoal.targetYear}`, fill: '#B88E3F', fontSize: 11, position: 'insideTopRight' }}
-                />
-                <Area
-                  type="monotone"
-                  dataKey="projectedCorpus"
-                  name="Projected Portfolio Value"
-                  stroke="#14532D"
-                  strokeWidth={2.5}
-                  fill="url(#portfolioFill)"
-                />
-              </AreaChart>
-            ) : chartMode === 'TARGET_VS_PROJECTED' ? (
-              <LineChart data={journeyChartData} margin={{ top: 10, right: 12, left: 4, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" strokeOpacity={0.14} vertical={false} />
-                <XAxis dataKey="year" tick={{ fontSize: 11, fill: '#78716C' }} axisLine={false} tickLine={false} />
-                <YAxis
-                  tickFormatter={(v) => formatINR(Number(v), 'COMPACT', { decimals: 1 })}
-                  tick={{ fontSize: 11, fill: '#78716C' }}
-                  axisLine={false}
-                  tickLine={false}
-                  width={68}
-                />
-                <Tooltip
-                  formatter={(v) => formatINR(Number(v ?? 0), currencyFormat)}
-                  contentStyle={{
-                    borderRadius: '14px',
-                    border: '1px solid rgba(168,162,158,0.28)',
-                    fontSize: '12px',
+                  label={{
+                    value: `GOAL ${draftGoal.targetYear}`,
+                    fill: '#FFD23F',
+                    fontSize: 11,
+                    position: 'insideTopRight',
                   }}
-                />
-                <Legend wrapperStyle={{ fontSize: '12px' }} />
-                <ReferenceLine
-                  x={String(draftGoal.targetYear)}
-                  stroke="#B88E3F"
-                  strokeDasharray="4 4"
-                  label={{ value: `${draftGoal.targetYear}`, fill: '#B88E3F', fontSize: 11 }}
                 />
                 <Line
                   type="monotone"
                   dataKey="projectedCorpus"
-                  name="Actual / Projected Corpus"
-                  stroke="#14532D"
-                  strokeWidth={2.6}
+                  name="Projected Portfolio"
+                  stroke="#D7FF3E"
+                  strokeWidth={4}
+                  dot={false}
+                />
+              </LineChart>
+            ) : chartMode === 'TARGET_VS_PROJECTED' ? (
+              <LineChart data={journeyChartData} margin={{ top: 10, right: 16, left: 4, bottom: 0 }}>
+                <CartesianGrid stroke="#2A2A27" strokeDasharray="3 3" vertical={false} />
+                <XAxis
+                  dataKey="year"
+                  tick={{ fontSize: 12, fill: '#F1F1EA', fontFamily: 'DM Mono, monospace' }}
+                  axisLine={{ stroke: '#F1F1EA', strokeWidth: 2 }}
+                  tickLine={false}
+                />
+                <YAxis
+                  tickFormatter={(v) => formatINR(Number(v), 'COMPACT', { decimals: 1 })}
+                  tick={{ fontSize: 12, fill: '#F1F1EA', fontFamily: 'DM Mono, monospace' }}
+                  axisLine={{ stroke: '#F1F1EA', strokeWidth: 2 }}
+                  tickLine={false}
+                  width={72}
+                />
+                <Tooltip
+                  formatter={(v) => formatINR(Number(v ?? 0), currencyFormat)}
+                  contentStyle={{
+                    backgroundColor: '#111111',
+                    border: '2px solid #F1F1EA',
+                    borderRadius: 0,
+                    color: '#F1F1EA',
+                    fontFamily: 'DM Mono, monospace',
+                    fontSize: '12px',
+                  }}
+                />
+                <Legend
+                  wrapperStyle={{ fontSize: '12px', fontFamily: 'DM Mono, monospace', color: '#F1F1EA' }}
+                />
+                <ReferenceLine
+                  x={String(draftGoal.targetYear)}
+                  stroke="#FFD23F"
+                  strokeDasharray="4 4"
+                  label={{ value: `${draftGoal.targetYear}`, fill: '#FFD23F', fontSize: 11 }}
+                />
+                <Line
+                  type="monotone"
+                  dataKey="projectedCorpus"
+                  name="Projected Corpus"
+                  stroke="#D7FF3E"
+                  strokeWidth={4}
                   dot={false}
                 />
                 <Line
                   type="monotone"
                   dataKey="targetTrajectory"
                   name="Min Corpus Required"
-                  stroke="#B88E3F"
-                  strokeWidth={2.2}
+                  stroke="#F1F1EA"
+                  strokeWidth={2}
                   strokeDasharray="6 4"
                   dot={false}
                 />
               </LineChart>
             ) : (
-              <AreaChart data={journeyChartData} margin={{ top: 10, right: 12, left: 4, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" strokeOpacity={0.14} vertical={false} />
-                <XAxis dataKey="year" tick={{ fontSize: 11, fill: '#78716C' }} axisLine={false} tickLine={false} />
+              <AreaChart data={journeyChartData} margin={{ top: 10, right: 16, left: 4, bottom: 0 }}>
+                <CartesianGrid stroke="#2A2A27" strokeDasharray="3 3" vertical={false} />
+                <XAxis
+                  dataKey="year"
+                  tick={{ fontSize: 12, fill: '#F1F1EA', fontFamily: 'DM Mono, monospace' }}
+                  axisLine={{ stroke: '#F1F1EA', strokeWidth: 2 }}
+                  tickLine={false}
+                />
                 <YAxis
                   tickFormatter={(v) => formatINR(Number(v), 'COMPACT', { decimals: 1 })}
-                  tick={{ fontSize: 11, fill: '#78716C' }}
-                  axisLine={false}
+                  tick={{ fontSize: 12, fill: '#F1F1EA', fontFamily: 'DM Mono, monospace' }}
+                  axisLine={{ stroke: '#F1F1EA', strokeWidth: 2 }}
                   tickLine={false}
-                  width={68}
+                  width={72}
                 />
                 <Tooltip
                   formatter={(v) => formatINR(Number(v ?? 0), currencyFormat)}
                   contentStyle={{
-                    borderRadius: '14px',
-                    border: '1px solid rgba(168,162,158,0.28)',
+                    backgroundColor: '#111111',
+                    border: '2px solid #F1F1EA',
+                    borderRadius: 0,
+                    color: '#F1F1EA',
+                    fontFamily: 'DM Mono, monospace',
                     fontSize: '12px',
                   }}
                 />
-                <Legend wrapperStyle={{ fontSize: '12px' }} />
+                <Legend
+                  wrapperStyle={{ fontSize: '12px', fontFamily: 'DM Mono, monospace', color: '#F1F1EA' }}
+                />
                 <Area
                   type="monotone"
                   dataKey="equityCorpus"
                   stackId="1"
-                  name="Expected Equity Corpus"
-                  stroke="#14532D"
-                  fill="#14532D"
-                  fillOpacity={0.26}
+                  name="Expected Equity"
+                  stroke="#FF5A1F"
+                  fill="#FF5A1F"
+                  fillOpacity={0.75}
                 />
                 <Area
                   type="monotone"
                   dataKey="debtCorpus"
                   stackId="1"
-                  name="Expected Debt Corpus"
-                  stroke="#B88E3F"
-                  fill="#B88E3F"
-                  fillOpacity={0.26}
+                  name="Expected Debt"
+                  stroke="#C9B6FF"
+                  fill="#C9B6FF"
+                  fillOpacity={0.75}
                 />
               </AreaChart>
             )}
           </ResponsiveContainer>
         </div>
-
-        {/* Live What-If Simulator Sliders */}
-        {showSimulator && (
-          <div className="pt-4 border-t border-stone-200/80 dark:border-stone-800 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-stone-800 dark:text-stone-200 inline-flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-[#8F6B28] dark:text-amber-400" />
-                Simulator
-              </span>
-              {draftGoal.type !== 'RETIREMENT' ? (
-                <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-stone-100 dark:bg-stone-900">
-                  {[1, 2, 3, 4].map((yrs) => (
-                    <button
-                      key={yrs}
-                      type="button"
-                      onClick={() => handlePayoutDurationChange(yrs)}
-                      className={`min-h-[30px] px-2.5 py-1 text-[11px] font-mono font-medium rounded-lg transition-colors ${
-                        (draftGoal.payoutDurationYears ?? 1) === yrs
-                          ? 'bg-white dark:bg-[#18221E] text-stone-900 dark:text-stone-50 shadow-xs'
-                          : 'text-stone-600 dark:text-stone-400'
-                      }`}
-                    >
-                      {yrs === 1 ? '1-Time' : `${yrs}y Spend`}
-                    </button>
-                  ))}
-                </div>
-              ) : (
-                <div className="flex items-center gap-2 text-xs font-mono tabular-nums">
-                  <span className="text-stone-500 dark:text-stone-400">Post-Ret Inf</span>
-                  <input
-                    type="number"
-                    min={3}
-                    max={10}
-                    step={0.5}
-                    value={draftGoal.postRetirementInflationRate ?? draftGoal.inflationRate}
-                    onChange={(e) =>
-                      patchDraft({ postRetirementInflationRate: Number(e.target.value) || 6 })
-                    }
-                    className="w-16 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#0E1412] px-2 py-1 text-right text-xs"
-                  />
-                  <span className="text-stone-500">%</span>
-                </div>
-              )}
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 text-xs">
-              <div>
-                <div className="flex justify-between mb-1">
-                  <span className="text-stone-500 dark:text-stone-400">SIP</span>
-                  <span className="font-mono font-semibold tabular-nums text-stone-900 dark:text-stone-100">
-                    {formatINR(draftGoal.initialMonthlySip, 'FULL')}
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={Math.max(150000, draftGoal.initialMonthlySip * 2)}
-                  step={1000}
-                  value={draftGoal.initialMonthlySip}
-                  onChange={(e) => patchDraft({ initialMonthlySip: Number(e.target.value) })}
-                  className="w-full wealth-slider"
-                />
-              </div>
-
-              <div>
-                <div className="flex justify-between mb-1">
-                  <span className="text-stone-500 dark:text-stone-400">Step-Up</span>
-                  <span className="font-mono font-semibold tabular-nums text-stone-900 dark:text-stone-100">
-                    {primaryStepUp}%
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={20}
-                  step={1}
-                  value={primaryStepUp}
-                  onChange={(e) => handleStepUpSlider(Number(e.target.value))}
-                  className="w-full wealth-slider"
-                />
-              </div>
-
-              <div>
-                <div className="flex justify-between mb-1">
-                  <span className="text-stone-500 dark:text-stone-400">Equity Ret</span>
-                  <span className="font-mono font-semibold tabular-nums text-stone-900 dark:text-stone-100">
-                    {draftGoal.equityReturnAssumption.toFixed(1)}%
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={7}
-                  max={15}
-                  step={0.5}
-                  value={draftGoal.equityReturnAssumption}
-                  onChange={(e) => handleEquityReturnSlider(Number(e.target.value))}
-                  className="w-full wealth-slider"
-                />
-              </div>
-
-              <div>
-                <div className="flex justify-between mb-1">
-                  <span className="text-stone-500 dark:text-stone-400">Inflation</span>
-                  <span className="font-mono font-semibold tabular-nums text-stone-900 dark:text-stone-100">
-                    {draftGoal.inflationRate.toFixed(1)}%
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={3}
-                  max={14}
-                  step={0.5}
-                  value={draftGoal.inflationRate}
-                  onChange={(e) => patchDraft({ inflationRate: Number(e.target.value) })}
-                  className="w-full wealth-slider"
-                />
-              </div>
-
-              <div>
-                <div className="flex justify-between mb-1">
-                  <span className="text-stone-500 dark:text-stone-400">Target Yr</span>
-                  <span className="font-mono font-semibold tabular-nums text-stone-900 dark:text-stone-100">
-                    {draftGoal.targetYear}
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={draftGoal.startYear + 1}
-                  max={draftGoal.startYear + 35}
-                  step={1}
-                  value={Math.min(draftGoal.startYear + 35, draftGoal.targetYear)}
-                  onChange={(e) => handleTargetYearSlider(Number(e.target.value))}
-                  className="w-full wealth-slider"
-                />
-              </div>
-            </div>
-          </div>
-        )}
       </section>
 
-      {/* C. EQUITY-TO-DEBT GLIDE PATH */}
-      <section className="rounded-3xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#121916] p-6 sm:p-8 space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-            <h2 className="text-lg font-display font-semibold text-stone-900 dark:text-stone-50">
-              Glide Path
-            </h2>
-            <span className="text-xs font-mono tabular-nums text-stone-500 dark:text-stone-400">
+      {/* LIVE WHAT-IF SIMULATOR BAND (PAPER) */}
+      {showSimulator && (
+        <section className="poster-band bg-[var(--paper)] text-[var(--ink)]">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+            <h2 className="poster-section-title">WHAT-IF SIMULATOR</h2>
+
+            {draftGoal.type !== 'RETIREMENT' ? (
+              <div className="flex items-center gap-1.5">
+                {[1, 2, 3, 4].map((yrs) => (
+                  <button
+                    key={yrs}
+                    type="button"
+                    onClick={() => handlePayoutDurationChange(yrs)}
+                    className={`min-h-[44px] px-3.5 text-xs font-extrabold uppercase border-2 border-[var(--ink)] transition-colors ${
+                      (draftGoal.payoutDurationYears ?? 1) === yrs
+                        ? 'bg-[var(--ink)] text-[var(--lime)]'
+                        : 'bg-[var(--paper)] text-[var(--ink)] hover:bg-[var(--yellow)]'
+                    }`}
+                  >
+                    {yrs === 1 ? '1-TIME' : `${yrs}Y SPEND`}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="flex items-center gap-2 font-mono text-xs uppercase">
+                <label htmlFor="post-ret-inf">POST-RET INFLATION</label>
+                <input
+                  id="post-ret-inf"
+                  type="number"
+                  min={3}
+                  max={10}
+                  step={0.5}
+                  value={draftGoal.postRetirementInflationRate ?? draftGoal.inflationRate}
+                  onChange={(e) =>
+                    patchDraft({ postRetirementInflationRate: Number(e.target.value) || 6 })
+                  }
+                  className="poster-input w-20 px-2.5 py-1 text-right font-mono text-sm"
+                />
+                <span>%</span>
+              </div>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-6">
+            <div>
+              <div className="flex justify-between font-mono text-xs uppercase mb-2">
+                <span>SIP / MO</span>
+                <strong className="tabular-nums">{formatINR(draftGoal.initialMonthlySip, 'FULL')}</strong>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={Math.max(150000, draftGoal.initialMonthlySip * 2)}
+                step={1000}
+                value={draftGoal.initialMonthlySip}
+                onChange={(e) => patchDraft({ initialMonthlySip: Number(e.target.value) })}
+                className="w-full wealth-slider"
+              />
+            </div>
+
+            <div>
+              <div className="flex justify-between font-mono text-xs uppercase mb-2">
+                <span>STEP-UP</span>
+                <strong className="tabular-nums">{primaryStepUp}%</strong>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={20}
+                step={1}
+                value={primaryStepUp}
+                onChange={(e) => handleStepUpSlider(Number(e.target.value))}
+                className="w-full wealth-slider"
+              />
+            </div>
+
+            <div>
+              <div className="flex justify-between font-mono text-xs uppercase mb-2">
+                <span>EQUITY RET</span>
+                <strong className="tabular-nums">{draftGoal.equityReturnAssumption.toFixed(1)}%</strong>
+              </div>
+              <input
+                type="range"
+                min={7}
+                max={15}
+                step={0.5}
+                value={draftGoal.equityReturnAssumption}
+                onChange={(e) => handleEquityReturnSlider(Number(e.target.value))}
+                className="w-full wealth-slider"
+              />
+            </div>
+
+            <div>
+              <div className="flex justify-between font-mono text-xs uppercase mb-2">
+                <span>INFLATION</span>
+                <strong className="tabular-nums">{draftGoal.inflationRate.toFixed(1)}%</strong>
+              </div>
+              <input
+                type="range"
+                min={3}
+                max={14}
+                step={0.5}
+                value={draftGoal.inflationRate}
+                onChange={(e) => patchDraft({ inflationRate: Number(e.target.value) })}
+                className="w-full wealth-slider"
+              />
+            </div>
+
+            <div>
+              <div className="flex justify-between font-mono text-xs uppercase mb-2">
+                <span>TARGET YR</span>
+                <strong className="tabular-nums">{draftGoal.targetYear}</strong>
+              </div>
+              <input
+                type="range"
+                min={draftGoal.startYear + 1}
+                max={draftGoal.startYear + 35}
+                step={1}
+                value={Math.min(draftGoal.startYear + 35, draftGoal.targetYear)}
+                onChange={(e) => handleTargetYearSlider(Number(e.target.value))}
+                className="w-full wealth-slider"
+              />
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* BAND 3: EQUITY-TO-DEBT GLIDE PATH (PAPER + INK CHART + MINT EDITOR) */}
+      <section className="poster-band bg-[var(--paper)] text-[var(--ink)]">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <div>
+            <h2 className="poster-section-title">GLIDE PATH</h2>
+            <p className="mt-1 font-mono text-xs uppercase tabular-nums">
               {firstEntry?.year}: {firstEntry?.equityPercent ?? 0}E/{firstEntry?.debtPercent ?? 100}D →{' '}
               {midEntry?.year}: {midEntry?.equityPercent ?? 0}E/{midEntry?.debtPercent ?? 100}D →{' '}
               {targetEntry?.year}: {targetEntry?.equityPercent ?? 0}E/{targetEntry?.debtPercent ?? 100}D
-            </span>
+            </p>
           </div>
           <button
             type="button"
             onClick={() => setShowGlideEditor((v) => !v)}
-            className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-xl border border-stone-300 dark:border-stone-700 text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 whitespace-nowrap shrink-0"
+            className="poster-btn-secondary inline-flex items-center gap-1.5 px-4 text-xs uppercase whitespace-nowrap"
           >
-            <Layers className="w-3.5 h-3.5" />
-            {showGlideEditor ? 'Done' : 'Edit Blocks'}
-            {showGlideEditor ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            <Layers className="w-4 h-4" />
+            {showGlideEditor ? 'HIDE EDITOR' : 'EDIT BLOCKS'}
+            {showGlideEditor ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
           </button>
         </div>
 
-        {/* Glide Path Stepped Area Chart */}
-        <div className="h-56 w-full">
-          <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={journeyChartData} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" strokeOpacity={0.14} vertical={false} />
-              <XAxis dataKey="year" tick={{ fontSize: 11, fill: '#78716C' }} axisLine={false} tickLine={false} />
-              <YAxis
-                domain={[0, 100]}
-                tickFormatter={(v) => `${v}%`}
-                tick={{ fontSize: 11, fill: '#78716C' }}
-                axisLine={false}
-                tickLine={false}
-              />
-              <Tooltip
-                formatter={(v) => `${v}%`}
-                contentStyle={{
-                  borderRadius: '14px',
-                  border: '1px solid rgba(168,162,158,0.28)',
-                  fontSize: '12px',
-                }}
-              />
-              <Legend wrapperStyle={{ fontSize: '12px' }} />
-              <Area
-                type="stepAfter"
-                dataKey="equityPercent"
-                stackId="1"
-                name="Target Equity %"
-                stroke="#14532D"
-                fill="#14532D"
-                fillOpacity={0.28}
-              />
-              <Area
-                type="stepAfter"
-                dataKey="debtPercent"
-                stackId="1"
-                name="Target Debt %"
-                stroke="#B88E3F"
-                fill="#B88E3F"
-                fillOpacity={0.25}
-              />
-            </AreaChart>
-          </ResponsiveContainer>
+        {/* Glide Chart on Ink Canvas */}
+        <div className="on-ink bg-[var(--ink)] border-[3px] border-[var(--ink)] p-4">
+          <div className="h-56 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={journeyChartData} margin={{ top: 8, right: 12, left: -10, bottom: 0 }}>
+                <CartesianGrid stroke="#2A2A27" strokeDasharray="3 3" vertical={false} />
+                <XAxis
+                  dataKey="year"
+                  tick={{ fontSize: 11, fill: '#F1F1EA', fontFamily: 'DM Mono, monospace' }}
+                  axisLine={{ stroke: '#F1F1EA', strokeWidth: 2 }}
+                  tickLine={false}
+                />
+                <YAxis
+                  domain={[0, 100]}
+                  tickFormatter={(v) => `${v}%`}
+                  tick={{ fontSize: 11, fill: '#F1F1EA', fontFamily: 'DM Mono, monospace' }}
+                  axisLine={{ stroke: '#F1F1EA', strokeWidth: 2 }}
+                  tickLine={false}
+                />
+                <Tooltip
+                  formatter={(v) => `${v}%`}
+                  contentStyle={{
+                    backgroundColor: '#111111',
+                    border: '2px solid #F1F1EA',
+                    borderRadius: 0,
+                    color: '#F1F1EA',
+                    fontFamily: 'DM Mono, monospace',
+                    fontSize: '12px',
+                  }}
+                />
+                <Legend
+                  wrapperStyle={{ fontSize: '12px', fontFamily: 'DM Mono, monospace', color: '#F1F1EA' }}
+                />
+                <Area
+                  type="stepAfter"
+                  dataKey="equityPercent"
+                  stackId="1"
+                  name="Target Equity %"
+                  stroke="#FF5A1F"
+                  fill="#FF5A1F"
+                  fillOpacity={0.88}
+                />
+                <Area
+                  type="stepAfter"
+                  dataKey="debtPercent"
+                  stackId="1"
+                  name="Target Debt %"
+                  stroke="#C9B6FF"
+                  fill="#C9B6FF"
+                  fillOpacity={0.88}
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
         </div>
 
-        {/* Expandable Glide Editor: By Multi-Year Blocks OR Year-by-Year */}
+        {/* Expandable Glide Editor */}
         {showGlideEditor && (
-          <div className="pt-4 border-t border-stone-200/80 dark:border-stone-800 space-y-4">
+          <div className="mt-5 p-4 sm:p-5 bg-[var(--mint)] border-[3px] border-[var(--ink)] space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="inline-flex items-center p-1 rounded-xl bg-stone-100 dark:bg-stone-900 border border-stone-200/70 dark:border-stone-800">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setGlideEditMode('BLOCKS')}
-                  className={`min-h-[34px] px-3 py-1 text-xs font-medium rounded-lg transition-colors ${
+                  className={`min-h-[44px] px-3.5 text-xs font-extrabold uppercase border-2 border-[var(--ink)] ${
                     glideEditMode === 'BLOCKS'
-                      ? 'bg-white dark:bg-[#18221E] text-stone-900 dark:text-stone-50 shadow-xs'
-                      : 'text-stone-600 dark:text-stone-400'
+                      ? 'bg-[var(--ink)] text-[var(--lime)]'
+                      : 'bg-[var(--paper)] text-[var(--ink)]'
                   }`}
                 >
-                  Edit by Phase Blocks ({allocationBlocks.length})
+                  PHASE BLOCKS ({allocationBlocks.length})
                 </button>
                 <button
                   type="button"
                   onClick={() => setGlideEditMode('YEARLY')}
-                  className={`min-h-[34px] px-3 py-1 text-xs font-medium rounded-lg transition-colors ${
+                  className={`min-h-[44px] px-3.5 text-xs font-extrabold uppercase border-2 border-[var(--ink)] ${
                     glideEditMode === 'YEARLY'
-                      ? 'bg-white dark:bg-[#18221E] text-stone-900 dark:text-stone-50 shadow-xs'
-                      : 'text-stone-600 dark:text-stone-400'
+                      ? 'bg-[var(--ink)] text-[var(--lime)]'
+                      : 'bg-[var(--paper)] text-[var(--ink)]'
                   }`}
                 >
-                  Edit Individual Years ({draftGoal.glidePath.length})
+                  INDIVIDUAL YEARS ({draftGoal.glidePath.length})
                 </button>
               </div>
 
               <button
                 type="button"
                 onClick={handleRegenerateGlidePath}
-                className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-xl border border-stone-300 dark:border-stone-700 text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800"
+                className="poster-btn-secondary inline-flex items-center gap-1.5 px-3.5 text-xs uppercase"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
-                Auto-Generate Default Glide
+                AUTO-GENERATE DEFAULT
               </button>
             </div>
 
             {glideEditMode === 'BLOCKS' ? (
-              <div className="overflow-x-auto rounded-2xl border border-stone-200 dark:border-stone-800">
-                <table className="w-full text-left border-collapse text-xs">
+              <div className="overflow-x-auto border-t-[3px] border-[var(--ink)]">
+                <table className="w-full text-left border-collapse text-xs min-w-[540px]">
                   <thead>
-                    <tr className="border-b border-stone-200 dark:border-stone-800 bg-[#FAF9F6] dark:bg-[#0E1412] text-stone-500">
-                      <th className="py-2.5 px-4 font-medium">Year Range</th>
-                      <th className="py-2.5 px-3 font-medium">Equity %</th>
-                      <th className="py-2.5 px-3 font-medium text-right">Debt %</th>
-                      <th className="py-2.5 px-3 font-medium">Eq Return %</th>
-                      <th className="py-2.5 px-3 font-medium">Debt Return %</th>
-                      <th className="py-2.5 px-4 font-medium text-right">Portfolio Return %</th>
+                    <tr className="border-b-[3px] border-[var(--ink)] font-mono uppercase">
+                      <th className="py-2.5 pr-3">YEAR RANGE</th>
+                      <th className="py-2.5 px-3 text-right">EQUITY %</th>
+                      <th className="py-2.5 px-3 text-right">DEBT %</th>
+                      <th className="py-2.5 px-3 text-right">EQ RET %</th>
+                      <th className="py-2.5 px-3 text-right">DEBT RET %</th>
+                      <th className="py-2.5 pl-3 text-right">PORTFOLIO %</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-stone-100 dark:divide-stone-800 font-mono tabular-nums">
+                  <tbody className="font-mono tabular-nums">
                     {allocationBlocks.map((b, idx) => {
                       const debtPct = 100 - b.equityPercent;
                       const blended = computeBlendedReturn(
@@ -1036,11 +1037,14 @@ export function GoalPlannerView({
                         b.debtReturnPercent
                       );
                       return (
-                        <tr key={`${b.fromYear}-${b.toYear}-${idx}`}>
-                          <td className="py-2 px-4 font-semibold text-stone-900 dark:text-stone-100 whitespace-nowrap">
+                        <tr
+                          key={`${b.fromYear}-${b.toYear}-${idx}`}
+                          className="border-b-2 border-[var(--ink)]"
+                        >
+                          <td className="py-2 pr-3 font-extrabold whitespace-nowrap">
                             {b.fromYear} – {b.toYear}
                           </td>
-                          <td className="py-2 px-3">
+                          <td className="py-2 px-3 text-right">
                             <input
                               type="number"
                               min={0}
@@ -1049,16 +1053,17 @@ export function GoalPlannerView({
                               value={b.equityPercent}
                               onChange={(e) =>
                                 updateAllocationBlock(idx, {
-                                  equityPercent: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
+                                  equityPercent: Math.max(
+                                    0,
+                                    Math.min(100, Number(e.target.value) || 0)
+                                  ),
                                 })
                               }
-                              className="w-16 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#0E1412] px-2 py-1 text-right"
+                              className="w-16 border-2 border-[var(--ink)] bg-[var(--paper)] px-2 py-1 text-right"
                             />
                           </td>
-                          <td className="py-2 px-3 text-right text-stone-600 dark:text-stone-400">
-                            {debtPct}%
-                          </td>
-                          <td className="py-2 px-3">
+                          <td className="py-2 px-3 text-right">{debtPct}%</td>
+                          <td className="py-2 px-3 text-right">
                             <input
                               type="number"
                               step={0.5}
@@ -1068,10 +1073,10 @@ export function GoalPlannerView({
                                   equityReturnPercent: Number(e.target.value) || 0,
                                 })
                               }
-                              className="w-16 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#0E1412] px-2 py-1 text-right"
+                              className="w-16 border-2 border-[var(--ink)] bg-[var(--paper)] px-2 py-1 text-right"
                             />
                           </td>
-                          <td className="py-2 px-3">
+                          <td className="py-2 px-3 text-right">
                             <input
                               type="number"
                               step={0.25}
@@ -1081,10 +1086,10 @@ export function GoalPlannerView({
                                   debtReturnPercent: Number(e.target.value) || 0,
                                 })
                               }
-                              className="w-16 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#0E1412] px-2 py-1 text-right"
+                              className="w-16 border-2 border-[var(--ink)] bg-[var(--paper)] px-2 py-1 text-right"
                             />
                           </td>
-                          <td className="py-2 px-4 text-right font-semibold text-[#14532D] dark:text-emerald-400">
+                          <td className="py-2 pl-3 text-right font-extrabold text-[var(--gain)]">
                             {blended.toFixed(1)}%
                           </td>
                         </tr>
@@ -1094,20 +1099,20 @@ export function GoalPlannerView({
                 </table>
               </div>
             ) : (
-              <div className="overflow-x-auto max-h-80 rounded-2xl border border-stone-200 dark:border-stone-800">
-                <table className="w-full text-left border-collapse text-xs">
-                  <thead className="sticky top-0 bg-[#FAF9F6] dark:bg-[#0E1412] z-10">
-                    <tr className="border-b border-stone-200 dark:border-stone-800 text-stone-500">
-                      <th className="py-2.5 px-4 font-medium">Year</th>
-                      <th className="py-2.5 px-3 font-medium">Equity %</th>
-                      <th className="py-2.5 px-3 font-medium text-right">Debt %</th>
-                      <th className="py-2.5 px-3 font-medium">Eq Ret %</th>
-                      <th className="py-2.5 px-3 font-medium">Debt Ret %</th>
-                      <th className="py-2.5 px-3 font-medium text-right">Portfolio %</th>
-                      <th className="py-2.5 px-4 font-medium">SIP Override (₹/mo)</th>
+              <div className="overflow-x-auto max-h-80 border-t-[3px] border-[var(--ink)]">
+                <table className="w-full text-left border-collapse text-xs min-w-[640px]">
+                  <thead className="sticky top-0 bg-[var(--mint)] z-10">
+                    <tr className="border-b-[3px] border-[var(--ink)] font-mono uppercase">
+                      <th className="py-2.5 pr-3">YEAR</th>
+                      <th className="py-2.5 px-3 text-right">EQUITY %</th>
+                      <th className="py-2.5 px-3 text-right">DEBT %</th>
+                      <th className="py-2.5 px-3 text-right">EQ RET %</th>
+                      <th className="py-2.5 px-3 text-right">DEBT RET %</th>
+                      <th className="py-2.5 px-3 text-right">PORT %</th>
+                      <th className="py-2.5 pl-3 text-right">SIP OVERRIDE (₹)</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-stone-100 dark:divide-stone-800 font-mono tabular-nums">
+                  <tbody className="font-mono tabular-nums">
                     {draftGoal.glidePath.map((entry) => {
                       const blended = computeBlendedReturn(
                         entry.equityPercent,
@@ -1116,12 +1121,12 @@ export function GoalPlannerView({
                         entry.debtReturnPercent
                       );
                       return (
-                        <tr key={entry.year}>
-                          <td className="py-2 px-4 font-semibold text-stone-900 dark:text-stone-100 whitespace-nowrap">
+                        <tr key={entry.year} className="border-b-2 border-[var(--ink)]">
+                          <td className="py-2 pr-3 font-extrabold whitespace-nowrap">
                             {entry.year}
-                            {entry.age !== undefined ? ` (Age ${entry.age})` : ''}
+                            {entry.age !== undefined ? ` (AGE ${entry.age})` : ''}
                           </td>
-                          <td className="py-2 px-3">
+                          <td className="py-2 px-3 text-right">
                             <input
                               type="number"
                               min={0}
@@ -1132,13 +1137,11 @@ export function GoalPlannerView({
                                   equityPercent: Number(e.target.value),
                                 })
                               }
-                              className="w-16 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#0E1412] px-2 py-1 text-right"
+                              className="w-16 border-2 border-[var(--ink)] bg-[var(--paper)] px-2 py-1 text-right"
                             />
                           </td>
-                          <td className="py-2 px-3 text-right text-stone-600 dark:text-stone-400">
-                            {entry.debtPercent}%
-                          </td>
-                          <td className="py-2 px-3">
+                          <td className="py-2 px-3 text-right">{entry.debtPercent}%</td>
+                          <td className="py-2 px-3 text-right">
                             <input
                               type="number"
                               step="0.5"
@@ -1148,10 +1151,10 @@ export function GoalPlannerView({
                                   equityReturnPercent: Number(e.target.value),
                                 })
                               }
-                              className="w-16 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#0E1412] px-2 py-1 text-right"
+                              className="w-16 border-2 border-[var(--ink)] bg-[var(--paper)] px-2 py-1 text-right"
                             />
                           </td>
-                          <td className="py-2 px-3">
+                          <td className="py-2 px-3 text-right">
                             <input
                               type="number"
                               step="0.25"
@@ -1161,13 +1164,13 @@ export function GoalPlannerView({
                                   debtReturnPercent: Number(e.target.value),
                                 })
                               }
-                              className="w-16 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#0E1412] px-2 py-1 text-right"
+                              className="w-16 border-2 border-[var(--ink)] bg-[var(--paper)] px-2 py-1 text-right"
                             />
                           </td>
-                          <td className="py-2 px-3 text-right font-semibold text-[#14532D] dark:text-emerald-400">
+                          <td className="py-2 px-3 text-right font-extrabold text-[var(--gain)]">
                             {blended.toFixed(1)}%
                           </td>
-                          <td className="py-2 px-4">
+                          <td className="py-2 pl-3 text-right">
                             <input
                               type="number"
                               placeholder="Ledger"
@@ -1178,7 +1181,7 @@ export function GoalPlannerView({
                                     e.target.value === '' ? null : Number(e.target.value),
                                 })
                               }
-                              className="w-24 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#0E1412] px-2 py-1 text-right"
+                              className="w-24 border-2 border-[var(--ink)] bg-[var(--paper)] px-2 py-1 text-right"
                             />
                           </td>
                         </tr>
@@ -1192,150 +1195,142 @@ export function GoalPlannerView({
         )}
       </section>
 
-      {/* D. SIP STRATEGY & E. REBALANCING */}
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-        {/* D. SIP STRATEGY */}
-        <section className="rounded-3xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#121916] p-6 sm:p-7 flex flex-col justify-between gap-5">
-          <div className="space-y-5">
-            <div className="flex items-center justify-between gap-3">
-              <h2 className="text-lg font-display font-semibold text-stone-900 dark:text-stone-50">
-                SIP Plan
-              </h2>
-              <button
-                type="button"
-                onClick={() => setShowStepUpEditor((v) => !v)}
-                className="min-h-[36px] px-3 py-1.5 text-xs font-medium rounded-xl border border-stone-300 dark:border-stone-700 text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 whitespace-nowrap"
-              >
-                {showStepUpEditor ? 'Done' : 'Edit'}
-              </button>
-            </div>
+      {/* BAND 4: SPLIT — SIP PLAN (LILAC) BESIDE REBALANCE (YELLOW) */}
+      <section className="w-full grid grid-cols-1 xl:grid-cols-2 border-b-[3px] border-[var(--ink)]">
+        {/* Left: SIP PLAN (LILAC) */}
+        <div className="bg-[var(--lilac)] text-[var(--ink)] px-4 py-5 sm:px-8 sm:py-6 space-y-5">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="poster-section-title">SIP PLAN</h2>
+            <button
+              type="button"
+              onClick={() => setShowStepUpEditor((v) => !v)}
+              className="poster-btn-secondary px-4 text-xs uppercase"
+            >
+              {showStepUpEditor ? 'DONE' : 'EDIT PARAMS'}
+            </button>
+          </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
-              <div>
-                <p className="text-xs text-stone-500 dark:text-stone-400">Current Monthly SIP</p>
-                <p className="mt-1 text-lg font-mono font-semibold tabular-nums text-stone-900 dark:text-stone-50">
-                  {formatINR(currentMonthlySip, 'FULL')}
-                </p>
-              </div>
-              <div>
-                <p className="text-xs text-stone-500 dark:text-stone-400">
-                  Next Year ({currentYear + 1})
-                </p>
-                <p className="mt-1 text-lg font-mono font-semibold tabular-nums text-[#14532D] dark:text-emerald-400">
-                  {formatINR(nextYearMonthlySip, 'FULL')}
-                </p>
-                <p className="text-[11px] text-stone-500 dark:text-stone-400 tabular-nums">
-                  +{nextYearStepUpPct}% step-up
-                </p>
-              </div>
-              <div className="col-span-2 sm:col-span-1">
-                <p className="text-xs text-stone-500 dark:text-stone-400">Total Planned Invested</p>
-                <p className="mt-1 text-lg font-mono font-semibold tabular-nums text-stone-900 dark:text-stone-50">
-                  {formatINR(totalPlannedInvestment, currencyFormat)}
-                </p>
-                <p className="text-[11px] text-[#0F766E] dark:text-teal-400 tabular-nums">
-                  → {formatINR(projection.projectedCorpusAtTarget, currencyFormat)} corpus
-                </p>
-              </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="border-t-[3px] border-[var(--ink)] pt-2.5">
+              <span className="block font-mono text-[11px] uppercase">CURRENT SIP</span>
+              <span className="poster-stat-value block mt-1">
+                {formatINR(currentMonthlySip, currencyFormat)}
+              </span>
             </div>
+            <div className="border-t-[3px] border-[var(--ink)] pt-2.5">
+              <span className="block font-mono text-[11px] uppercase">
+                NEXT YR ({currentYear + 1}) +{nextYearStepUpPct}%
+              </span>
+              <span className="poster-stat-value block mt-1">
+                {formatINR(nextYearMonthlySip, currencyFormat)}
+              </span>
+            </div>
+            <div className="border-t-[3px] border-[var(--ink)] pt-2.5">
+              <span className="block font-mono text-[11px] uppercase">PLANNED INVESTED</span>
+              <span className="poster-stat-value block mt-1">
+                {formatINR(totalPlannedInvestment, currencyFormat)}
+              </span>
+            </div>
+          </div>
 
-            {/* SIP Step-Up Visual Chart */}
+          {/* Stacked SIP Bar Chart on Ink Frame */}
+          <div className="on-ink bg-[var(--ink)] border-[3px] border-[var(--ink)] p-4">
             <div className="h-52 w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={sipChartData} margin={{ top: 6, right: 8, left: -12, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" strokeOpacity={0.14} vertical={false} />
-                  <XAxis dataKey="year" tick={{ fontSize: 11, fill: '#78716C' }} axisLine={false} tickLine={false} />
+                  <CartesianGrid stroke="#2A2A27" strokeDasharray="3 3" vertical={false} />
+                  <XAxis
+                    dataKey="year"
+                    tick={{ fontSize: 11, fill: '#F1F1EA', fontFamily: 'DM Mono, monospace' }}
+                    axisLine={{ stroke: '#F1F1EA', strokeWidth: 2 }}
+                    tickLine={false}
+                  />
                   <YAxis
                     tickFormatter={(v) => formatINR(Number(v), 'COMPACT', { decimals: 0 })}
-                    tick={{ fontSize: 11, fill: '#78716C' }}
-                    axisLine={false}
+                    tick={{ fontSize: 11, fill: '#F1F1EA', fontFamily: 'DM Mono, monospace' }}
+                    axisLine={{ stroke: '#F1F1EA', strokeWidth: 2 }}
                     tickLine={false}
                   />
                   <Tooltip
                     formatter={(v) => `${formatINR(Number(v ?? 0), 'FULL')}/mo`}
                     contentStyle={{
-                      borderRadius: '14px',
-                      border: '1px solid rgba(168,162,158,0.28)',
+                      backgroundColor: '#111111',
+                      border: '2px solid #F1F1EA',
+                      borderRadius: 0,
+                      color: '#F1F1EA',
+                      fontFamily: 'DM Mono, monospace',
                       fontSize: '12px',
                     }}
                   />
-                  <Legend wrapperStyle={{ fontSize: '11px' }} />
-                  <Bar dataKey="equitySip" stackId="sip" name="Equity SIP" fill="#14532D" radius={[0, 0, 0, 0]} />
-                  <Bar dataKey="debtSip" stackId="sip" name="Debt SIP" fill="#B88E3F" radius={[4, 4, 0, 0]} />
+                  <Legend
+                    wrapperStyle={{ fontSize: '11px', fontFamily: 'DM Mono, monospace', color: '#F1F1EA' }}
+                  />
+                  <Bar dataKey="equitySip" stackId="sip" name="Equity SIP" fill="#FF5A1F" />
+                  <Bar dataKey="debtSip" stackId="sip" name="Debt SIP" fill="#D7FF3E" />
                 </BarChart>
               </ResponsiveContainer>
             </div>
           </div>
 
-          {/* Expandable Tiered Step-Up & Parameters Editor */}
+          {/* Expandable Goal Params & Tiered Step-Up Editor */}
           {showStepUpEditor && (
-            <div className="pt-5 border-t border-stone-200/80 dark:border-stone-800 space-y-5 text-xs">
+            <div className="p-4 bg-[var(--paper)] border-[3px] border-[var(--ink)] space-y-5 text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div className="sm:col-span-2">
-                  <label className="block font-medium text-stone-700 dark:text-stone-300 mb-1">
-                    Goal Name
-                  </label>
+                  <label className="block font-mono uppercase mb-1">GOAL NAME</label>
                   <input
                     type="text"
                     value={draftGoal.name}
                     onChange={(e) => patchDraft({ name: e.target.value })}
-                    className="w-full min-h-[40px] rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#0E1412] px-3 py-1.5 text-sm"
+                    className="poster-input w-full px-3 py-1.5 text-sm"
                   />
                 </div>
                 <div>
-                  <label className="block font-medium text-stone-700 dark:text-stone-300 mb-1">
-                    {draftGoal.type === 'RETIREMENT' ? 'Base Yearly Expense (₹)' : 'Base Cost Today (₹)'}
+                  <label className="block font-mono uppercase mb-1">
+                    {draftGoal.type === 'RETIREMENT' ? 'BASE YEARLY EXPENSE (₹)' : 'BASE COST TODAY (₹)'}
                   </label>
                   <input
                     type="number"
                     value={draftGoal.baseTargetNeed}
                     onChange={(e) => patchDraft({ baseTargetNeed: Number(e.target.value) })}
-                    className="w-full min-h-[40px] rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#0E1412] px-3 py-1.5 text-sm font-mono tabular-nums"
+                    className="poster-input w-full px-3 py-1.5 text-sm font-mono tabular-nums"
                   />
                 </div>
                 <div>
-                  <label className="block font-medium text-stone-700 dark:text-stone-300 mb-1">
-                    Debt Return (%)
-                  </label>
+                  <label className="block font-mono uppercase mb-1">DEBT RETURN (%)</label>
                   <input
                     type="number"
                     step="0.25"
                     value={draftGoal.debtReturnAssumption}
                     onChange={(e) => handleDebtReturnSlider(Number(e.target.value))}
-                    className="w-full min-h-[40px] rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#0E1412] px-3 py-1.5 text-sm font-mono tabular-nums"
+                    className="poster-input w-full px-3 py-1.5 text-sm font-mono tabular-nums"
                   />
                 </div>
                 <div>
-                  <label className="block font-medium text-stone-700 dark:text-stone-300 mb-1">
-                    Starting Corpus (₹)
-                  </label>
+                  <label className="block font-mono uppercase mb-1">STARTING CORPUS (₹)</label>
                   <input
                     type="number"
                     value={draftGoal.startingCorpus}
                     onChange={(e) => patchDraft({ startingCorpus: Number(e.target.value) })}
-                    className="w-full min-h-[40px] rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#0E1412] px-3 py-1.5 text-sm font-mono tabular-nums"
+                    className="poster-input w-full px-3 py-1.5 text-sm font-mono tabular-nums"
                   />
                 </div>
                 <div>
-                  <label className="block font-medium text-stone-700 dark:text-stone-300 mb-1">
-                    Rebalance Drift Alert (%)
-                  </label>
+                  <label className="block font-mono uppercase mb-1">DRIFT ALERT BAND (%)</label>
                   <input
                     type="number"
                     min={1}
                     max={25}
                     value={draftGoal.rebalanceDriftThreshold}
                     onChange={(e) => patchDraft({ rebalanceDriftThreshold: Number(e.target.value) })}
-                    className="w-full min-h-[40px] rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#0E1412] px-3 py-1.5 text-sm font-mono tabular-nums"
+                    className="poster-input w-full px-3 py-1.5 text-sm font-mono tabular-nums"
                   />
                 </div>
               </div>
 
-              <div className="space-y-2.5">
+              <div className="space-y-2.5 border-t-2 border-[var(--ink)] pt-4">
                 <div className="flex items-center justify-between">
-                  <span className="font-semibold text-stone-800 dark:text-stone-200">
-                    Tiered Step-Up Schedule
-                  </span>
+                  <span className="font-mono font-extrabold uppercase">STEP-UP TIERS</span>
                   <button
                     type="button"
                     onClick={() => {
@@ -1353,10 +1348,10 @@ export function GoalPlannerView({
                         ],
                       });
                     }}
-                    className="inline-flex items-center gap-1 text-xs font-medium text-[#14532D] dark:text-emerald-400 hover:underline"
+                    className="poster-btn-primary inline-flex items-center gap-1 px-3 text-xs uppercase"
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    Add Tier
+                    ADD TIER
                   </button>
                 </div>
 
@@ -1371,7 +1366,7 @@ export function GoalPlannerView({
                         next[idx] = { ...tier, fromYear: Number(e.target.value) };
                         patchDraft({ stepUpSchedule: next });
                       }}
-                      className="col-span-4 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#0E1412] px-2.5 py-1.5 font-mono"
+                      className="col-span-4 poster-input px-2.5 py-1.5 font-mono"
                     />
                     <input
                       type="number"
@@ -1382,7 +1377,7 @@ export function GoalPlannerView({
                         next[idx] = { ...tier, toYear: Number(e.target.value) };
                         patchDraft({ stepUpSchedule: next });
                       }}
-                      className="col-span-4 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#0E1412] px-2.5 py-1.5 font-mono"
+                      className="col-span-4 poster-input px-2.5 py-1.5 font-mono"
                     />
                     <input
                       type="number"
@@ -1393,7 +1388,7 @@ export function GoalPlannerView({
                         next[idx] = { ...tier, stepUpPercent: Number(e.target.value) };
                         patchDraft({ stepUpSchedule: next });
                       }}
-                      className="col-span-3 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#0E1412] px-2.5 py-1.5 font-mono"
+                      className="col-span-3 poster-input px-2.5 py-1.5 font-mono"
                     />
                     <div className="col-span-1 flex justify-end">
                       {draftGoal.stepUpSchedule.length > 1 && (
@@ -1404,7 +1399,8 @@ export function GoalPlannerView({
                               stepUpSchedule: draftGoal.stepUpSchedule.filter((_, i) => i !== idx),
                             })
                           }
-                          className="p-1 text-stone-400 hover:text-rose-600"
+                          aria-label="Remove tier"
+                          className="min-h-[44px] min-w-[36px] inline-flex items-center justify-center border-2 border-[var(--ink)] bg-[var(--paper)] hover:bg-[var(--vermilion)]"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -1415,168 +1411,170 @@ export function GoalPlannerView({
               </div>
 
               {goals.length > 1 && (
-                <div className="pt-3 border-t border-stone-200/80 dark:border-stone-800 flex items-center justify-between">
-                  <span className="text-stone-500 dark:text-stone-400">Delete this goal plan</span>
+                <div className="pt-3 border-t-2 border-[var(--ink)] flex items-center justify-between gap-2">
+                  <span className="font-mono uppercase">REMOVE THIS GOAL PLAN</span>
                   <button
                     type="button"
                     onClick={handleDeleteGoal}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-rose-200 dark:border-rose-900/60 text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 font-medium"
+                    className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 border-2 border-[var(--ink)] bg-[var(--vermilion)] text-[var(--ink)] font-extrabold uppercase"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
-                    Delete Goal
+                    DELETE GOAL
                   </button>
                 </div>
               )}
             </div>
           )}
-        </section>
+        </div>
 
-        {/* E. REBALANCING */}
-        <section className="rounded-3xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#121916] p-6 sm:p-7 flex flex-col justify-between gap-5">
+        {/* Right: REBALANCE (YELLOW) */}
+        <div className="bg-[var(--yellow)] text-[var(--ink)] px-4 py-5 sm:px-8 sm:py-6 border-t-[3px] xl:border-t-0 xl:border-l-[3px] border-[var(--ink)] flex flex-col justify-between gap-6">
           <div className="space-y-5">
-            <div className="flex items-center justify-between gap-3">
-              <h2 className="text-lg font-display font-semibold text-stone-900 dark:text-stone-50">
-                Rebalance ({reb.year})
-              </h2>
+            <div className="flex items-baseline justify-between gap-3">
+              <h2 className="poster-section-title">REBALANCE ({reb.year})</h2>
               <span
-                className={`text-xs font-mono font-semibold tabular-nums ${
-                  reb.driftAlert
-                    ? 'text-amber-700 dark:text-amber-400'
-                    : 'text-[#14532D] dark:text-emerald-400'
+                className={`font-mono text-sm font-medium uppercase ${
+                  reb.driftAlert ? 'text-[var(--loss)]' : 'text-[var(--gain)]'
                 }`}
               >
-                {reb.driftAlert ? `${reb.driftPercent.toFixed(1)}% Drift` : 'Aligned'}
+                {reb.driftAlert ? `▼ ${reb.driftPercent.toFixed(1)}% DRIFT` : '▲ ALIGNED'}
               </span>
             </div>
 
-            {/* Target vs Actual Split Bars */}
-            <div className="space-y-3.5">
+            {/* Target & Actual Horizontal Strips */}
+            <div className="space-y-4">
               <div>
-                <div className="flex justify-between text-xs mb-1.5 font-mono tabular-nums">
-                  <span className="font-sans text-stone-600 dark:text-stone-400">Target</span>
-                  <span className="text-stone-800 dark:text-stone-200">
-                    {reb.targetEquityPercent}E / {reb.targetDebtPercent}D
-                  </span>
+                <div className="flex justify-between font-mono text-xs uppercase mb-1.5 tabular-nums">
+                  <span>TARGET MIX</span>
+                  <strong>
+                    {reb.targetEquityPercent}% EQ / {reb.targetDebtPercent}% DT
+                  </strong>
                 </div>
-                <div className="h-2.5 w-full rounded-full bg-stone-100 dark:bg-stone-800 overflow-hidden flex">
-                  <div
-                    className="h-full bg-[#14532D]/85 dark:bg-emerald-500/85"
-                    style={{ width: `${reb.targetEquityPercent}%` }}
-                  />
-                  <div
-                    className="h-full bg-[#B88E3F]/80"
-                    style={{ width: `${reb.targetDebtPercent}%` }}
-                  />
+                <div className="h-9 w-full border-[3px] border-[var(--ink)] flex">
+                  {reb.targetEquityPercent > 0 && (
+                    <div
+                      className="h-full bg-[var(--vermilion)] flex items-center px-2 font-mono text-xs font-medium overflow-hidden"
+                      style={{ width: `${reb.targetEquityPercent}%` }}
+                    >
+                      {reb.targetEquityPercent >= 18 ? `${reb.targetEquityPercent}% EQ` : ''}
+                    </div>
+                  )}
+                  {reb.targetDebtPercent > 0 && (
+                    <div
+                      className={`h-full bg-[var(--lilac)] flex items-center justify-end px-2 font-mono text-xs font-medium overflow-hidden ${
+                        reb.targetEquityPercent > 0 ? 'border-l-[3px] border-[var(--ink)]' : ''
+                      }`}
+                      style={{ width: `${reb.targetDebtPercent}%` }}
+                    >
+                      {reb.targetDebtPercent >= 18 ? `${reb.targetDebtPercent}% DT` : ''}
+                    </div>
+                  )}
                 </div>
               </div>
 
               <div>
-                <div className="flex justify-between text-xs mb-1.5 font-mono tabular-nums">
-                  <span className="font-sans text-stone-600 dark:text-stone-400">
-                    Actual · {formatINR(reb.actualCorpus, currencyFormat)}
-                  </span>
-                  <span className="text-stone-800 dark:text-stone-200">
-                    {reb.actualEquityPercent.toFixed(1)}E / {reb.actualDebtPercent.toFixed(1)}D
-                  </span>
+                <div className="flex justify-between font-mono text-xs uppercase mb-1.5 tabular-nums">
+                  <span>ACTUAL · {formatINR(reb.actualCorpus, currencyFormat)}</span>
+                  <strong>
+                    {reb.actualEquityPercent.toFixed(1)}% EQ / {reb.actualDebtPercent.toFixed(1)}% DT
+                  </strong>
                 </div>
-                <div className="h-2.5 w-full rounded-full bg-stone-100 dark:bg-stone-800 overflow-hidden flex">
-                  <div
-                    className={reb.driftAlert ? 'h-full bg-amber-500' : 'h-full bg-[#0F766E] dark:bg-teal-400'}
-                    style={{ width: `${reb.actualEquityPercent}%` }}
-                  />
-                  <div
-                    className="h-full bg-stone-400/70 dark:bg-stone-600"
-                    style={{ width: `${reb.actualDebtPercent}%` }}
-                  />
+                <div className="h-9 w-full border-[3px] border-[var(--ink)] flex bg-[var(--paper)]">
+                  {reb.actualEquityPercent > 0 && (
+                    <div
+                      className="h-full bg-[var(--vermilion)] flex items-center px-2 font-mono text-xs font-medium overflow-hidden"
+                      style={{ width: `${reb.actualEquityPercent}%` }}
+                    >
+                      {reb.actualEquityPercent >= 18 ? `${reb.actualEquityPercent.toFixed(0)}% EQ` : ''}
+                    </div>
+                  )}
+                  {reb.actualDebtPercent > 0 && (
+                    <div
+                      className={`h-full bg-[var(--lilac)] flex items-center justify-end px-2 font-mono text-xs font-medium overflow-hidden ${
+                        reb.actualEquityPercent > 0 ? 'border-l-[3px] border-[var(--ink)]' : ''
+                      }`}
+                      style={{ width: `${reb.actualDebtPercent}%` }}
+                    >
+                      {reb.actualDebtPercent >= 18 ? `${reb.actualDebtPercent.toFixed(0)}% DT` : ''}
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
 
-            {/* Action Callout */}
-            <div
-              className={`rounded-2xl px-4 py-3 border flex items-center gap-2.5 text-xs font-mono tabular-nums ${
-                reb.driftAlert
-                  ? 'border-amber-200 dark:border-amber-900/60 bg-amber-50/60 dark:bg-amber-950/25 text-amber-800 dark:text-amber-300'
-                  : 'border-stone-200/80 dark:border-stone-800 bg-[#FAF9F6] dark:bg-[#0E1412] text-[#14532D] dark:text-emerald-400'
-              }`}
-            >
-              {reb.driftAlert ? (
-                <AlertTriangle className="w-4 h-4 shrink-0" />
-              ) : (
-                <CheckCircle2 className="w-4 h-4 shrink-0" />
-              )}
-              <span className="font-semibold">{reb.actionSummary}</span>
+            {/* Action Callout Box */}
+            <div className="p-4 bg-[var(--paper)] border-[3px] border-[var(--ink)] font-mono text-xs sm:text-sm font-medium">
+              {reb.driftAlert ? '▼ ACTION: ' : '▲ STATUS: '}
+              {reb.actionSummary}
             </div>
 
-            {/* Inflow SIP Split */}
-            <div className="grid grid-cols-2 gap-3 tabular-nums">
-              <div className="p-3.5 rounded-2xl bg-[#FAF9F6] dark:bg-[#0E1412] border border-stone-200/70 dark:border-stone-800">
-                <span className="text-[11px] text-stone-500 dark:text-stone-400">Equity SIP</span>
-                <p className="mt-0.5 text-base font-mono font-semibold text-[#14532D] dark:text-emerald-400">
-                  {formatINR(reb.rebalancingEquityMonthlySip, 'FULL')}/mo
-                </p>
+            {/* Inflow Rebalancing SIP Split */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+              <div className="border-t-[3px] border-[var(--ink)] pt-3 flex items-baseline justify-between gap-2">
+                <span className="font-mono text-xs uppercase">EQUITY SIP / MO</span>
+                <span className="poster-stat-value">
+                  {formatINR(reb.rebalancingEquityMonthlySip, 'FULL')}
+                </span>
               </div>
-              <div className="p-3.5 rounded-2xl bg-[#FAF9F6] dark:bg-[#0E1412] border border-stone-200/70 dark:border-stone-800">
-                <span className="text-[11px] text-stone-500 dark:text-stone-400">Debt SIP</span>
-                <p className="mt-0.5 text-base font-mono font-semibold text-[#8F6B28] dark:text-amber-300">
-                  {formatINR(reb.rebalancingDebtMonthlySip, 'FULL')}/mo
-                </p>
+              <div className="border-t-[3px] border-[var(--ink)] pt-3 flex items-baseline justify-between gap-2">
+                <span className="font-mono text-xs uppercase">DEBT SIP / MO</span>
+                <span className="poster-stat-value">
+                  {formatINR(reb.rebalancingDebtMonthlySip, 'FULL')}
+                </span>
               </div>
             </div>
           </div>
-        </section>
-      </div>
+        </div>
+      </section>
 
-      {/* F. TWO-SHEET WORKBOOK */}
-      <section className="rounded-3xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#121916] overflow-hidden">
-        <div className="px-6 py-4 border-b border-stone-200/80 dark:border-stone-800 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+      {/* BAND 5: TWO-SHEET YEARLY WORKBOOK (MINT) */}
+      <section className="poster-band bg-[var(--mint)] text-[var(--ink)]">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-4">
           <button
             type="button"
             onClick={() => setShowSheetWorkbook((v) => !v)}
             className="flex items-center gap-2.5 text-left"
           >
-            <Table2 className="w-4.5 h-4.5 text-[#14532D] dark:text-emerald-400 shrink-0" />
-            <h2 className="text-base font-display font-semibold text-stone-900 dark:text-stone-50">
-              Yearly Plan ({projection.rows[0]?.year}–{projection.rows[projection.rows.length - 1]?.year})
+            <Table2 className="w-5 h-5 shrink-0" />
+            <h2 className="poster-section-title">
+              YEARLY PLAN ({projection.rows[0]?.year}–{projection.rows[projection.rows.length - 1]?.year})
             </h2>
           </button>
 
           <div className="flex flex-wrap items-center gap-2">
             {showSheetWorkbook && (
               <>
-                <div className="inline-flex items-center p-1 rounded-xl bg-stone-100 dark:bg-stone-900 border border-stone-200/70 dark:border-stone-800">
-                  <button
-                    type="button"
-                    onClick={() => setSheetTab('CALCULATOR')}
-                    className={`min-h-[34px] px-3 py-1 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
-                      sheetTab === 'CALCULATOR'
-                        ? 'bg-white dark:bg-[#18221E] text-stone-900 dark:text-stone-50 shadow-xs'
-                        : 'text-stone-600 dark:text-stone-400'
-                    }`}
-                  >
-                    1 · Calculator
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSheetTab('ALLOCATION')}
-                    className={`min-h-[34px] px-3 py-1 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
-                      sheetTab === 'ALLOCATION'
-                        ? 'bg-white dark:bg-[#18221E] text-stone-900 dark:text-stone-50 shadow-xs'
-                        : 'text-stone-600 dark:text-stone-400'
-                    }`}
-                  >
-                    2 · Allocation
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setSheetTab('CALCULATOR')}
+                  className={`min-h-[44px] px-4 text-xs font-extrabold uppercase border-2 border-[var(--ink)] whitespace-nowrap ${
+                    sheetTab === 'CALCULATOR'
+                      ? 'bg-[var(--ink)] text-[var(--lime)]'
+                      : 'bg-[var(--paper)] text-[var(--ink)]'
+                  }`}
+                >
+                  1 · CALCULATOR
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSheetTab('ALLOCATION')}
+                  className={`min-h-[44px] px-4 text-xs font-extrabold uppercase border-2 border-[var(--ink)] whitespace-nowrap ${
+                    sheetTab === 'ALLOCATION'
+                      ? 'bg-[var(--ink)] text-[var(--lime)]'
+                      : 'bg-[var(--paper)] text-[var(--ink)]'
+                  }`}
+                >
+                  2 · ALLOCATION
+                </button>
 
                 {sheetTab === 'ALLOCATION' && (
                   <button
                     type="button"
                     onClick={handleSyncLiveHoldingsToCurrentYear}
-                    className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded-xl border border-[#14532D]/30 dark:border-emerald-700/60 bg-[#EEF5F0] dark:bg-emerald-950/40 text-[#14532D] dark:text-emerald-300 hover:bg-[#E1EFE6] transition-colors whitespace-nowrap"
+                    className="poster-btn-primary inline-flex items-center gap-1.5 px-3.5 text-xs uppercase whitespace-nowrap"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
-                    Sync {currentYear}
+                    SYNC {currentYear}
                   </button>
                 )}
               </>
@@ -1586,7 +1584,7 @@ export function GoalPlannerView({
               type="button"
               onClick={() => setShowSheetWorkbook((v) => !v)}
               aria-label={showSheetWorkbook ? 'Collapse table' : 'Expand table'}
-              className="min-h-[36px] min-w-[36px] text-stone-500 hover:text-stone-900 dark:hover:text-stone-100 inline-flex items-center justify-center"
+              className="poster-btn-secondary min-w-[44px] inline-flex items-center justify-center"
             >
               {showSheetWorkbook ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
             </button>
@@ -1594,29 +1592,28 @@ export function GoalPlannerView({
         </div>
 
         {showSheetWorkbook && (
-          <div className="overflow-x-auto max-h-[540px]">
+          <div className="overflow-x-auto max-h-[560px] border-t-[3px] border-[var(--ink)]">
             {sheetTab === 'CALCULATOR' ? (
-              /* SHEET 1: RETIREMENT / GOAL CALCULATOR */
-              <table className="w-full text-left border-collapse text-xs">
-                <thead className="sticky top-0 z-10 bg-[#FAF9F6] dark:bg-[#0E1412] border-b border-stone-200 dark:border-stone-800 text-stone-600 dark:text-stone-400">
-                  <tr>
-                    <th className="py-3 px-4 font-semibold whitespace-nowrap">
-                      {draftGoal.currentAge !== undefined ? 'Age · Year' : 'Year'}
+              <table className="w-full text-left border-collapse text-xs min-w-[760px]">
+                <thead className="sticky top-0 z-10 bg-[var(--mint)]">
+                  <tr className="border-b-[3px] border-[var(--ink)] font-mono uppercase">
+                    <th className="py-3 pr-3 whitespace-nowrap">
+                      {draftGoal.currentAge !== undefined ? 'AGE · YEAR' : 'YEAR'}
                     </th>
-                    <th className="py-3 px-3 font-semibold text-right whitespace-nowrap">
-                      {draftGoal.type === 'RETIREMENT' ? 'Yearly Expense' : 'Inflated Target'}
+                    <th className="py-3 px-3 text-right whitespace-nowrap">
+                      {draftGoal.type === 'RETIREMENT' ? 'YEARLY EXPENSE' : 'INFLATED TARGET'}
                     </th>
-                    <th className="py-3 px-2.5 font-semibold text-right whitespace-nowrap">Step-Up</th>
-                    <th className="py-3 px-3 font-semibold text-right whitespace-nowrap">Min Monthly SIP</th>
-                    <th className="py-3 px-3 font-semibold text-right whitespace-nowrap">Actual SIP (Input)</th>
-                    <th className="py-3 px-3 font-semibold text-right whitespace-nowrap">Expected Ret %</th>
-                    <th className="py-3 px-3 font-semibold text-right whitespace-nowrap">Min Corpus Req.</th>
-                    <th className="py-3 px-4 font-semibold text-right whitespace-nowrap">
-                      {draftGoal.type === 'RETIREMENT' ? 'Actual / Drawdown Corpus' : 'Actual / Projected'}
+                    <th className="py-3 px-2.5 text-right whitespace-nowrap">STEP-UP</th>
+                    <th className="py-3 px-3 text-right whitespace-nowrap">MIN MONTHLY SIP</th>
+                    <th className="py-3 px-3 text-right whitespace-nowrap">ACTUAL SIP</th>
+                    <th className="py-3 px-3 text-right whitespace-nowrap">EXP RET %</th>
+                    <th className="py-3 px-3 text-right whitespace-nowrap">MIN CORPUS REQ</th>
+                    <th className="py-3 pl-3 text-right whitespace-nowrap">
+                      {draftGoal.type === 'RETIREMENT' ? 'ACTUAL / DRAWDOWN' : 'ACTUAL / PROJ'}
                     </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-stone-100 dark:divide-stone-800/80 font-mono tabular-nums">
+                <tbody className="font-mono tabular-nums">
                   {projection.rows.map((row) => {
                     const entry = glideEntryByYear.get(row.year);
                     const isDrawdown = row.phase === 'DRAWDOWN';
@@ -1624,32 +1621,23 @@ export function GoalPlannerView({
                     return (
                       <tr
                         key={row.year}
-                        className={
-                          row.isDepleted
-                            ? 'bg-rose-50/90 dark:bg-rose-950/35'
-                            : isDrawdown
-                              ? 'bg-[#EEF5F0]/55 dark:bg-emerald-950/20'
-                              : row.isCurrentYear
-                                ? 'bg-amber-50/50 dark:bg-amber-950/20'
-                                : 'hover:bg-stone-50/60 dark:hover:bg-stone-900/30'
-                        }
+                        className={`border-b-2 border-[var(--ink)] ${
+                          row.isDepleted ? 'bg-[var(--yellow)]' : ''
+                        }`}
                       >
-                        <td className="py-2.5 px-4 whitespace-nowrap font-semibold text-stone-900 dark:text-stone-100">
+                        <td className="py-2.5 pr-3 whitespace-nowrap font-extrabold">
                           {row.age !== undefined ? `${row.age} · ` : ''}
                           {row.year}
-                          {isRetStart && (
-                            <span className="ml-2 font-sans text-[10px] font-semibold uppercase tracking-wider text-[#14532D] dark:text-emerald-400">
-                              Retirement
-                            </span>
-                          )}
+                          {row.isCurrentYear && <span className="ml-2 uppercase">● NOW</span>}
+                          {isRetStart && <span className="ml-2 uppercase">▲ RETIRE</span>}
                         </td>
-                        <td className="py-2.5 px-3 text-right text-stone-700 dark:text-stone-300 whitespace-nowrap">
+                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
                           {formatINR(row.inflatedTargetNeed, currencyFormat)}
                         </td>
-                        <td className="py-2.5 px-2.5 text-right text-[#0F766E] dark:text-teal-400 whitespace-nowrap">
+                        <td className="py-2.5 px-2.5 text-right whitespace-nowrap">
                           {row.stepUpPercent > 0 ? `${row.stepUpPercent.toFixed(1)}%` : '—'}
                         </td>
-                        <td className="py-2.5 px-3 text-right text-stone-800 dark:text-stone-200 whitespace-nowrap">
+                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
                           {row.minMonthlySipRequired > 0
                             ? formatINR(row.minMonthlySipRequired, 'FULL')
                             : '—'}
@@ -1672,25 +1660,24 @@ export function GoalPlannerView({
                                     e.target.value === '' ? null : Number(e.target.value),
                                 })
                               }
-                              className="w-24 rounded-lg border border-stone-300/90 dark:border-stone-700 bg-white dark:bg-[#0E1412] px-2 py-1 text-right text-xs text-[#14532D] dark:text-emerald-300 font-semibold"
+                              className="w-24 border-2 border-[var(--ink)] bg-[var(--paper)] px-2 py-1 text-right text-xs font-mono"
                             />
                           ) : (
-                            <span className="text-stone-400">—</span>
+                            <span>—</span>
                           )}
                         </td>
-                        <td className="py-2.5 px-3 text-right font-semibold text-[#14532D] dark:text-emerald-400 whitespace-nowrap">
+                        <td className="py-2.5 px-3 text-right font-extrabold whitespace-nowrap">
                           {row.blendedReturnPercent.toFixed(1)}%
                         </td>
-                        <td className="py-2.5 px-3 text-right text-stone-600 dark:text-stone-400 whitespace-nowrap">
+                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
                           {formatINR(row.minimumCorpusRequired, currencyFormat)}
                         </td>
                         <td
-                          className={`py-2.5 px-4 text-right font-semibold whitespace-nowrap ${
-                            row.isDepleted
-                              ? 'text-rose-700 dark:text-rose-400'
-                              : 'text-stone-900 dark:text-stone-100'
+                          className={`py-2.5 pl-3 text-right font-extrabold whitespace-nowrap ${
+                            row.isDepleted ? 'text-[var(--loss)]' : 'text-[var(--ink)]'
                           }`}
                         >
+                          {row.isDepleted ? '▼ ' : ''}
                           {formatINR(row.actualOrAnchoredCorpus, currencyFormat)}
                         </td>
                       </tr>
@@ -1699,51 +1686,41 @@ export function GoalPlannerView({
                 </tbody>
               </table>
             ) : (
-              /* SHEET 2: ASSET ALLOCATION & YEAR-BY-YEAR REBALANCING */
-              <table className="w-full text-left border-collapse text-xs">
-                <thead className="sticky top-0 z-10 bg-[#FAF9F6] dark:bg-[#0E1412] border-b border-stone-200 dark:border-stone-800 text-stone-600 dark:text-stone-400">
-                  <tr>
-                    <th className="py-3 px-3 font-semibold whitespace-nowrap">
-                      {draftGoal.currentAge !== undefined ? 'Age · Yr' : 'Year'}
+              <table className="w-full text-left border-collapse text-xs min-w-[980px]">
+                <thead className="sticky top-0 z-10 bg-[var(--mint)]">
+                  <tr className="border-b-[3px] border-[var(--ink)] font-mono uppercase">
+                    <th className="py-3 pr-3 whitespace-nowrap">
+                      {draftGoal.currentAge !== undefined ? 'AGE · YR' : 'YEAR'}
                     </th>
-                    <th className="py-3 px-2.5 font-semibold text-right whitespace-nowrap">Expected Total</th>
-                    <th className="py-3 px-2.5 font-semibold text-right whitespace-nowrap">Exp. Equity</th>
-                    <th className="py-3 px-2.5 font-semibold text-right whitespace-nowrap">Exp. Debt</th>
-                    <th className="py-3 px-2.5 font-semibold text-right whitespace-nowrap">Inv. Equity (₹)</th>
-                    <th className="py-3 px-2.5 font-semibold text-right whitespace-nowrap">Inv. Debt (₹)</th>
-                    <th className="py-3 px-2.5 font-semibold text-right whitespace-nowrap">Actual Split</th>
-                    <th className="py-3 px-2.5 font-semibold text-right whitespace-nowrap">Eq / Debt Diff</th>
-                    <th className="py-3 px-2.5 font-semibold text-right whitespace-nowrap">Monthly SIP</th>
-                    <th className="py-3 px-2.5 font-semibold text-right whitespace-nowrap">Target Split</th>
-                    <th className="py-3 px-2.5 font-semibold text-right whitespace-nowrap">Eq / Debt SIP</th>
-                    <th className="py-3 px-3 font-semibold text-right whitespace-nowrap">Eq/Dt/Port %</th>
+                    <th className="py-3 px-2.5 text-right whitespace-nowrap">EXP TOTAL</th>
+                    <th className="py-3 px-2.5 text-right whitespace-nowrap">EXP EQ</th>
+                    <th className="py-3 px-2.5 text-right whitespace-nowrap">EXP DT</th>
+                    <th className="py-3 px-2.5 text-right whitespace-nowrap">INV EQ (₹)</th>
+                    <th className="py-3 px-2.5 text-right whitespace-nowrap">INV DT (₹)</th>
+                    <th className="py-3 px-2.5 text-right whitespace-nowrap">ACTUAL SPLIT</th>
+                    <th className="py-3 px-2.5 text-right whitespace-nowrap">EQ / DT DIFF</th>
+                    <th className="py-3 px-2.5 text-right whitespace-nowrap">MONTHLY SIP</th>
+                    <th className="py-3 px-2.5 text-right whitespace-nowrap">TARGET SPLIT</th>
+                    <th className="py-3 px-2.5 text-right whitespace-nowrap">EQ / DT SIP</th>
+                    <th className="py-3 pl-2.5 text-right whitespace-nowrap">EQ/DT/PORT %</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-stone-100 dark:divide-stone-800/80 font-mono tabular-nums">
+                <tbody className="font-mono tabular-nums">
                   {projection.rows.map((row) => {
                     const entry = glideEntryByYear.get(row.year);
                     return (
-                      <tr
-                        key={row.year}
-                        className={
-                          row.isCurrentYear
-                            ? 'bg-amber-50/50 dark:bg-amber-950/20'
-                            : row.phase === 'DRAWDOWN'
-                              ? 'bg-[#EEF5F0]/40 dark:bg-emerald-950/15'
-                              : 'hover:bg-stone-50/60 dark:hover:bg-stone-900/30'
-                        }
-                      >
-                        <td className="py-2 px-3 whitespace-nowrap font-semibold text-stone-900 dark:text-stone-100">
+                      <tr key={row.year} className="border-b-2 border-[var(--ink)]">
+                        <td className="py-2 pr-3 whitespace-nowrap font-extrabold">
                           {row.age !== undefined ? `${row.age} · ` : ''}
                           {row.year}
                         </td>
-                        <td className="py-2 px-2.5 text-right text-stone-800 dark:text-stone-200 whitespace-nowrap">
+                        <td className="py-2 px-2.5 text-right whitespace-nowrap">
                           {formatINR(row.expectedTotalCorpus, currencyFormat)}
                         </td>
-                        <td className="py-2 px-2.5 text-right text-stone-600 dark:text-stone-400 whitespace-nowrap">
+                        <td className="py-2 px-2.5 text-right whitespace-nowrap">
                           {formatINR(row.expectedEquityCorpus, currencyFormat)}
                         </td>
-                        <td className="py-2 px-2.5 text-right text-stone-600 dark:text-stone-400 whitespace-nowrap">
+                        <td className="py-2 px-2.5 text-right whitespace-nowrap">
                           {formatINR(row.expectedDebtCorpus, currencyFormat)}
                         </td>
                         <td className="py-1.5 px-2.5 text-right whitespace-nowrap">
@@ -1762,7 +1739,7 @@ export function GoalPlannerView({
                                   e.target.value === '' ? null : Number(e.target.value),
                               })
                             }
-                            className="w-24 rounded-lg border border-stone-300/90 dark:border-stone-700 bg-white dark:bg-[#0E1412] px-2 py-1 text-right text-xs"
+                            className="w-24 border-2 border-[var(--ink)] bg-[var(--paper)] px-2 py-1 text-right text-xs"
                           />
                         </td>
                         <td className="py-1.5 px-2.5 text-right whitespace-nowrap">
@@ -1770,9 +1747,7 @@ export function GoalPlannerView({
                             type="number"
                             aria-label={`Invested debt corpus for ${row.year}`}
                             placeholder={
-                              row.investedDebtCorpus !== null
-                                ? String(row.investedDebtCorpus)
-                                : '—'
+                              row.investedDebtCorpus !== null ? String(row.investedDebtCorpus) : '—'
                             }
                             value={entry?.actualInvestedDebt ?? ''}
                             onChange={(e) =>
@@ -1781,57 +1756,53 @@ export function GoalPlannerView({
                                   e.target.value === '' ? null : Number(e.target.value),
                               })
                             }
-                            className="w-24 rounded-lg border border-stone-300/90 dark:border-stone-700 bg-white dark:bg-[#0E1412] px-2 py-1 text-right text-xs"
+                            className="w-24 border-2 border-[var(--ink)] bg-[var(--paper)] px-2 py-1 text-right text-xs"
                           />
                         </td>
                         <td className="py-2 px-2.5 text-right whitespace-nowrap">
-                          {row.investedEquityPercent !== null && row.investedDebtPercent !== null ? (
-                            <span className="text-stone-800 dark:text-stone-200">
-                              {row.investedEquityPercent.toFixed(1)}% / {row.investedDebtPercent.toFixed(1)}%
-                            </span>
-                          ) : (
-                            <span className="text-stone-400">—</span>
-                          )}
+                          {row.investedEquityPercent !== null && row.investedDebtPercent !== null
+                            ? `${row.investedEquityPercent.toFixed(1)}% / ${row.investedDebtPercent.toFixed(1)}%`
+                            : '—'}
                         </td>
                         <td className="py-2 px-2.5 text-right whitespace-nowrap">
                           {row.equityCorpusDiff !== null && row.debtCorpusDiff !== null ? (
-                            <div className="leading-tight">
+                            <span>
                               <span
                                 className={
                                   row.equityCorpusDiff >= 0
-                                    ? 'text-[#14532D] dark:text-emerald-400'
-                                    : 'text-amber-700 dark:text-amber-400'
+                                    ? 'text-[var(--gain)]'
+                                    : 'text-[var(--loss)]'
                                 }
                               >
                                 E {formatINR(row.equityCorpusDiff, 'COMPACT', { signed: true })}
                               </span>
-                              <span className="text-stone-400 mx-1">·</span>
+                              {' · '}
                               <span
                                 className={
                                   row.debtCorpusDiff >= 0
-                                    ? 'text-[#0F766E] dark:text-teal-400'
-                                    : 'text-amber-700 dark:text-amber-400'
+                                    ? 'text-[var(--gain)]'
+                                    : 'text-[var(--loss)]'
                                 }
                               >
                                 D {formatINR(row.debtCorpusDiff, 'COMPACT', { signed: true })}
                               </span>
-                            </div>
+                            </span>
                           ) : (
-                            <span className="text-stone-400">—</span>
+                            '—'
                           )}
                         </td>
-                        <td className="py-2 px-2.5 text-right font-semibold text-stone-900 dark:text-stone-100 whitespace-nowrap">
+                        <td className="py-2 px-2.5 text-right font-extrabold whitespace-nowrap">
                           {row.plannedMonthlySip > 0 ? formatINR(row.plannedMonthlySip, 'FULL') : '—'}
                         </td>
-                        <td className="py-2 px-2.5 text-right text-stone-700 dark:text-stone-300 whitespace-nowrap">
+                        <td className="py-2 px-2.5 text-right whitespace-nowrap">
                           {row.targetEquityPercent}% / {row.targetDebtPercent}%
                         </td>
-                        <td className="py-2 px-2.5 text-right text-stone-700 dark:text-stone-300 whitespace-nowrap">
+                        <td className="py-2 px-2.5 text-right whitespace-nowrap">
                           {row.plannedMonthlySip > 0
                             ? `${formatINR(row.targetEquityMonthlySip, 'FULL')} / ${formatINR(row.targetDebtMonthlySip, 'FULL')}`
                             : '—'}
                         </td>
-                        <td className="py-2 px-3 text-right text-[#14532D] dark:text-emerald-400 font-semibold whitespace-nowrap">
+                        <td className="py-2 pl-2.5 text-right font-extrabold whitespace-nowrap">
                           {row.equityReturnPercent}% / {row.debtReturnPercent}% /{' '}
                           {row.blendedReturnPercent.toFixed(1)}%
                         </td>

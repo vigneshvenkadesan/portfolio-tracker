@@ -8,7 +8,6 @@ import {
   ChevronRight,
   RefreshCw,
   Save,
-  Scale,
   Trash2,
   X,
 } from 'lucide-react';
@@ -73,7 +72,6 @@ export function AnnualReviewView({
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
 
-  // Compute selectable review years spanning all goals' glide paths
   const availableYears = useMemo(() => {
     const yearSet = new Set<number>([currentYear]);
     for (const g of goals) {
@@ -86,7 +84,6 @@ export function AnnualReviewView({
     return [...yearSet].sort((a, b) => a - b);
   }, [goals, currentYear]);
 
-  // Pre-group annual inflows by goalId
   const inflowsByGoal = useMemo(() => {
     const map = new Map<string, Record<number, number>>();
     for (const inv of investments) {
@@ -107,7 +104,6 @@ export function AnnualReviewView({
     [dashboard.goalSummaries]
   );
 
-  // Build per-goal review rows for the selected reviewYear
   const goalReviews = useMemo(() => {
     return goals.map((goal) => {
       const summary = summaryMap.get(goal._id);
@@ -134,7 +130,6 @@ export function AnnualReviewView({
         glideEntry.actualInvestedDebt !== null &&
         glideEntry.actualInvestedDebt !== undefined;
 
-      // Default displayed actuals: saved glidePath values, or live holdings for currentYear
       const baseEquity = hasSavedActual
         ? Math.round(Number(glideEntry!.actualInvestedEquity))
         : reviewYear === currentYear
@@ -162,7 +157,6 @@ export function AnnualReviewView({
     });
   }, [goals, summaryMap, inflowsByGoal, currentYear, reviewYear]);
 
-  // Reset inline draft inputs whenever reviewYear or goal data updates
   useEffect(() => {
     const nextDrafts: Record<string, DraftActual> = {};
     for (const item of goalReviews) {
@@ -180,7 +174,6 @@ export function AnnualReviewView({
     setDrafts(nextDrafts);
   }, [goalReviews, reviewYear, currentYear]);
 
-  // Compute live workbench summary using current draft values so user sees diffs instantaneously while editing
   const workbenchMetrics = useMemo(() => {
     let totalExpected = 0;
     let totalActual = 0;
@@ -253,7 +246,7 @@ export function AnnualReviewView({
 
       await api.updateGoal(goal._id, { glidePath: updatedGlidePath });
       await onRefresh();
-      setBannerMessage(`Saved ${reviewYear} Equity & Debt balances for ${goal.name}.`);
+      setBannerMessage(`SAVED ${reviewYear} EQUITY & DEBT BALANCES FOR ${goal.name.toUpperCase()}.`);
     } finally {
       setSavingGoalId(null);
     }
@@ -281,7 +274,7 @@ export function AnnualReviewView({
       await Promise.all(updates);
       await onRefresh();
       setBannerMessage(
-        `Locked live FIFO Equity & Debt holdings into ${updates.length} goal${updates.length === 1 ? '' : 's'} for ${reviewYear}.`
+        `LOCKED LIVE FIFO HOLDINGS INTO ${updates.length} GOAL${updates.length === 1 ? '' : 'S'} FOR ${reviewYear}.`
       );
     } finally {
       setSyncingAll(false);
@@ -322,53 +315,31 @@ export function AnnualReviewView({
   };
 
   return (
-    <div className="space-y-8">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <h1 className="text-2xl sm:text-3xl font-display font-semibold tracking-tight text-stone-900 dark:text-stone-50">
-          Annual Review
-        </h1>
-        <button
-          type="button"
-          onClick={() => {
-            setYear(reviewYear);
-            setLabel(`FY ${reviewYear} Audit`);
-            setShowModal(true);
-          }}
-          className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 text-xs font-medium rounded-xl bg-[#14532D] hover:bg-[#0F3F22] dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white transition-colors whitespace-nowrap shrink-0"
-        >
-          <Camera className="w-3.5 h-3.5" />
-          Snapshot
-        </button>
-      </div>
-
-      {/* ============================================================
-          SECTION 1: YEARLY GOAL REBALANCING WORKBENCH
-      ============================================================ */}
-      <section className="rounded-3xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#121916] overflow-hidden">
-        {/* Workbench Controls Header */}
-        <div className="p-5 sm:px-6 border-b border-stone-200/80 dark:border-stone-800 flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-[#EEF5F0] dark:bg-emerald-950/60 text-[#14532D] dark:text-emerald-300 flex items-center justify-center shrink-0">
-              <Scale className="w-5 h-5" />
-            </div>
-            <h2 className="text-base sm:text-lg font-display font-semibold text-stone-900 dark:text-stone-50">
-              Rebalancing Workbench
-            </h2>
+    <div className="w-full">
+      {/* BAND 1: ANNUAL REVIEW HEADER + 4 KEY STATS (VERMILION) */}
+      <section className="poster-band bg-[var(--vermilion)] text-[var(--ink)]">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+          <div>
+            <p className="font-mono text-xs uppercase tracking-wider">
+              ANNUAL REBALANCE &amp; PORTFOLIO AUDIT · FY {reviewYear}
+            </p>
+            <h1 className="mt-1 poster-display text-4xl sm:text-6xl uppercase leading-none">
+              ANNUAL REVIEW
+            </h1>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            <label className="inline-flex items-center gap-2 min-h-[44px] px-3 rounded-xl border border-stone-200 dark:border-stone-800 bg-[#F8F7F3] dark:bg-[#0D1311] text-xs font-medium text-stone-700 dark:text-stone-200">
-              <Calendar className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400 shrink-0" />
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <label className="poster-input inline-flex items-center gap-2 px-3 text-xs font-mono uppercase">
+              <Calendar className="w-4 h-4 shrink-0" />
               <select
                 aria-label="Review year"
                 value={reviewYear}
                 onChange={(e) => setReviewYear(Number(e.target.value))}
-                className="bg-transparent font-mono font-semibold text-stone-900 dark:text-stone-50 focus:outline-none cursor-pointer"
+                className="bg-transparent font-mono font-extrabold text-[var(--ink)] focus:outline-none cursor-pointer"
               >
                 {availableYears.map((y) => (
-                  <option key={y} value={y} className="bg-white dark:bg-[#121916]">
-                    {y} {y === currentYear ? '· Now' : ''}
+                  <option key={y} value={y}>
+                    {y} {y === currentYear ? '· NOW' : ''}
                   </option>
                 ))}
               </select>
@@ -378,109 +349,111 @@ export function AnnualReviewView({
               type="button"
               disabled={syncingAll || goalReviews.length === 0}
               onClick={handleSyncAllLiveHoldings}
-              className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-[#14532D]/30 dark:border-emerald-700/60 bg-[#EEF5F0] hover:bg-[#E1EFE6] dark:bg-emerald-950/50 dark:hover:bg-emerald-950/80 text-[#14532D] dark:text-emerald-300 text-xs font-medium transition-colors disabled:opacity-50 whitespace-nowrap"
+              className="poster-btn-secondary inline-flex items-center gap-2 px-4 text-xs uppercase whitespace-nowrap"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${syncingAll ? 'animate-spin' : ''}`} />
-              {syncingAll ? 'Syncing...' : `Sync Live (${reviewYear})`}
+              <RefreshCw className={`w-4 h-4 ${syncingAll ? 'animate-spin' : ''}`} />
+              {syncingAll ? 'SYNCING...' : `SYNC LIVE (${reviewYear})`}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setYear(reviewYear);
+                setLabel(`FY ${reviewYear} Audit`);
+                setShowModal(true);
+              }}
+              className="poster-btn-primary inline-flex items-center gap-2 px-4 text-xs uppercase whitespace-nowrap"
+            >
+              <Camera className="w-4 h-4" />
+              SNAPSHOT
             </button>
           </div>
         </div>
 
-        {/* Confirmation feedback */}
         {bannerMessage && (
-          <div className="px-6 py-3 bg-[#EEF5F0] dark:bg-emerald-950/40 border-b border-stone-200/70 dark:border-stone-800 flex items-center justify-between gap-3 text-xs text-[#14532D] dark:text-emerald-300">
-            <span className="inline-flex items-center gap-2 font-medium">
-              <Check className="w-4 h-4 shrink-0" />
-              {bannerMessage}
-            </span>
+          <div className="mt-5 px-4 py-3 bg-[var(--lime)] border-2 border-[var(--ink)] flex items-center justify-between gap-3 font-mono text-xs font-medium">
+            <span>▲ {bannerMessage}</span>
             <button
               type="button"
               onClick={() => setBannerMessage(null)}
-              className="p-1 hover:opacity-75"
               aria-label="Dismiss notice"
+              className="p-1"
             >
-              <X className="w-3.5 h-3.5" />
+              <X className="w-4 h-4" />
             </button>
           </div>
         )}
 
-        {/* 4 Summary Metrics Strip */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-stone-200/80 dark:divide-stone-800 border-b border-stone-200/80 dark:border-stone-800 bg-[#FBFBF9] dark:bg-[#0E1412]">
-          <div className="p-5">
-            <p className="text-[11px] uppercase tracking-[0.12em] font-medium text-stone-500 dark:text-stone-400">
-              {reviewYear} Actual vs Expected
-            </p>
-            <p className="mt-1.5 text-xl font-mono font-semibold tabular-nums text-stone-900 dark:text-stone-50">
-              {formatINR(workbenchMetrics.totalActual, currencyFormat)}
-            </p>
-            <p className="mt-1 text-xs font-mono tabular-nums">
-              <span className="text-stone-500 dark:text-stone-400">
-                Plan {formatINR(workbenchMetrics.totalExpected, currencyFormat)} ·{' '}
+        {/* 4 Key Stats with 3px Top Ink Rules */}
+        <div className="mt-7 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-8 gap-y-5">
+          <div className="border-t-[3px] border-[var(--ink)] pt-3">
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="font-mono text-xs uppercase">{reviewYear} ACTUAL</span>
+              <span className="poster-stat-value">
+                {formatINR(workbenchMetrics.totalActual, currencyFormat)}
               </span>
-              <span
-                className={
-                  workbenchMetrics.totalDiff >= 0
-                    ? 'text-[#14532D] dark:text-emerald-400 font-medium'
-                    : 'text-amber-700 dark:text-amber-400 font-medium'
-                }
-              >
-                {formatINR(workbenchMetrics.totalDiff, currencyFormat, { signed: true })}
-              </span>
+            </div>
+            {/* On vermilion: ALWAYS ink with ▲ / ▼ */}
+            <p className="mt-1 font-mono text-xs tabular-nums">
+              {workbenchMetrics.totalDiff >= 0 ? '▲' : '▼'}{' '}
+              {formatINR(workbenchMetrics.totalDiff, currencyFormat, { signed: true })} VS PLAN (
+              {formatINR(workbenchMetrics.totalExpected, currencyFormat)})
             </p>
           </div>
 
-          <div className="p-5">
-            <p className="text-[11px] uppercase tracking-[0.12em] font-medium text-stone-500 dark:text-stone-400">
-              Rebalance Action Needed
-            </p>
-            <p className="mt-1.5 text-xl font-mono font-semibold tabular-nums text-stone-900 dark:text-stone-50">
-              {workbenchMetrics.needsRebalanceCount}{' '}
-              <span className="text-sm font-sans font-normal text-stone-500 dark:text-stone-400">
-                of {goalReviews.length} goals
+          <div className="border-t-[3px] border-[var(--ink)] pt-3">
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="font-mono text-xs uppercase">REBALANCE NEEDED</span>
+              <span className="poster-stat-value">
+                {workbenchMetrics.needsRebalanceCount}/{goalReviews.length}
               </span>
-            </p>
-            <p className="mt-1 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
+            </div>
+            <p className="mt-1 font-mono text-xs tabular-nums">
               {workbenchMetrics.totalShiftVolume > 0
-                ? `${formatINR(workbenchMetrics.totalShiftVolume, currencyFormat)} total corpus shift`
-                : 'All tracked goals within drift band'}
+                ? `${formatINR(workbenchMetrics.totalShiftVolume, currencyFormat)} CORPUS SHIFT`
+                : 'ALL GOALS WITHIN DRIFT BAND'}
             </p>
           </div>
 
-          <div className="p-5">
-            <p className="text-[11px] uppercase tracking-[0.12em] font-medium text-stone-500 dark:text-stone-400">
-              {reviewYear + 1} Stepped-Up SIP
-            </p>
-            <p className="mt-1.5 text-xl font-mono font-semibold tabular-nums text-stone-900 dark:text-stone-50">
-              {formatINR(workbenchMetrics.nextYearTotalMonthlySip, currencyFormat)}
-              <span className="text-xs font-sans font-normal text-stone-500 dark:text-stone-400">/mo</span>
-            </p>
-            <p className="mt-1 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
-              Eq {formatINR(workbenchMetrics.nextYearEquitySip, currencyFormat)} · Debt{' '}
+          <div className="border-t-[3px] border-[var(--ink)] pt-3">
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="font-mono text-xs uppercase">{reviewYear + 1} SIP / MO</span>
+              <span className="poster-stat-value">
+                {formatINR(workbenchMetrics.nextYearTotalMonthlySip, currencyFormat)}
+              </span>
+            </div>
+            <p className="mt-1 font-mono text-xs tabular-nums">
+              EQ {formatINR(workbenchMetrics.nextYearEquitySip, currencyFormat)} · DT{' '}
               {formatINR(workbenchMetrics.nextYearDebtSip, currencyFormat)}
             </p>
           </div>
 
-          <div className="p-5">
-            <p className="text-[11px] uppercase tracking-[0.12em] font-medium text-stone-500 dark:text-stone-400">
-              {reviewYear} Logged
-            </p>
-            <p className="mt-1.5 text-xl font-mono font-semibold tabular-nums text-stone-900 dark:text-stone-50">
-              {workbenchMetrics.recordedCount}{' '}
-              <span className="text-sm font-sans font-normal text-stone-500 dark:text-stone-400">
-                / {workbenchMetrics.activeCount}
+          <div className="border-t-[3px] border-[var(--ink)] pt-3">
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="font-mono text-xs uppercase">{reviewYear} LOGGED</span>
+              <span className="poster-stat-value">
+                {workbenchMetrics.recordedCount}/{workbenchMetrics.activeCount}
               </span>
-            </p>
+            </div>
+            <p className="mt-1 font-mono text-xs uppercase">GOALS RECORDED</p>
           </div>
         </div>
+      </section>
 
-        {/* Per-Goal Annual Rebalancing Cards */}
-        <div className="divide-y divide-stone-200/80 dark:divide-stone-800">
-          {goalReviews.length === 0 ? (
-            <div className="p-10 text-center text-sm text-stone-500 dark:text-stone-400">
-              Create your first financial goal to start yearly asset-allocation reviews.
-            </div>
-          ) : (
-            goalReviews.map((item) => {
+      {/* BAND 2: REBALANCING WORKBENCH (PAPER) */}
+      <section className="poster-band bg-[var(--paper)] text-[var(--ink)]">
+        <div className="flex items-baseline justify-between gap-2 mb-5">
+          <h2 className="poster-section-title">REBALANCING WORKBENCH</h2>
+          <span className="font-mono text-xs uppercase">{goalReviews.length} GOALS</span>
+        </div>
+
+        {goalReviews.length === 0 ? (
+          <div className="border-[3px] border-[var(--ink)] p-8 text-center font-mono text-sm uppercase">
+            CREATE YOUR FIRST FINANCIAL GOAL TO START YEARLY REVIEWS.
+          </div>
+        ) : (
+          <div className="border-t-[3px] border-[var(--ink)]">
+            {goalReviews.map((item) => {
               const { goal, motif, reviewRow, nextRow, glideEntry, liveEquity, liveDebt, hasSavedActual } =
                 item;
               const draft = drafts[goal._id] ?? { equity: '', debt: '' };
@@ -503,13 +476,12 @@ export function AnnualReviewView({
               const absDrift = Math.abs(driftPct);
               const needsRebalance = actualTotal > 0 && absDrift >= goal.rebalanceDriftThreshold;
 
-              // Exact ₹ to transfer between Equity & Debt to restore target % on current corpus
               const targetEqOnActual = (actualTotal * targetEqPct) / 100;
-              const rebalanceShiftEq = Math.round(draftEq - targetEqOnActual); // + => sell Equity / buy Debt
+              const rebalanceShiftEq = Math.round(draftEq - targetEqOnActual);
               const shiftAbs = Math.abs(rebalanceShiftEq);
 
-              // Tax-efficient inflow SIP tilt for next year
-              const nextSip = nextRow && nextRow.phase === 'ACCUMULATION' ? nextRow.plannedMonthlySip : 0;
+              const nextSip =
+                nextRow && nextRow.phase === 'ACCUMULATION' ? nextRow.plannedMonthlySip : 0;
               const nextStepUp = getStepUpForYear(goal.stepUpSchedule, reviewYear + 1);
               let inflowTiltText = '';
               if (needsRebalance && nextSip > 0) {
@@ -520,48 +492,52 @@ export function AnnualReviewView({
                 const neededEqInflow = Math.max(0, Math.min(nextAnnualSip, desiredNextEq - draftEq));
                 const tiltEqMo = Math.round(neededEqInflow / 12);
                 const tiltDebtMo = Math.max(0, Math.round(nextSip - tiltEqMo));
-                inflowTiltText = `Or rebalance via ${reviewYear + 1} SIPs: ${formatINR(tiltEqMo, currencyFormat)}/mo Equity + ${formatINR(tiltDebtMo, currencyFormat)}/mo Debt`;
+                inflowTiltText = `OR VIA ${reviewYear + 1} SIPS: ${formatINR(tiltEqMo, currencyFormat)}/MO EQ + ${formatINR(tiltDebtMo, currencyFormat)}/MO DT`;
               }
 
               const isDirty =
-                (hasSavedActual &&
-                  (draftEq !== item.baseEquity || draftDebt !== item.baseDebt)) ||
+                (hasSavedActual && (draftEq !== item.baseEquity || draftDebt !== item.baseDebt)) ||
                 (!hasSavedActual && (draft.equity !== '' || draft.debt !== ''));
 
               return (
-                <article key={goal._id} className="p-5 sm:p-6 space-y-5">
-                  {/* Card Top Bar */}
+                <article
+                  key={goal._id}
+                  className="py-6 border-b-[3px] border-[var(--ink)] last:border-b-0 space-y-5"
+                >
+                  {/* Goal Row Header */}
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div className="flex items-center gap-3.5 min-w-0">
-                      <GoalIllustration motif={motif} size={44} />
+                      <GoalIllustration motif={motif} size={46} />
                       <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
-                          <h3 className="text-base font-display font-semibold text-stone-900 dark:text-stone-50 truncate">
+                        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+                          <h3 className="font-extrabold text-lg sm:text-xl uppercase truncate">
                             {goal.name}
                           </h3>
-                          <span className="text-xs font-mono tabular-nums text-stone-500 dark:text-stone-400">
-                            Target {goal.targetYear}
-                            {reviewRow?.age !== undefined ? ` · Age ${reviewRow.age}` : ''}
-                            {reviewRow ? ` · ${reviewRow.phase === 'DRAWDOWN' ? 'Drawdown' : 'Accumulation'}` : ''}
+                          <span className="font-mono text-xs uppercase tabular-nums">
+                            TARGET {goal.targetYear}
+                            {reviewRow?.age !== undefined ? ` · AGE ${reviewRow.age}` : ''}
+                            {reviewRow
+                              ? ` · ${reviewRow.phase === 'DRAWDOWN' ? 'DRAWDOWN' : 'ACCUMULATION'}`
+                              : ''}
                           </span>
                         </div>
-                        <p className="text-xs mt-0.5 font-mono tabular-nums">
+                        <p className="font-mono text-xs mt-0.5 tabular-nums uppercase">
                           {!glideEntry ? (
-                            <span className="text-stone-500 dark:text-stone-400">
-                              Outside window ({goal.startYear}–{goal.glidePath[goal.glidePath.length - 1]?.year ?? goal.targetYear})
+                            <span>
+                              OUTSIDE WINDOW ({goal.startYear}–
+                              {goal.glidePath[goal.glidePath.length - 1]?.year ?? goal.targetYear})
                             </span>
                           ) : actualTotal <= 0 ? (
-                            <span className="text-stone-500 dark:text-stone-400">
-                              Enter {reviewYear} Eq &amp; Debt
-                            </span>
+                            <span>ENTER {reviewYear} EQUITY &amp; DEBT BALANCES</span>
                           ) : needsRebalance ? (
-                            <span className="font-medium text-amber-700 dark:text-amber-400">
-                              Drift {driftPct >= 0 ? '+' : ''}
-                              {driftPct.toFixed(1)}% vs {targetEqPct}% Eq (±{goal.rebalanceDriftThreshold}%)
+                            <span className="text-[var(--loss)] font-medium">
+                              ▼ DRIFT {driftPct >= 0 ? '+' : ''}
+                              {driftPct.toFixed(1)}% VS {targetEqPct}% EQ (±
+                              {goal.rebalanceDriftThreshold}%)
                             </span>
                           ) : (
-                            <span className="font-medium text-[#14532D] dark:text-emerald-400">
-                              Balanced · {actualEqPct.toFixed(1)}% / {targetEqPct}% Eq
+                            <span className="text-[var(--gain)] font-medium">
+                              ▲ BALANCED · {actualEqPct.toFixed(1)}% / {targetEqPct}% EQ
                             </span>
                           )}
                         </p>
@@ -571,161 +547,156 @@ export function AnnualReviewView({
                     <button
                       type="button"
                       onClick={() => onSelectGoal(goal._id)}
-                      className="self-start sm:self-center min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-stone-200 dark:border-stone-800 hover:bg-stone-50 dark:hover:bg-stone-900 text-xs font-medium text-stone-700 dark:text-stone-200 transition-colors whitespace-nowrap shrink-0"
+                      className="poster-btn-secondary self-start sm:self-center inline-flex items-center gap-1.5 px-3.5 text-xs uppercase whitespace-nowrap shrink-0"
                     >
-                      Open Plan
+                      OPEN PLAN
                       <ArrowRight className="w-3.5 h-3.5" />
                     </button>
                   </div>
 
-                  {/* Card 3-Column Rebalancing Grid */}
-                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-                    {/* Col 1: Expected vs Invested Corpus (Sheet 2 Left) */}
-                    <div className="lg:col-span-4 rounded-2xl border border-stone-200/80 dark:border-stone-800/90 bg-[#FBFBF9] dark:bg-[#0D1311] p-4 space-y-3">
-                      <div className="flex items-center justify-between text-[11px] uppercase tracking-[0.12em] font-medium text-stone-500 dark:text-stone-400">
-                        <span>{reviewYear} Corpus Check</span>
-                        <span className="font-mono">{reviewRow ? `${reviewRow.blendedReturnPercent.toFixed(1)}% exp ret` : ''}</span>
+                  {/* 3-Column Poster Grid */}
+                  <div className="grid grid-cols-1 lg:grid-cols-12 border-[3px] border-[var(--ink)]">
+                    {/* Col 1: Corpus Check */}
+                    <div className="lg:col-span-4 p-4 bg-[var(--mint)] border-b-[3px] lg:border-b-0 lg:border-r-[3px] border-[var(--ink)] space-y-3">
+                      <div className="flex items-center justify-between font-mono text-[11px] uppercase font-medium">
+                        <span>{reviewYear} CORPUS CHECK</span>
+                        <span>
+                          {reviewRow ? `${reviewRow.blendedReturnPercent.toFixed(1)}% EXP RET` : ''}
+                        </span>
                       </div>
 
-                      <div className="grid grid-cols-2 gap-3">
+                      <div className="grid grid-cols-2 gap-3 font-mono tabular-nums">
                         <div>
-                          <div className="text-[11px] text-stone-500 dark:text-stone-400">Expected Corpus</div>
-                          <div className="text-sm font-mono font-semibold tabular-nums text-stone-900 dark:text-stone-100 mt-0.5">
+                          <div className="text-[11px] uppercase">EXPECTED</div>
+                          <div className="poster-display text-2xl mt-0.5">
                             {formatINR(expectedTotal, currencyFormat)}
                           </div>
-                          <div className="text-[11px] font-mono tabular-nums text-stone-500 dark:text-stone-400 mt-0.5">
-                            Eq {formatINR(expectedEq, currencyFormat)} · Dt {formatINR(expectedDebt, currencyFormat)}
+                          <div className="text-[11px] mt-0.5">
+                            E {formatINR(expectedEq, currencyFormat)} · D{' '}
+                            {formatINR(expectedDebt, currencyFormat)}
                           </div>
                         </div>
 
                         <div>
-                          <div className="text-[11px] text-stone-500 dark:text-stone-400">Invested Actual</div>
-                          <div className="text-sm font-mono font-semibold tabular-nums text-stone-900 dark:text-stone-100 mt-0.5">
+                          <div className="text-[11px] uppercase">ACTUAL</div>
+                          <div className="poster-display text-2xl mt-0.5">
                             {actualTotal > 0 ? formatINR(actualTotal, currencyFormat) : '—'}
                           </div>
                           <div
-                            className={`text-[11px] font-mono tabular-nums font-medium mt-0.5 ${
+                            className={`text-[11px] font-medium mt-0.5 ${
                               actualTotal <= 0
-                                ? 'text-stone-400'
+                                ? ''
                                 : totalDiff >= 0
-                                  ? 'text-[#14532D] dark:text-emerald-400'
-                                  : 'text-amber-700 dark:text-amber-400'
+                                  ? 'text-[var(--gain)]'
+                                  : 'text-[var(--loss)]'
                             }`}
                           >
                             {actualTotal > 0
-                              ? `${formatINR(totalDiff, currencyFormat, { signed: true })} vs plan`
-                              : 'Not recorded'}
+                              ? `${totalDiff >= 0 ? '▲' : '▼'} ${formatINR(totalDiff, currencyFormat, { signed: true })}`
+                              : 'NOT RECORDED'}
                           </div>
                         </div>
                       </div>
 
                       {actualTotal > 0 && (
-                        <div className="pt-2.5 border-t border-stone-200/70 dark:border-stone-800/80 grid grid-cols-2 gap-2 text-[11px] font-mono tabular-nums">
-                          <div className="text-stone-600 dark:text-stone-400">
-                            Eq Diff:{' '}
-                            <span
+                        <div className="pt-2.5 border-t-2 border-[var(--ink)] grid grid-cols-2 gap-2 font-mono text-[11px] tabular-nums">
+                          <div>
+                            EQ DIFF:{' '}
+                            <strong
                               className={
-                                eqDiffVsExpected >= 0
-                                  ? 'text-[#14532D] dark:text-emerald-400 font-medium'
-                                  : 'text-amber-700 dark:text-amber-400 font-medium'
+                                eqDiffVsExpected >= 0 ? 'text-[var(--gain)]' : 'text-[var(--loss)]'
                               }
                             >
                               {formatINR(eqDiffVsExpected, currencyFormat, { signed: true })}
-                            </span>
+                            </strong>
                           </div>
-                          <div className="text-stone-600 dark:text-stone-400">
-                            Debt Diff:{' '}
-                            <span
+                          <div>
+                            DT DIFF:{' '}
+                            <strong
                               className={
                                 debtDiffVsExpected >= 0
-                                  ? 'text-[#14532D] dark:text-emerald-400 font-medium'
-                                  : 'text-amber-700 dark:text-amber-400 font-medium'
+                                  ? 'text-[var(--gain)]'
+                                  : 'text-[var(--loss)]'
                               }
                             >
                               {formatINR(debtDiffVsExpected, currencyFormat, { signed: true })}
-                            </span>
+                            </strong>
                           </div>
                         </div>
                       )}
                     </div>
 
-                    {/* Col 2: Target vs Actual Splitup & Rebalancing Trade */}
-                    <div className="lg:col-span-4 rounded-2xl border border-stone-200/80 dark:border-stone-800/90 bg-[#FBFBF9] dark:bg-[#0D1311] p-4 space-y-3">
-                      <div className="flex items-center justify-between text-[11px] uppercase tracking-[0.12em] font-medium text-stone-500 dark:text-stone-400">
-                        <span>Asset Split &amp; Rebalance</span>
-                        <span className="font-mono">Band ±{goal.rebalanceDriftThreshold}%</span>
+                    {/* Col 2: Target vs Actual Split Strip */}
+                    <div
+                      className={`lg:col-span-4 p-4 border-b-[3px] lg:border-b-0 lg:border-r-[3px] border-[var(--ink)] space-y-3 ${
+                        needsRebalance ? 'bg-[var(--yellow)]' : 'bg-[var(--paper)]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between font-mono text-[11px] uppercase font-medium">
+                        <span>SPLIT &amp; REBALANCE</span>
+                        <span>BAND ±{goal.rebalanceDriftThreshold}%</span>
                       </div>
 
-                      {/* Target Split Bar */}
                       <div className="space-y-1">
-                        <div className="flex justify-between text-[11px] font-mono tabular-nums text-stone-600 dark:text-stone-300">
-                          <span>Target {targetEqPct}% Eq</span>
-                          <span>{targetDebtPct}% Debt</span>
+                        <div className="flex justify-between font-mono text-[11px] uppercase tabular-nums">
+                          <span>TARGET {targetEqPct}% EQ</span>
+                          <span>{targetDebtPct}% DT</span>
                         </div>
-                        <div className="h-2 rounded-full bg-stone-200 dark:bg-stone-800 overflow-hidden flex">
+                        <div className="h-4 border-2 border-[var(--ink)] flex">
                           <div
-                            className="h-full bg-[#14532D] dark:bg-emerald-500 transition-all"
+                            className="h-full bg-[var(--vermilion)]"
                             style={{ width: `${targetEqPct}%` }}
                           />
                           <div
-                            className="h-full bg-[#B88E3F] transition-all"
+                            className="h-full bg-[var(--lilac)]"
                             style={{ width: `${targetDebtPct}%` }}
                           />
                         </div>
                       </div>
 
-                      {/* Actual Split Bar */}
                       <div className="space-y-1">
-                        <div className="flex justify-between text-[11px] font-mono tabular-nums text-stone-600 dark:text-stone-300">
-                          <span>Actual {actualTotal > 0 ? `${actualEqPct.toFixed(1)}%` : '—'} Eq</span>
-                          <span>{actualTotal > 0 ? `${actualDebtPct.toFixed(1)}%` : '—'} Debt</span>
+                        <div className="flex justify-between font-mono text-[11px] uppercase tabular-nums">
+                          <span>ACTUAL {actualTotal > 0 ? `${actualEqPct.toFixed(1)}%` : '—'} EQ</span>
+                          <span>{actualTotal > 0 ? `${actualDebtPct.toFixed(1)}%` : '—'} DT</span>
                         </div>
-                        <div className="h-2 rounded-full bg-stone-200 dark:bg-stone-800 overflow-hidden flex">
+                        <div className="h-4 border-2 border-[var(--ink)] bg-[var(--paper)] flex">
                           <div
-                            className={`h-full transition-all ${
-                              needsRebalance ? 'bg-amber-600 dark:bg-amber-400' : 'bg-[#0F766E] dark:bg-teal-400'
-                            }`}
+                            className="h-full bg-[var(--vermilion)]"
                             style={{ width: `${actualTotal > 0 ? actualEqPct : 0}%` }}
                           />
                           <div
-                            className="h-full bg-stone-400/70 dark:bg-stone-600 transition-all"
+                            className="h-full bg-[var(--lilac)]"
                             style={{ width: `${actualTotal > 0 ? actualDebtPct : 0}%` }}
                           />
                         </div>
                       </div>
 
-                      {/* Actionable Rebalance Instruction */}
-                      <div className="pt-1 text-xs leading-relaxed">
+                      <div className="pt-1 font-mono text-xs tabular-nums">
                         {actualTotal <= 0 ? (
-                          <span className="text-stone-500 dark:text-stone-400">
-                            No {reviewYear} balance
-                          </span>
+                          <span>NO {reviewYear} BALANCE</span>
                         ) : needsRebalance && shiftAbs > 0 ? (
                           <div className="space-y-1">
-                            <p className="font-medium text-amber-800 dark:text-amber-300 font-mono tabular-nums">
+                            <p className="font-extrabold text-[var(--loss)] uppercase">
+                              ▼{' '}
                               {rebalanceShiftEq > 0
-                                ? `Shift ${formatINR(shiftAbs, currencyFormat)} Eq → Dt`
-                                : `Shift ${formatINR(shiftAbs, currencyFormat)} Dt → Eq`}
+                                ? `SHIFT ${formatINR(shiftAbs, currencyFormat)} EQ → DT`
+                                : `SHIFT ${formatINR(shiftAbs, currencyFormat)} DT → EQ`}
                             </p>
-                            {inflowTiltText && (
-                              <p className="text-[11px] text-stone-600 dark:text-stone-400">
-                                {inflowTiltText}
-                              </p>
-                            )}
+                            {inflowTiltText && <p className="text-[11px]">{inflowTiltText}</p>}
                           </div>
                         ) : (
-                          <p className="text-[#14532D] dark:text-emerald-400 font-medium">
-                            On target · No shift
+                          <p className="font-extrabold text-[var(--gain)] uppercase">
+                            ▲ ON TARGET · NO SHIFT
                           </p>
                         )}
                       </div>
                     </div>
 
-                    {/* Col 3: Record Closing Balances + Next Year Stepped-Up SIP */}
-                    <div className="lg:col-span-4 rounded-2xl border border-stone-200/80 dark:border-stone-800/90 bg-[#FBFBF9] dark:bg-[#0D1311] p-4 space-y-3">
+                    {/* Col 3: Record Actuals + Save */}
+                    <div className="lg:col-span-4 p-4 bg-[var(--paper)] space-y-3">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] uppercase tracking-[0.12em] font-medium text-stone-500 dark:text-stone-400">
-                          Record {reviewYear} Actuals
+                        <span className="font-mono text-[11px] uppercase font-medium">
+                          RECORD {reviewYear} ACTUALS
                         </span>
                         {(liveEquity > 0 || liveDebt > 0) &&
                           (draftEq !== liveEquity || draftDebt !== liveDebt) && (
@@ -740,18 +711,16 @@ export function AnnualReviewView({
                                   },
                                 }))
                               }
-                              className="text-[11px] font-medium text-[#0F766E] dark:text-teal-400 hover:underline"
+                              className="font-mono text-[11px] font-extrabold underline uppercase"
                             >
-                              Fill Live ({formatINR(liveEquity + liveDebt, 'COMPACT')})
+                              FILL LIVE ({formatINR(liveEquity + liveDebt, 'COMPACT')})
                             </button>
                           )}
                       </div>
 
                       <div className="grid grid-cols-2 gap-2.5">
                         <label className="block">
-                          <span className="text-[11px] text-stone-500 dark:text-stone-400">
-                            Invested Equity (₹)
-                          </span>
+                          <span className="font-mono text-[10px] uppercase">EQUITY (₹)</span>
                           <input
                             type="number"
                             min={0}
@@ -767,13 +736,11 @@ export function AnnualReviewView({
                                 },
                               }))
                             }
-                            className="mt-1 w-full min-h-[40px] rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121916] px-2.5 py-1.5 text-xs font-mono tabular-nums text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[#14532D] disabled:opacity-50"
+                            className="mt-1 poster-input w-full px-2.5 py-1.5 text-xs font-mono tabular-nums"
                           />
                         </label>
                         <label className="block">
-                          <span className="text-[11px] text-stone-500 dark:text-stone-400">
-                            Invested Debt (₹)
-                          </span>
+                          <span className="font-mono text-[10px] uppercase">DEBT (₹)</span>
                           <input
                             type="number"
                             min={0}
@@ -789,26 +756,26 @@ export function AnnualReviewView({
                                 },
                               }))
                             }
-                            className="mt-1 w-full min-h-[40px] rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121916] px-2.5 py-1.5 text-xs font-mono tabular-nums text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[#14532D] disabled:opacity-50"
+                            className="mt-1 poster-input w-full px-2.5 py-1.5 text-xs font-mono tabular-nums"
                           />
                         </label>
                       </div>
 
-                      <div className="flex items-center justify-between gap-2 pt-0.5">
-                        <div className="text-[11px] text-stone-500 dark:text-stone-400 font-mono tabular-nums leading-tight">
+                      <div className="flex items-center justify-between gap-2 pt-1">
+                        <div className="font-mono text-[11px] tabular-nums leading-tight">
                           {nextRow && nextRow.phase === 'ACCUMULATION' ? (
                             <>
-                              <span className="text-stone-700 dark:text-stone-200 font-medium">
-                                {reviewYear + 1} SIP: {formatINR(nextRow.plannedMonthlySip, currencyFormat)}/mo
-                              </span>
+                              <strong>
+                                {reviewYear + 1} SIP: {formatINR(nextRow.plannedMonthlySip, currencyFormat)}/MO
+                              </strong>
                               {nextStepUp > 0 && <span> (+{nextStepUp}%)</span>}
                               <div>
-                                Eq {formatINR(nextRow.targetEquityMonthlySip, currencyFormat)} · Dt{' '}
+                                E {formatINR(nextRow.targetEquityMonthlySip, currencyFormat)} · D{' '}
                                 {formatINR(nextRow.targetDebtMonthlySip, currencyFormat)}
                               </div>
                             </>
                           ) : (
-                            <span>Drawdown / completed phase in {reviewYear + 1}</span>
+                            <span>DRAWDOWN / DONE IN {reviewYear + 1}</span>
                           )}
                         </div>
 
@@ -817,23 +784,23 @@ export function AnnualReviewView({
                             type="button"
                             disabled={savingGoalId === goal._id || (!isDirty && hasSavedActual)}
                             onClick={() => handleSaveGoalActuals(goal, draftEq, draftDebt)}
-                            className={`min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                            className={`inline-flex items-center gap-1.5 px-3.5 text-xs uppercase whitespace-nowrap shrink-0 ${
                               isDirty || !hasSavedActual
-                                ? 'bg-[#14532D] hover:bg-[#0F3F22] dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white'
-                                : 'border border-stone-200 dark:border-stone-800 text-stone-500 dark:text-stone-400'
-                            } disabled:opacity-50`}
+                                ? 'poster-btn-primary'
+                                : 'poster-btn-secondary'
+                            }`}
                           >
                             {savingGoalId === goal._id ? (
-                              'Saving...'
+                              'SAVING...'
                             ) : hasSavedActual && !isDirty ? (
                               <>
                                 <Check className="w-3.5 h-3.5" />
-                                Saved
+                                SAVED
                               </>
                             ) : (
                               <>
                                 <Save className="w-3.5 h-3.5" />
-                                Save
+                                SAVE
                               </>
                             )}
                           </button>
@@ -843,216 +810,229 @@ export function AnnualReviewView({
                   </div>
                 </article>
               );
-            })
-          )}
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* BAND 3: COMPARATIVE AUDIT CHARTS (INK) */}
+      <section className="on-ink poster-band bg-[var(--ink)] text-[var(--paper)]">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+          <div>
+            <h2 className="poster-section-title text-[var(--paper)] mb-4">
+              ACTUAL VS TARGET CORPUS
+            </h2>
+            <div className="h-64">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={chartData} margin={{ top: 4, right: 12, left: 4, bottom: 0 }}>
+                  <CartesianGrid stroke="#2A2A27" strokeDasharray="3 3" vertical={false} />
+                  <XAxis
+                    dataKey="year"
+                    tick={{ fontSize: 11, fill: '#F1F1EA', fontFamily: 'DM Mono, monospace' }}
+                    axisLine={{ stroke: '#F1F1EA', strokeWidth: 2 }}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    tickFormatter={(v) => formatINR(Number(v), 'COMPACT', { decimals: 1 })}
+                    tick={{ fontSize: 11, fill: '#F1F1EA', fontFamily: 'DM Mono, monospace' }}
+                    axisLine={{ stroke: '#F1F1EA', strokeWidth: 2 }}
+                    tickLine={false}
+                  />
+                  <Tooltip
+                    formatter={(v) => formatINR(Number(v ?? 0), currencyFormat)}
+                    contentStyle={{
+                      backgroundColor: '#111111',
+                      border: '2px solid #F1F1EA',
+                      borderRadius: 0,
+                      color: '#F1F1EA',
+                      fontFamily: 'DM Mono, monospace',
+                      fontSize: '12px',
+                    }}
+                  />
+                  <Legend
+                    wrapperStyle={{ fontSize: '11px', fontFamily: 'DM Mono, monospace', color: '#F1F1EA' }}
+                  />
+                  <Bar dataKey="currentValue" name="Actual Corpus" fill="#D7FF3E" barSize={24} />
+                  <Bar dataKey="targetCorpus" name="Target Corpus" fill="#F1F1EA" barSize={24} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+
+          <div className="lg:border-l-[3px] lg:border-[#2A2A27] lg:pl-8">
+            <h2 className="poster-section-title text-[var(--paper)] mb-4">
+              RETURN % VS BENCHMARK
+            </h2>
+            <div className="h-64">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={chartData} margin={{ top: 4, right: 12, left: 0, bottom: 0 }}>
+                  <CartesianGrid stroke="#2A2A27" strokeDasharray="3 3" vertical={false} />
+                  <XAxis
+                    dataKey="year"
+                    tick={{ fontSize: 11, fill: '#F1F1EA', fontFamily: 'DM Mono, monospace' }}
+                    axisLine={{ stroke: '#F1F1EA', strokeWidth: 2 }}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    tickFormatter={(v) => `${v}%`}
+                    tick={{ fontSize: 11, fill: '#F1F1EA', fontFamily: 'DM Mono, monospace' }}
+                    axisLine={{ stroke: '#F1F1EA', strokeWidth: 2 }}
+                    tickLine={false}
+                  />
+                  <Tooltip
+                    formatter={(v) => `${Number(v ?? 0).toFixed(2)}%`}
+                    contentStyle={{
+                      backgroundColor: '#111111',
+                      border: '2px solid #F1F1EA',
+                      borderRadius: 0,
+                      color: '#F1F1EA',
+                      fontFamily: 'DM Mono, monospace',
+                      fontSize: '12px',
+                    }}
+                  />
+                  <Legend
+                    wrapperStyle={{ fontSize: '11px', fontFamily: 'DM Mono, monospace', color: '#F1F1EA' }}
+                  />
+                  <Bar dataKey="portfolioGainPct" name="Portfolio Gain %" fill="#D7FF3E" barSize={24} />
+                  <Bar dataKey="benchmarkPct" name="Benchmark %" fill="#A8A8A0" barSize={24} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
         </div>
       </section>
 
-      {/* ============================================================
-          SECTION 2: COMPARATIVE AUDIT CHARTS
-      ============================================================ */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        <section className="rounded-3xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#121916] p-6">
-          <h2 className="text-base font-display font-semibold text-stone-900 dark:text-stone-50 mb-4">
-            Actual vs. Target Corpus
-          </h2>
-          <div className="h-60">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={chartData} margin={{ top: 4, right: 12, left: 4, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" strokeOpacity={0.14} vertical={false} />
-                <XAxis dataKey="year" tick={{ fontSize: 11, fill: '#78716C' }} axisLine={false} tickLine={false} />
-                <YAxis
-                  tickFormatter={(v) => formatINR(Number(v), 'COMPACT', { decimals: 1 })}
-                  tick={{ fontSize: 11, fill: '#78716C' }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <Tooltip
-                  formatter={(v) => formatINR(Number(v ?? 0), currencyFormat)}
-                  contentStyle={{
-                    borderRadius: '14px',
-                    border: '1px solid rgba(168,162,158,0.28)',
-                    fontSize: '12px',
-                  }}
-                />
-                <Legend wrapperStyle={{ fontSize: '11px' }} />
-                <Bar dataKey="currentValue" name="Actual Corpus" fill="#14532D" radius={[6, 6, 0, 0]} barSize={24} />
-                <Bar dataKey="targetCorpus" name="Target Corpus" fill="#B88E3F" radius={[6, 6, 0, 0]} barSize={24} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </section>
+      {/* BAND 4: ANNUAL AUDIT SNAPSHOTS TABLE (MINT) */}
+      <section className="poster-band bg-[var(--mint)] text-[var(--ink)]">
+        <h2 className="poster-section-title mb-4">AUDIT SNAPSHOTS</h2>
 
-        <section className="rounded-3xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#121916] p-6">
-          <h2 className="text-base font-display font-semibold text-stone-900 dark:text-stone-50 mb-4">
-            Return % vs. Benchmark
-          </h2>
-          <div className="h-60">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={chartData} margin={{ top: 4, right: 12, left: 0, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" strokeOpacity={0.14} vertical={false} />
-                <XAxis dataKey="year" tick={{ fontSize: 11, fill: '#78716C' }} axisLine={false} tickLine={false} />
-                <YAxis
-                  tickFormatter={(v) => `${v}%`}
-                  tick={{ fontSize: 11, fill: '#78716C' }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <Tooltip
-                  formatter={(v) => `${Number(v ?? 0).toFixed(2)}%`}
-                  contentStyle={{
-                    borderRadius: '14px',
-                    border: '1px solid rgba(168,162,158,0.28)',
-                    fontSize: '12px',
-                  }}
-                />
-                <Legend wrapperStyle={{ fontSize: '11px' }} />
-                <Bar dataKey="portfolioGainPct" name="Portfolio Gain %" fill="#0F766E" radius={[6, 6, 0, 0]} barSize={24} />
-                <Bar dataKey="benchmarkPct" name="Benchmark %" fill="#78716C" radius={[6, 6, 0, 0]} barSize={24} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </section>
-      </div>
-
-      {/* ============================================================
-          SECTION 3: ANNUAL AUDIT SNAPSHOTS
-      ============================================================ */}
-      <section className="rounded-3xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#121916] overflow-hidden">
-        <div className="px-6 py-4 border-b border-stone-200/80 dark:border-stone-800 flex items-center justify-between gap-3">
-          <h2 className="text-base font-display font-semibold text-stone-900 dark:text-stone-50">
-            Audit Snapshots
-          </h2>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
+        <div className="overflow-x-auto border-t-[3px] border-[var(--ink)]">
+          <table className="w-full text-left border-collapse text-xs min-w-[820px]">
             <thead>
-              <tr className="border-b border-stone-200 dark:border-stone-800 bg-[#F8F7F3] dark:bg-[#0E1412] text-stone-600 dark:text-stone-400">
-                <th className="py-2.5 px-4 font-medium">Audit Year</th>
-                <th className="py-2.5 px-3 font-medium text-right">Existing Corpus</th>
-                <th className="py-2.5 px-3 font-medium text-right">Year Investment</th>
-                <th className="py-2.5 px-3 font-medium text-right">Current Value</th>
-                <th className="py-2.5 px-3 font-medium text-right">Gains</th>
-                <th className="py-2.5 px-3 font-medium text-right">Gain %</th>
-                <th className="py-2.5 px-3 font-medium text-right">Benchmark %</th>
-                <th className="py-2.5 px-3 font-medium text-right">Funding Ratio</th>
-                <th className="py-2.5 px-4 font-medium text-right">Action</th>
+              <tr className="border-b-[3px] border-[var(--ink)] font-mono uppercase">
+                <th className="py-3 pr-3">AUDIT YEAR</th>
+                <th className="py-3 px-3 text-right">EXISTING CORPUS</th>
+                <th className="py-3 px-3 text-right">YR INVESTED</th>
+                <th className="py-3 px-3 text-right">CURRENT VALUE</th>
+                <th className="py-3 px-3 text-right">GAINS</th>
+                <th className="py-3 px-3 text-right">GAIN %</th>
+                <th className="py-3 px-3 text-right">BENCHMARK %</th>
+                <th className="py-3 px-3 text-right">FUNDING</th>
+                <th className="py-3 pl-3 text-right">DEL</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-stone-200/80 dark:divide-stone-800">
+            <tbody>
               {snapshots.map((snap) => {
                 const isExpanded = expandedId === snap._id;
                 const alpha = snap.gainPercent - snap.benchmarkReturnPercent;
                 return (
                   <React.Fragment key={snap._id}>
-                    <tr className="hover:bg-stone-50/70 dark:hover:bg-stone-900/40">
-                      <td className="py-3 px-4">
+                    <tr className="border-b-2 border-[var(--ink)]">
+                      <td className="py-3 pr-3">
                         <button
                           type="button"
                           onClick={() => setExpandedId(isExpanded ? null : snap._id)}
-                          className="flex items-center gap-2 text-left min-h-[36px]"
+                          className="flex items-center gap-2 text-left min-h-[40px]"
                         >
                           {isExpanded ? (
-                            <ChevronDown className="w-4 h-4 text-stone-400" />
+                            <ChevronDown className="w-4 h-4 shrink-0" />
                           ) : (
-                            <ChevronRight className="w-4 h-4 text-stone-400" />
+                            <ChevronRight className="w-4 h-4 shrink-0" />
                           )}
                           <div>
-                            <div className="font-semibold text-stone-900 dark:text-stone-100">
-                              {snap.label}
-                            </div>
-                            <div className="text-[11px] text-stone-500 dark:text-stone-400">
+                            <div className="font-extrabold text-sm">{snap.label}</div>
+                            <div className="font-mono text-[11px]">
                               {formatDateShort(snap.snapshotDate)}
                             </div>
                           </div>
                         </button>
                       </td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums text-stone-700 dark:text-stone-300">
+                      <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
                         {formatINR(snap.existingCorpus, currencyFormat)}
                       </td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums text-stone-700 dark:text-stone-300">
+                      <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
                         {formatINR(snap.currentYearInvestment, currencyFormat)}
                       </td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums font-semibold text-stone-900 dark:text-stone-100">
+                      <td className="py-3 px-3 text-right font-mono font-extrabold tabular-nums whitespace-nowrap">
                         {formatINR(snap.currentValue, currencyFormat)}
                       </td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums text-[#14532D] dark:text-emerald-400">
+                      <td
+                        className={`py-3 px-3 text-right font-mono font-medium tabular-nums whitespace-nowrap ${
+                          snap.gains >= 0 ? 'text-[var(--gain)]' : 'text-[var(--loss)]'
+                        }`}
+                      >
+                        {snap.gains >= 0 ? '▲' : '▼'}{' '}
                         {formatINR(snap.gains, currencyFormat, { signed: true })}
                       </td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums font-medium text-stone-900 dark:text-stone-100">
+                      <td className="py-3 px-3 text-right font-mono font-extrabold tabular-nums whitespace-nowrap">
                         {formatPercent(snap.gainPercent, 2)}
                       </td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums text-stone-600 dark:text-stone-400">
+                      <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
                         {formatPercent(snap.benchmarkReturnPercent, 2)}
                         <div
-                          className={`text-[11px] ${
-                            alpha >= 0
-                              ? 'text-[#14532D] dark:text-emerald-400'
-                              : 'text-amber-700 dark:text-amber-400'
+                          className={`text-[11px] font-medium ${
+                            alpha >= 0 ? 'text-[var(--gain)]' : 'text-[var(--loss)]'
                           }`}
                         >
-                          {alpha >= 0 ? '+' : ''}
-                          {alpha.toFixed(2)}% vs bmk
+                          {alpha >= 0 ? '▲ +' : '▼ '}
+                          {alpha.toFixed(2)}% ALPHA
                         </div>
                       </td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums font-semibold text-[#14532D] dark:text-emerald-400">
+                      <td className="py-3 px-3 text-right font-mono font-extrabold tabular-nums whitespace-nowrap">
                         {formatPercent(snap.goalFundingRatio, 1)}
                       </td>
-                      <td className="py-3 px-4 text-right">
+                      <td className="py-3 pl-3 text-right">
                         <button
                           type="button"
                           onClick={() => handleDelete(snap._id)}
                           aria-label="Delete snapshot"
-                          className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center text-stone-400 hover:text-rose-600"
+                          className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center border-2 border-[var(--ink)] bg-[var(--paper)] hover:bg-[var(--vermilion)]"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          <Trash2 className="w-4 h-4" />
                         </button>
                       </td>
                     </tr>
                     {isExpanded && (
-                      <tr className="bg-[#F8F7F3]/80 dark:bg-[#0D1311]">
-                        <td colSpan={9} className="px-6 py-4 space-y-3">
+                      <tr className="border-b-2 border-[var(--ink)] bg-[var(--paper)]">
+                        <td colSpan={9} className="p-5 space-y-3">
                           {snap.notes && (
-                            <p className="text-xs text-stone-700 dark:text-stone-300">
-                              <span className="font-medium text-stone-900 dark:text-stone-100">
-                                Audit Notes:
-                              </span>{' '}
-                              {snap.notes}
+                            <p className="font-mono text-xs">
+                              <strong>AUDIT NOTES:</strong> {snap.notes}
                             </p>
                           )}
                           {snap.holdings.length > 0 && (
                             <div className="overflow-x-auto">
-                              <table className="w-full text-xs border-collapse">
+                              <table className="w-full text-xs border-collapse min-w-[600px]">
                                 <thead>
-                                  <tr className="border-b border-stone-200 dark:border-stone-800 text-stone-500">
-                                    <th className="py-1.5 text-left font-medium">Goal</th>
-                                    <th className="py-1.5 text-left font-medium">Scheme</th>
-                                    <th className="py-1.5 text-right font-medium">Existing Invested</th>
-                                    <th className="py-1.5 text-right font-medium">Year Invested</th>
-                                    <th className="py-1.5 text-right font-medium">Snapshot Value</th>
-                                    <th className="py-1.5 text-right font-medium">Gains</th>
+                                  <tr className="border-b-2 border-[var(--ink)] font-mono uppercase">
+                                    <th className="py-2 text-left">GOAL</th>
+                                    <th className="py-2 text-left">SCHEME</th>
+                                    <th className="py-2 text-right">EXISTING</th>
+                                    <th className="py-2 text-right">YR INV</th>
+                                    <th className="py-2 text-right">VALUE</th>
+                                    <th className="py-2 text-right">GAINS</th>
                                   </tr>
                                 </thead>
-                                <tbody className="divide-y divide-stone-200/70 dark:divide-stone-800/70 font-mono tabular-nums">
+                                <tbody className="font-mono tabular-nums">
                                   {snap.holdings.map((h, i) => (
-                                    <tr key={i}>
-                                      <td className="py-1.5 font-sans text-stone-700 dark:text-stone-300">
-                                        {h.goalName}
-                                      </td>
-                                      <td className="py-1.5 font-sans text-stone-900 dark:text-stone-100">
-                                        {h.schemeName}
-                                      </td>
-                                      <td className="py-1.5 text-right text-stone-600 dark:text-stone-400">
+                                    <tr key={i} className="border-b border-[var(--ink)]/40">
+                                      <td className="py-2 font-sans font-extrabold">{h.goalName}</td>
+                                      <td className="py-2 font-sans">{h.schemeName}</td>
+                                      <td className="py-2 text-right">
                                         {formatINR(h.existingInvested, currencyFormat)}
                                       </td>
-                                      <td className="py-1.5 text-right text-stone-600 dark:text-stone-400">
+                                      <td className="py-2 text-right">
                                         {formatINR(h.currentYearInvested, currencyFormat)}
                                       </td>
-                                      <td className="py-1.5 text-right text-stone-900 dark:text-stone-100">
+                                      <td className="py-2 text-right font-extrabold">
                                         {formatINR(h.currentValue, currencyFormat)}
                                       </td>
-                                      <td className="py-1.5 text-right text-[#14532D] dark:text-emerald-400">
+                                      <td
+                                        className={`py-2 text-right font-medium ${
+                                          h.gains >= 0 ? 'text-[var(--gain)]' : 'text-[var(--loss)]'
+                                        }`}
+                                      >
+                                        {h.gains >= 0 ? '▲' : '▼'}{' '}
                                         {formatINR(h.gains, currencyFormat, { signed: true })}
                                       </td>
                                     </tr>
@@ -1074,26 +1054,28 @@ export function AnnualReviewView({
 
       {/* Capture Snapshot Modal */}
       {showModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/60 p-4">
-          <div className="w-full max-w-md rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#121916] p-6 shadow-xl">
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-display font-semibold text-stone-900 dark:text-stone-100">
-                Capture Annual Audit Snapshot
-              </h3>
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--ink)]/75 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Capture annual audit snapshot"
+        >
+          <div className="w-full max-w-md border-[3px] border-[var(--ink)] bg-[var(--paper)] text-[var(--ink)]">
+            <div className="on-ink bg-[var(--ink)] text-[var(--paper)] px-5 py-4 flex items-center justify-between border-b-2 border-[var(--ink)]">
+              <h3 className="poster-display text-xl uppercase">CAPTURE AUDIT SNAPSHOT</h3>
               <button
                 type="button"
                 onClick={() => setShowModal(false)}
-                className="min-h-[36px] min-w-[36px] flex items-center justify-center text-stone-400 hover:text-stone-700"
+                aria-label="Close modal"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center border-2 border-[var(--paper)] text-[var(--paper)] hover:border-[var(--lime)] hover:text-[var(--lime)]"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <form onSubmit={handleCaptureSnapshot} className="mt-4 space-y-3.5 text-xs">
+            <form onSubmit={handleCaptureSnapshot} className="p-5 space-y-4 text-xs">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-medium text-stone-700 dark:text-stone-300 mb-1">
-                    Audit Year
-                  </label>
+                  <label className="block font-mono uppercase mb-1">AUDIT YEAR</label>
                   <input
                     type="number"
                     required
@@ -1103,61 +1085,55 @@ export function AnnualReviewView({
                       setYear(y);
                       setLabel(`FY ${y} Annual Audit`);
                     }}
-                    className="w-full min-h-[42px] rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#0D1311] px-3 py-2 text-sm font-mono"
+                    className="poster-input w-full px-3 py-2 text-sm font-mono"
                   />
                 </div>
                 <div>
-                  <label className="block font-medium text-stone-700 dark:text-stone-300 mb-1">
-                    Benchmark Return (%)
-                  </label>
+                  <label className="block font-mono uppercase mb-1">BENCHMARK RET (%)</label>
                   <input
                     type="number"
                     step="0.1"
                     required
                     value={benchmark}
                     onChange={(e) => setBenchmark(Number(e.target.value))}
-                    className="w-full min-h-[42px] rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#0D1311] px-3 py-2 text-sm font-mono"
+                    className="poster-input w-full px-3 py-2 text-sm font-mono"
                   />
                 </div>
               </div>
               <div>
-                <label className="block font-medium text-stone-700 dark:text-stone-300 mb-1">
-                  Label
-                </label>
+                <label className="block font-mono uppercase mb-1">LABEL</label>
                 <input
                   type="text"
                   required
                   value={label}
                   onChange={(e) => setLabel(e.target.value)}
-                  className="w-full min-h-[42px] rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#0D1311] px-3 py-2 text-sm"
+                  className="poster-input w-full px-3 py-2 text-sm"
                 />
               </div>
               <div>
-                <label className="block font-medium text-stone-700 dark:text-stone-300 mb-1">
-                  Rebalancing &amp; Audit Notes
-                </label>
+                <label className="block font-mono uppercase mb-1">REBALANCING &amp; AUDIT NOTES</label>
                 <textarea
                   rows={3}
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   placeholder="Record rebalancing trades, tax harvesting, or SIP step-up decisions..."
-                  className="w-full rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#0D1311] px-3 py-2 text-sm"
+                  className="poster-input w-full px-3 py-2 text-sm"
                 />
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setShowModal(false)}
-                  className="min-h-[42px] px-4 py-2 text-xs font-medium rounded-xl border border-stone-300 dark:border-stone-700"
+                  className="poster-btn-secondary px-4 text-xs uppercase"
                 >
-                  Cancel
+                  CANCEL
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="min-h-[42px] px-4 py-2 text-xs font-medium rounded-xl bg-[#14532D] hover:bg-[#0F3F22] dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white disabled:opacity-50"
+                  className="poster-btn-primary px-5 text-xs uppercase"
                 >
-                  {saving ? 'Capturing...' : 'Save Snapshot'}
+                  {saving ? 'CAPTURING...' : 'SAVE SNAPSHOT'}
                 </button>
               </div>
             </form>

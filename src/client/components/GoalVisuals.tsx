@@ -132,8 +132,8 @@ export function getGoalCategoryLabel(motif: GoalMotifKind): string {
 }
 
 /**
- * Editorial fine-line SVG motifs designed specifically for personal wealth milestones.
- * Uses forest emerald, muted teal, and soft gold strokes on a subtle tinted architectural frame.
+ * Bold geometric poster SVG motifs for personal wealth milestones.
+ * Square frame with 2px solid ink border and flat poster palette fills.
  */
 export function GoalIllustration({
   motif,
@@ -145,21 +145,21 @@ export function GoalIllustration({
   className?: string;
 }) {
   const frameClasses: Record<GoalMotifKind, string> = {
-    home: 'bg-[#EEF5F0] dark:bg-emerald-950/50 text-[#14532D] dark:text-emerald-300',
-    education: 'bg-[#EDF5F4] dark:bg-teal-950/50 text-[#0F766E] dark:text-teal-300',
-    retirement: 'bg-[#F8F3E8] dark:bg-amber-950/40 text-[#8F6B28] dark:text-amber-300',
-    car: 'bg-[#EEF4F2] dark:bg-emerald-950/45 text-[#14532D] dark:text-emerald-300',
-    vacation: 'bg-[#EDF5F6] dark:bg-teal-950/50 text-[#0F766E] dark:text-teal-300',
-    emergency: 'bg-[#F2F5F1] dark:bg-emerald-950/40 text-[#166534] dark:text-emerald-300',
-    insurance: 'bg-[#F5F3EC] dark:bg-stone-800/70 text-[#7C5F29] dark:text-amber-300',
-    freedom: 'bg-[#F8F3E8] dark:bg-amber-950/40 text-[#14532D] dark:text-emerald-300',
-    custom: 'bg-[#F2F3EF] dark:bg-stone-800/70 text-[#14532D] dark:text-emerald-300',
+    home: 'bg-[var(--vermilion)] text-[var(--ink)]',
+    education: 'bg-[var(--lilac)] text-[var(--ink)]',
+    retirement: 'bg-[var(--yellow)] text-[var(--ink)]',
+    car: 'bg-[var(--mint)] text-[var(--ink)]',
+    vacation: 'bg-[var(--lilac)] text-[var(--ink)]',
+    emergency: 'bg-[var(--mint)] text-[var(--ink)]',
+    insurance: 'bg-[var(--paper)] text-[var(--ink)]',
+    freedom: 'bg-[var(--lime)] text-[var(--ink)]',
+    custom: 'bg-[var(--paper)] text-[var(--ink)]',
   };
 
   return (
     <div
       style={{ width: size, height: size }}
-      className={`rounded-2xl flex items-center justify-center shrink-0 border border-black/[0.05] dark:border-white/[0.06] ${frameClasses[motif]} ${className}`}
+      className={`flex items-center justify-center shrink-0 border-2 border-[var(--ink)] ${frameClasses[motif]} ${className}`}
       aria-hidden="true"
     >
       <svg
@@ -167,83 +167,81 @@ export function GoalIllustration({
         fill="none"
         className="w-[68%] h-[68%]"
         stroke="currentColor"
-        strokeWidth="1.6"
-        strokeLinecap="round"
-        strokeLinejoin="round"
+        strokeWidth="2.2"
+        strokeLinecap="square"
+        strokeLinejoin="miter"
       >
         {motif === 'home' && (
           <>
             <path d="M6 19.5L20 8L34 19.5" />
             <path d="M10.5 16.5V32H29.5V16.5" />
-            <path d="M17 32V23.5H23V32" stroke="#B88E3F" />
-            <circle cx="20" cy="14.5" r="1.6" fill="#B88E3F" stroke="none" />
+            <path d="M17 32V23.5H23V32" />
+            <rect x="18.5" y="13.5" width="3" height="3" fill="currentColor" stroke="none" />
           </>
         )}
         {motif === 'education' && (
           <>
             <path d="M5 15.5L20 8.5L35 15.5L20 22.5L5 15.5Z" />
             <path d="M11 18.5V26.5C11 28.5 15 30.5 20 30.5C25 30.5 29 28.5 29 26.5V18.5" />
-            <path d="M32 17V26" stroke="#B88E3F" />
-            <circle cx="32" cy="27.5" r="1.6" fill="#B88E3F" stroke="none" />
+            <path d="M32 17V26" />
+            <rect x="30.5" y="26" width="3" height="3" fill="currentColor" stroke="none" />
           </>
         )}
         {motif === 'retirement' && (
           <>
             <path d="M6 28H34" />
-            <path d="M10 32H30" strokeOpacity="0.55" />
+            <path d="M10 32.5H30" />
             <path d="M11 28A9 9 0 0 1 29 28" />
-            <path d="M20 9V13" stroke="#B88E3F" />
-            <path d="M10.5 14L13.2 16.7" stroke="#B88E3F" />
-            <path d="M29.5 14L26.8 16.7" stroke="#B88E3F" />
-            <circle cx="20" cy="23.5" r="2.2" fill="#B88E3F" stroke="none" />
+            <path d="M20 9V13" />
+            <path d="M10.5 14L13.2 16.7" />
+            <path d="M29.5 14L26.8 16.7" />
+            <rect x="18" y="21.5" width="4" height="4" fill="currentColor" stroke="none" />
           </>
         )}
         {motif === 'car' && (
           <>
-            <path d="M7.5 23.5L10.5 15.5C11.1 14 12.5 13 14.1 13H25.9C27.5 13 28.9 14 29.5 15.5L32.5 23.5" />
-            <rect x="6" y="23" width="28" height="6" rx="2.2" />
-            <circle cx="12.5" cy="29.5" r="2.5" fill="currentColor" stroke="none" />
-            <circle cx="27.5" cy="29.5" r="2.5" fill="currentColor" stroke="none" />
-            <path d="M15 18.5H25" stroke="#B88E3F" />
+            <path d="M7.5 23.5L11 14H29L32.5 23.5" />
+            <rect x="6" y="23" width="28" height="6" />
+            <rect x="10.5" y="29" width="4" height="3.5" fill="currentColor" stroke="none" />
+            <rect x="25.5" y="29" width="4" height="3.5" fill="currentColor" stroke="none" />
+            <path d="M15 18.5H25" />
           </>
         )}
         {motif === 'vacation' && (
           <>
-            <circle cx="20" cy="20" r="12" strokeOpacity="0.4" />
-            <ellipse cx="20" cy="20" rx="5.5" ry="12" strokeOpacity="0.4" />
-            <path d="M8.5 20H31.5" strokeOpacity="0.4" />
-            <path d="M11 26L28 13" stroke="#B88E3F" strokeWidth="1.9" />
-            <path d="M23.5 12.5L29 12.5L27.5 17.8" stroke="#B88E3F" strokeWidth="1.9" />
+            <circle cx="20" cy="20" r="12" />
+            <ellipse cx="20" cy="20" rx="5.5" ry="12" />
+            <path d="M8.5 20H31.5" />
+            <path d="M11 26L28 13" strokeWidth="2.6" />
+            <path d="M23.5 12.5H29V18" strokeWidth="2.6" />
           </>
         )}
         {motif === 'emergency' && (
           <>
             <path d="M20 7.5L31 12V20.5C31 27.2 26.2 31.8 20 33.5C13.8 31.8 9 27.2 9 20.5V12L20 7.5Z" />
-            <path d="M15.5 20.5L18.5 23.5L25 17" stroke="#B88E3F" strokeWidth="1.9" />
+            <path d="M15.5 20.5L18.5 23.5L25 17" strokeWidth="2.6" />
           </>
         )}
         {motif === 'insurance' && (
           <>
             <path d="M20 9C13.5 9 8.5 13.8 8.5 20H31.5C31.5 13.8 26.5 9 20 9Z" />
-            <path d="M20 20V29.5C20 31.2 18.6 32.5 17 32.5C15.5 32.5 14.5 31.5 14.5 30.2" />
-            <path d="M20 6.5V9" stroke="#B88E3F" />
-            <path d="M15 20C15 15 17 10.5 20 9" strokeOpacity="0.45" />
-            <path d="M25 20C25 15 23 10.5 20 9" strokeOpacity="0.45" />
+            <path d="M20 20V31H15" />
+            <path d="M20 6V9" />
           </>
         )}
         {motif === 'freedom' && (
           <>
-            <circle cx="20" cy="20" r="12" />
-            <polygon points="20,11 23,20 20,29 17,20" stroke="#B88E3F" fill="none" />
-            <circle cx="20" cy="20" r="1.8" fill="#B88E3F" stroke="none" />
+            <rect x="8" y="8" width="24" height="24" />
+            <polygon points="20,11 24,20 20,29 16,20" fill="none" />
+            <rect x="18.5" y="18.5" width="3" height="3" fill="currentColor" stroke="none" />
           </>
         )}
         {motif === 'custom' && (
           <>
             <path d="M8 29L15.5 21.5L21 25.5L31.5 13" />
             <path d="M25.5 13H31.5V19" />
-            <circle cx="15.5" cy="21.5" r="2" fill="#B88E3F" stroke="none" />
-            <circle cx="21" cy="25.5" r="2" fill="#B88E3F" stroke="none" />
+            <rect x="14" y="20" width="3" height="3" fill="currentColor" stroke="none" />
+            <rect x="19.5" y="24" width="3" height="3" fill="currentColor" stroke="none" />
           </>
         )}
       </svg>
@@ -252,8 +250,7 @@ export function GoalIllustration({
 }
 
 /**
- * Large Editorial Radial Progress Visualization for the Overall Financial Future hero.
- * Renders a refined dual-track SVG progress ring with subtle tick marks and gold milestone cap.
+ * Stark high-contrast poster gauge block (retained for backwards compatibility).
  */
 export function RadialWealthRing({
   completionPercent,
@@ -276,102 +273,58 @@ export function RadialWealthRing({
   const clampedEq = Math.max(0, Math.min(100, equityPercent));
   const center = size / 2;
   const radius = center - strokeWidth - 6;
-  const innerRadius = radius - 16;
   const circumference = 2 * Math.PI * radius;
-  const innerCircumference = 2 * Math.PI * innerRadius;
   const dashOffset = circumference - (clamped / 100) * circumference;
-  const eqOffset = innerCircumference - (clampedEq / 100) * innerCircumference;
 
   return (
-    <div className="relative inline-flex items-center justify-center shrink-0" style={{ width: size, height: size }}>
+    <div
+      className="relative inline-flex items-center justify-center shrink-0 bg-[var(--ink)] text-[var(--paper)] border-[3px] border-[var(--ink)]"
+      style={{ width: size, height: size }}
+    >
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="-rotate-90">
-        <defs>
-          <linearGradient id="wealthRingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#14532D" />
-            <stop offset="65%" stopColor="#0F766E" />
-            <stop offset="100%" stopColor="#B88E3F" />
-          </linearGradient>
-          <linearGradient id="wealthRingGradDark" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#34D399" />
-            <stop offset="65%" stopColor="#2DD4BF" />
-            <stop offset="100%" stopColor="#D2AD62" />
-          </linearGradient>
-        </defs>
-
-        {/* Outer completion track */}
         <circle
           cx={center}
           cy={center}
           r={radius}
           fill="none"
-          stroke="currentColor"
-          className="text-stone-200/80 dark:text-stone-800"
+          stroke="#2E2E2B"
           strokeWidth={strokeWidth}
         />
-
-        {/* Outer completion arc */}
         <circle
           cx={center}
           cy={center}
           r={radius}
           fill="none"
-          stroke="url(#wealthRingGrad)"
-          className="dark:[stroke:url(#wealthRingGradDark)] transition-all duration-700 ease-out"
+          stroke="#D7FF3E"
           strokeWidth={strokeWidth}
           strokeDasharray={circumference}
           strokeDashoffset={dashOffset}
-          strokeLinecap="round"
-        />
-
-        {/* Inner subtle Equity vs Debt balance ring */}
-        <circle
-          cx={center}
-          cy={center}
-          r={innerRadius}
-          fill="none"
-          stroke="currentColor"
-          className="text-stone-200/60 dark:text-stone-800/70"
-          strokeWidth={3.5}
-        />
-        <circle
-          cx={center}
-          cy={center}
-          r={innerRadius}
-          fill="none"
-          stroke="#B88E3F"
-          strokeOpacity="0.7"
-          strokeWidth={3.5}
-          strokeDasharray={innerCircumference}
-          strokeDashoffset={eqOffset}
-          strokeLinecap="round"
+          strokeLinecap="butt"
         />
       </svg>
 
-      <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-5">
-        <span className="text-[11px] uppercase tracking-[0.14em] text-stone-500 dark:text-stone-400 font-medium">
+      <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-4">
+        <span className="font-mono text-[11px] uppercase tracking-wider text-[var(--paper)]">
           {centerLabel}
         </span>
-        <span className="mt-1 text-3xl sm:text-4xl font-display font-semibold tracking-tight tabular-nums text-stone-900 dark:text-stone-50">
+        <span className="mt-1 poster-display text-4xl text-[var(--lime)] tabular-nums">
           {centerValue}
         </span>
-        {subLabel && (
-          <span className="mt-1 text-xs text-stone-500 dark:text-stone-400 tabular-nums">
-            {subLabel}
-          </span>
-        )}
+        <span className="mt-1 font-mono text-[11px] text-[var(--paper)] tabular-nums">
+          {subLabel || `EQ ${clampedEq.toFixed(0)}%`}
+        </span>
       </div>
     </div>
   );
 }
 
 /**
- * Compact circular completion ring for individual goal cards and milestone markers.
+ * Compact square poster completion readout badge for goal cards and strips.
  */
 export function CompactProgressRing({
   percent,
   status,
   size = 56,
-  strokeWidth = 5,
 }: {
   percent: number;
   status: GoalStatusKey;
@@ -379,44 +332,23 @@ export function CompactProgressRing({
   strokeWidth?: number;
 }) {
   const clamped = Math.max(0, Math.min(100, percent));
-  const center = size / 2;
-  const radius = center - strokeWidth;
-  const circumference = 2 * Math.PI * radius;
-  const dashOffset = circumference - (clamped / 100) * circumference;
 
-  const strokeColorClass =
+  const bgClass =
     status === 'NEEDS_ATTENTION'
-      ? 'text-amber-600 dark:text-amber-400'
+      ? 'bg-[var(--yellow)] text-[var(--ink)]'
       : status === 'AHEAD'
-        ? 'text-[#14532D] dark:text-emerald-400'
-        : 'text-[#0F766E] dark:text-teal-400';
+        ? 'bg-[var(--lime)] text-[var(--ink)]'
+        : 'bg-[var(--mint)] text-[var(--ink)]';
+
+  const symbol = status === 'NEEDS_ATTENTION' ? '▼' : status === 'AHEAD' ? '▲' : '●';
 
   return (
-    <div className="relative inline-flex items-center justify-center shrink-0" style={{ width: size, height: size }}>
-      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="-rotate-90">
-        <circle
-          cx={center}
-          cy={center}
-          r={radius}
-          fill="none"
-          stroke="currentColor"
-          className="text-stone-200/80 dark:text-stone-800"
-          strokeWidth={strokeWidth}
-        />
-        <circle
-          cx={center}
-          cy={center}
-          r={radius}
-          fill="none"
-          stroke="currentColor"
-          className={`${strokeColorClass} transition-all duration-500 ease-out`}
-          strokeWidth={strokeWidth}
-          strokeDasharray={circumference}
-          strokeDashoffset={dashOffset}
-          strokeLinecap="round"
-        />
-      </svg>
-      <span className="absolute text-[11px] font-mono font-semibold tabular-nums text-stone-800 dark:text-stone-100">
+    <div
+      className={`inline-flex flex-col items-center justify-center shrink-0 border-2 border-[var(--ink)] ${bgClass}`}
+      style={{ width: size, height: size }}
+    >
+      <span className="font-mono text-[10px] leading-none">{symbol}</span>
+      <span className="poster-display text-lg leading-none mt-0.5 tabular-nums">
         {Math.round(clamped)}%
       </span>
     </div>
@@ -462,7 +394,6 @@ function solveAdditionalMonthlySip(
     }
   }
 
-  // Round up cleanly to nearest ₹500
   return Math.ceil(best / 500) * 500;
 }
 
@@ -478,7 +409,6 @@ export function computeAllEnrichedGoals(
 ): EnrichedGoalMetrics[] {
   const summaryMap = new Map(dashboard.goalSummaries.map((s) => [s.goalId, s]));
 
-  // Pre-group annual inflows by goalId
   const inflowsByGoal = new Map<string, Record<number, number>>();
   for (const inv of investments) {
     const y = Number(inv.date.slice(0, 4));
@@ -600,10 +530,7 @@ export function computeAllEnrichedGoals(
 }
 
 /**
- * Generates real, math-backed, plain-English Financial Insights explaining:
- * 1. What is happening
- * 2. Why it matters
- * 3. What action the user can take
+ * Generates real, math-backed, plain-English Financial Insights.
  */
 export function generateWealthInsights(
   enrichedGoals: EnrichedGoalMetrics[],
@@ -611,7 +538,6 @@ export function generateWealthInsights(
 ): WealthInsight[] {
   const insights: WealthInsight[] = [];
 
-  // 1. Highest-priority shortfall / attention insight
   const needingAttention = [...enrichedGoals]
     .filter((g) => g.status === 'NEEDS_ATTENTION')
     .sort((a, b) => a.projectedCoveragePercent - b.projectedCoveragePercent);
@@ -635,7 +561,6 @@ export function generateWealthInsights(
     });
   }
 
-  // 2. Rebalancing / asset allocation drift insight
   const driftedGoals = [...enrichedGoals]
     .filter((g) => g.driftAlert && g.currentValue > 0)
     .sort((a, b) => b.driftPercent - a.driftPercent);
@@ -660,7 +585,6 @@ export function generateWealthInsights(
     });
   }
 
-  // 3. Ahead-of-schedule win insight
   const aheadGoals = [...enrichedGoals]
     .filter((g) => g.status === 'AHEAD')
     .sort((a, b) => b.projectedCoveragePercent - a.projectedCoveragePercent);
@@ -681,7 +605,6 @@ export function generateWealthInsights(
     });
   }
 
-  // 4. Upcoming SIP step-up discipline insight
   const stepUpCandidate = [...enrichedGoals]
     .filter((g) => g.plannedMonthlySip > 0 && g.currentStepUpPercent > 0 && g.yearsRemaining > 1)
     .sort((a, b) => b.plannedMonthlySip - a.plannedMonthlySip)[0];
@@ -701,7 +624,6 @@ export function generateWealthInsights(
     });
   }
 
-  // 5. Near-term de-risking milestone insight (goals within 3 years still holding equity)
   const nearTermWithEquity = enrichedGoals.find(
     (g) => g.yearsRemaining > 0 && g.yearsRemaining <= 3 && g.actualEquityPercent > 15 && g.currentValue > 0
   );

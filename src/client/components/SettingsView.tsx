@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Download, FileSpreadsheet, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import type { CurrencyFormat, FolioGoalMappingDoc, GoalDoc } from '../../shared/types.ts';
 import { api, type SettingsResponse } from '../api.ts';
@@ -23,6 +23,12 @@ export function SettingsView({
   const [isin, setIsin] = useState('');
   const [defaultGoalId, setDefaultGoalId] = useState(goals[0]?._id ?? '');
   const [resetting, setResetting] = useState(false);
+
+  useEffect(() => {
+    setDefaultGoalId((prev) =>
+      prev && goals.some((g) => g._id === prev) ? prev : goals[0]?._id ?? ''
+    );
+  }, [goals]);
 
   const goalMap = new Map(goals.map((g) => [g._id, g.name]));
 
@@ -58,63 +64,52 @@ export function SettingsView({
   };
 
   return (
-    <div className="space-y-6">
-      <h1 className="text-2xl sm:text-3xl font-display font-semibold tracking-tight text-stone-900 dark:text-stone-50">
-        Settings
-      </h1>
+    <div className="w-full">
+      {/* BAND 1: HEADER (VERMILION) */}
+      <section className="poster-band bg-[var(--vermilion)] text-[var(--ink)]">
+        <p className="font-mono text-xs uppercase tracking-wider">
+          WORKSPACE PREFERENCES · EXPORT ARCHIVES · AUTO-TAG RULES
+        </p>
+        <h1 className="mt-1 poster-display text-4xl sm:text-6xl uppercase leading-none">
+          SETTINGS
+        </h1>
+      </section>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Display & Engine Settings */}
-        <section className="rounded-3xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#121916] p-6 space-y-5">
-          <h2 className="text-base font-display font-semibold text-stone-900 dark:text-stone-50">
-            Preferences
-          </h2>
+      {/* BAND 2: SPLIT — PREFERENCES (PAPER) BESIDE EXPORT & BACKUP (YELLOW) */}
+      <section className="w-full grid grid-cols-1 lg:grid-cols-2 border-b-[3px] border-[var(--ink)]">
+        {/* Left: Preferences (Paper) */}
+        <div className="bg-[var(--paper)] text-[var(--ink)] px-4 py-5 sm:px-8 sm:py-6 space-y-5">
+          <h2 className="poster-section-title">PREFERENCES</h2>
 
-          <div className="space-y-4 text-xs">
-            <div className="flex items-center justify-between gap-4 pb-4 border-b border-stone-200/80 dark:border-stone-800">
-              <p className="font-medium text-stone-900 dark:text-stone-100">INR Format</p>
-              <div className="flex items-center gap-1 p-1 bg-stone-100 dark:bg-stone-900 rounded-xl shrink-0">
+          <div className="border-t-[3px] border-[var(--ink)]">
+            <div className="py-4 border-b-2 border-[var(--ink)] flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <p className="font-extrabold text-sm uppercase">INR NUMBER FORMAT</p>
+                <p className="font-mono text-xs">LAKHS / CRORES COMPACT VS FULL DIGITS</p>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
                 {(['COMPACT', 'FULL'] as CurrencyFormat[]).map((mode) => (
                   <button
                     key={mode}
                     type="button"
                     onClick={() => onUpdateSettings({ currencyFormat: mode })}
-                    className={`min-h-[34px] px-3 py-1 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
+                    className={`min-h-[44px] px-3.5 text-xs font-extrabold uppercase border-2 border-[var(--ink)] whitespace-nowrap ${
                       settings.currencyFormat === mode
-                        ? 'bg-white dark:bg-[#18221E] text-stone-900 dark:text-stone-100 shadow-xs'
-                        : 'text-stone-600 dark:text-stone-400'
+                        ? 'bg-[var(--ink)] text-[var(--lime)]'
+                        : 'bg-[var(--paper)] text-[var(--ink)] hover:bg-[var(--yellow)]'
                     }`}
                   >
-                    {mode === 'COMPACT' ? '₹ L / Cr' : '₹ Full'}
+                    {mode === 'COMPACT' ? '₹ L / CR' : '₹ FULL'}
                   </button>
                 ))}
               </div>
             </div>
 
-            <div className="flex items-center justify-between gap-4 pb-4 border-b border-stone-200/80 dark:border-stone-800">
-              <p className="font-medium text-stone-900 dark:text-stone-100">Theme</p>
-              <div className="flex items-center gap-1 p-1 bg-stone-100 dark:bg-stone-900 rounded-xl shrink-0">
-                {(['light', 'dark'] as const).map((t) => (
-                  <button
-                    key={t}
-                    type="button"
-                    onClick={() => onUpdateSettings({ theme: t })}
-                    className={`min-h-[34px] px-3 py-1 text-xs font-medium rounded-lg capitalize transition-colors ${
-                      settings.theme === t
-                        ? 'bg-white dark:bg-[#18221E] text-stone-900 dark:text-stone-100 shadow-xs'
-                        : 'text-stone-600 dark:text-stone-400'
-                    }`}
-                  >
-                    {t}
-                  </button>
-                ))}
+            <div className="py-4 border-b-2 border-[var(--ink)] flex items-center justify-between gap-4">
+              <div>
+                <p className="font-extrabold text-sm uppercase">DEFAULT DRIFT BAND (±%)</p>
+                <p className="font-mono text-xs">TRIGGERS ANNUAL REBALANCE ALERTS</p>
               </div>
-            </div>
-
-            <div className="flex items-center justify-between gap-4 pb-4 border-b border-stone-200/80 dark:border-stone-800">
-              <p className="font-medium text-stone-900 dark:text-stone-100">
-                Drift Band (±%)
-              </p>
               <input
                 type="number"
                 min={1}
@@ -123,94 +118,91 @@ export function SettingsView({
                 onChange={(e) =>
                   onUpdateSettings({ defaultDriftThreshold: Number(e.target.value) || 5 })
                 }
-                className="w-20 min-h-[38px] text-right rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#0E1412] px-2.5 py-1.5 font-mono text-xs"
+                aria-label="Default drift threshold percent"
+                className="poster-input w-24 text-right px-3 py-1.5 font-mono text-sm"
               />
             </div>
 
-            <div className="flex items-center justify-between gap-4">
-              <p className="font-medium text-stone-900 dark:text-stone-100">
-                CAMS AI Model
-              </p>
+            <div className="py-4 flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <p className="font-extrabold text-sm uppercase">CAMS AI MODEL</p>
+                <p className="font-mono text-xs">DEFAULT MODEL FOR CAS STATEMENT EXTRACTION</p>
+              </div>
               <select
+                aria-label="Preferred AI model"
                 value={settings.preferredModel}
                 onChange={(e) => onUpdateSettings({ preferredModel: e.target.value })}
-                className="min-h-[38px] rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#0E1412] px-2.5 py-1.5 text-xs"
+                className="poster-input px-3 py-1.5 font-mono text-xs"
               >
                 <option value="gemini-4-hydrogen">Gemini Flash</option>
                 <option value="gemini-3.5-flash-lite">Gemini Flash Lite</option>
               </select>
             </div>
           </div>
-        </section>
+        </div>
 
-        {/* Export & Data Management */}
-        <section className="rounded-3xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#121916] p-6 space-y-4">
-          <h2 className="text-base font-display font-semibold text-stone-900 dark:text-stone-50">
-            Export & Backup
-          </h2>
+        {/* Right: Export & Backup (Yellow) */}
+        <div className="bg-[var(--yellow)] text-[var(--ink)] px-4 py-5 sm:px-8 sm:py-6 border-t-[3px] lg:border-t-0 lg:border-l-[3px] border-[var(--ink)] flex flex-col justify-between gap-5">
+          <div className="space-y-4">
+            <h2 className="poster-section-title">EXPORT &amp; BACKUP</h2>
 
-          <div className="space-y-3">
-            <a
-              href="/api/export/xlsx"
-              download
-              className="flex items-center justify-between p-4 rounded-2xl border border-stone-200 dark:border-stone-800 hover:border-[#14532D] dark:hover:border-emerald-600 transition-colors"
-            >
-              <div>
-                <p className="text-sm font-medium text-stone-900 dark:text-stone-100">
-                  Excel Workbook (.xlsx)
-                </p>
-                <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
-                  Goals, Holdings, Ledger & Snapshots
-                </p>
-              </div>
-              <FileSpreadsheet className="w-5 h-5 text-[#14532D] dark:text-emerald-400 shrink-0" />
-            </a>
+            <div className="space-y-3 border-t-[3px] border-[var(--ink)] pt-4">
+              <a
+                href="/api/export/xlsx"
+                download
+                className="flex items-center justify-between p-4 border-2 border-[var(--ink)] bg-[var(--paper)] hover:bg-[var(--lime)] transition-colors"
+              >
+                <div>
+                  <p className="font-extrabold text-sm uppercase">EXCEL WORKBOOK (.XLSX)</p>
+                  <p className="font-mono text-xs mt-0.5">
+                    GOALS, HOLDINGS, LEDGER &amp; SNAPSHOTS
+                  </p>
+                </div>
+                <FileSpreadsheet className="w-5 h-5 shrink-0" />
+              </a>
 
-            <a
-              href="/api/export/json"
-              download
-              className="flex items-center justify-between p-4 rounded-2xl border border-stone-200 dark:border-stone-800 hover:border-[#14532D] dark:hover:border-emerald-600 transition-colors"
-            >
-              <div>
-                <p className="text-sm font-medium text-stone-900 dark:text-stone-100">
-                  JSON Backup (.json)
-                </p>
-                <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
-                  Full database archive
-                </p>
-              </div>
-              <Download className="w-5 h-5 text-stone-500 dark:text-stone-400 shrink-0" />
-            </a>
+              <a
+                href="/api/export/json"
+                download
+                className="flex items-center justify-between p-4 border-2 border-[var(--ink)] bg-[var(--paper)] hover:bg-[var(--lime)] transition-colors"
+              >
+                <div>
+                  <p className="font-extrabold text-sm uppercase">JSON BACKUP (.JSON)</p>
+                  <p className="font-mono text-xs mt-0.5">FULL DATABASE ARCHIVE</p>
+                </div>
+                <Download className="w-5 h-5 shrink-0" />
+              </a>
+            </div>
           </div>
 
-          <div className="pt-4 border-t border-stone-200/80 dark:border-stone-800 flex items-center justify-between gap-4">
-            <span className="text-xs font-medium text-stone-700 dark:text-stone-300">
-              Sample Data
-            </span>
+          <div className="pt-4 border-t-[3px] border-[var(--ink)] flex items-center justify-between gap-4">
+            <div>
+              <p className="font-extrabold text-sm uppercase">CLEAR WORKSPACE</p>
+              <p className="font-mono text-xs">REMOVE ALL GOALS, HOLDINGS &amp; LEDGER ENTRIES</p>
+            </div>
             <button
               type="button"
               disabled={resetting}
               onClick={handleResetSeed}
-              className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-xl border border-stone-300 dark:border-stone-700 text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 whitespace-nowrap shrink-0"
+              className="poster-btn-ink inline-flex items-center gap-1.5 px-4 text-xs uppercase whitespace-nowrap shrink-0"
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              {resetting ? 'Resetting...' : 'Reset'}
+              {resetting ? 'CLEARING...' : 'CLEAR ALL'}
             </button>
           </div>
-        </section>
-      </div>
+        </div>
+      </section>
 
-      {/* Folio-to-Goal Mapping Rules */}
-      <section className="rounded-3xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#121916] overflow-hidden">
-        <div className="px-6 py-4 border-b border-stone-200/80 dark:border-stone-800">
-          <h2 className="text-base font-display font-semibold text-stone-900 dark:text-stone-50">
-            Folio → Goal Rules
-          </h2>
+      {/* BAND 3: FOLIO-TO-GOAL MAPPING RULES (MINT) */}
+      <section className="poster-band bg-[var(--mint)] text-[var(--ink)] space-y-5">
+        <div className="flex items-baseline justify-between gap-2">
+          <h2 className="poster-section-title">FOLIO → GOAL RULES</h2>
+          <span className="font-mono text-xs uppercase">{folioMappings.length} RULES</span>
         </div>
 
         <form
           onSubmit={handleAddMapping}
-          className="p-4 sm:px-6 border-b border-stone-200/80 dark:border-stone-800 bg-[#FAF9F6] dark:bg-[#0E1412] grid grid-cols-1 sm:grid-cols-12 gap-3 text-xs"
+          className="grid grid-cols-1 sm:grid-cols-12 gap-3 text-xs p-4 bg-[var(--paper)] border-[3px] border-[var(--ink)]"
         >
           <input
             type="text"
@@ -218,7 +210,7 @@ export function SettingsView({
             value={folioNumber}
             onChange={(e) => setFolioNumber(e.target.value)}
             placeholder="Folio Number"
-            className="sm:col-span-2 min-h-[40px] rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121916] px-3 py-1.5 font-mono"
+            className="sm:col-span-2 poster-input px-3 py-1.5 font-mono"
           />
           <input
             type="text"
@@ -226,19 +218,20 @@ export function SettingsView({
             value={schemeName}
             onChange={(e) => setSchemeName(e.target.value)}
             placeholder="Scheme Name"
-            className="sm:col-span-4 min-h-[40px] rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121916] px-3 py-1.5"
+            className="sm:col-span-4 poster-input px-3 py-1.5"
           />
           <input
             type="text"
             value={isin}
             onChange={(e) => setIsin(e.target.value)}
             placeholder="ISIN (Optional)"
-            className="sm:col-span-2 min-h-[40px] rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121916] px-3 py-1.5 font-mono"
+            className="sm:col-span-2 poster-input px-3 py-1.5 font-mono"
           />
           <select
             value={defaultGoalId}
             onChange={(e) => setDefaultGoalId(e.target.value)}
-            className="sm:col-span-3 min-h-[40px] rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121916] px-3 py-1.5"
+            aria-label="Default goal for folio"
+            className="sm:col-span-3 poster-input px-3 py-1.5"
           >
             {goals.map((g) => (
               <option key={g._id} value={g._id}>
@@ -248,45 +241,43 @@ export function SettingsView({
           </select>
           <button
             type="submit"
-            className="sm:col-span-1 min-h-[40px] inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-xl bg-[#14532D] hover:bg-[#0F3F22] dark:bg-emerald-600 text-white font-medium"
+            className="sm:col-span-1 poster-btn-primary inline-flex items-center justify-center gap-1 px-3 text-xs uppercase"
           >
-            <Plus className="w-3.5 h-3.5" />
-            Add
+            <Plus className="w-4 h-4 stroke-[3]" />
+            ADD
           </button>
         </form>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
+        <div className="overflow-x-auto border-t-[3px] border-[var(--ink)]">
+          <table className="w-full text-left border-collapse text-xs min-w-[640px]">
             <thead>
-              <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 text-slate-600 dark:text-slate-400">
-                <th className="py-2.5 px-4 font-medium">Folio Number</th>
-                <th className="py-2.5 px-3 font-medium">Scheme Name</th>
-                <th className="py-2.5 px-3 font-medium">ISIN</th>
-                <th className="py-2.5 px-3 font-medium">Default Goal</th>
-                <th className="py-2.5 px-4 font-medium text-right">Remove</th>
+              <tr className="border-b-[3px] border-[var(--ink)] font-mono uppercase">
+                <th className="py-3 pr-3">FOLIO NUMBER</th>
+                <th className="py-3 px-3">SCHEME NAME</th>
+                <th className="py-3 px-3">ISIN</th>
+                <th className="py-3 px-3">DEFAULT GOAL</th>
+                <th className="py-3 pl-3 text-right">REMOVE</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+            <tbody>
               {folioMappings.map((m) => (
-                <tr key={m._id} className="hover:bg-slate-50 dark:hover:bg-slate-800/30">
-                  <td className="py-2.5 px-4 font-mono text-slate-900 dark:text-slate-100">
+                <tr key={m._id} className="border-b-2 border-[var(--ink)]">
+                  <td className="py-3 pr-3 font-mono font-extrabold whitespace-nowrap">
                     {m.folioNumber}
                   </td>
-                  <td className="py-2.5 px-3 text-slate-800 dark:text-slate-200">{m.schemeName}</td>
-                  <td className="py-2.5 px-3 font-mono text-slate-500 dark:text-slate-400">
-                    {m.isin || '—'}
-                  </td>
-                  <td className="py-2.5 px-3 font-medium text-teal-700 dark:text-teal-400">
+                  <td className="py-3 px-3 font-extrabold">{m.schemeName}</td>
+                  <td className="py-3 px-3 font-mono whitespace-nowrap">{m.isin || '—'}</td>
+                  <td className="py-3 px-3 font-extrabold uppercase whitespace-nowrap">
                     {goalMap.get(m.defaultGoalId) ?? m.defaultGoalId}
                   </td>
-                  <td className="py-2.5 px-4 text-right">
+                  <td className="py-3 pl-3 text-right">
                     <button
                       type="button"
                       onClick={() => handleDeleteMapping(m._id)}
-                      className="p-1 text-slate-400 hover:text-rose-600"
+                      className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center border-2 border-[var(--ink)] bg-[var(--paper)] hover:bg-[var(--vermilion)]"
                       aria-label="Remove folio mapping"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <Trash2 className="w-4 h-4" />
                     </button>
                   </td>
                 </tr>

@@ -1,100 +1,222 @@
 @import "tailwindcss";
 
-@custom-variant dark (&:where(.dark, .dark *));
+:root {
+  --ink: #111111;
+  --paper: #F1F1EA;
+  --vermilion: #FF5A1F;
+  --lime: #D7FF3E;
+  --yellow: #FFD23F;
+  --mint: #BDEBD0;
+  --lilac: #C9B6FF;
+  --gain: #0B5233;
+  --loss: #9E1B10;
+  --muted-ink: #A8A8A0;
+}
 
 @theme {
-  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-sans: "Archivo", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-display: "Archivo", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: "DM Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  /* Editorial Wealth Palette Tokens */
-  --color-canvas: #F8F7F3;
-  --color-surface: #FFFFFF;
-  --color-forest-950: #0A2E1A;
-  --color-forest-900: #14532D;
-  --color-forest-800: #166534;
-  --color-forest-700: #15803D;
-  --color-gold-600: #A37B32;
-  --color-gold-500: #B88E3F;
-  --color-gold-400: #D2AD62;
+  --color-ink: #111111;
+  --color-paper: #F1F1EA;
+  --color-vermilion: #FF5A1F;
+  --color-lime: #D7FF3E;
+  --color-yellow: #FFD23F;
+  --color-mint: #BDEBD0;
+  --color-lilac: #C9B6FF;
+  --color-gain: #0B5233;
+  --color-loss: #9E1B10;
 }
 
 @layer base {
   html {
     font-family: var(--font-sans);
+    font-size: 15px;
+    font-weight: 400;
+    background-color: var(--paper);
+    color: var(--ink);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    background-color: #F8F7F3;
-    color: #18201C;
   }
 
-  html.dark {
-    background-color: #0B100E;
-    color: #ECF2EE;
+  body {
+    margin: 0;
+    background-color: var(--paper);
+    color: var(--ink);
+    overflow-x: hidden;
   }
 
-  h1,
-  h2,
-  h3,
-  h4 {
-    font-family: var(--font-display);
-    text-wrap: balance;
+  /* High-contrast visible 3px focus outlines for keyboard accessibility */
+  :is(a, button, input, select, textarea, [tabindex]):focus-visible {
+    outline: 3px solid var(--ink);
+    outline-offset: 2px;
   }
+
+  .on-ink :is(a, button, input, select, textarea, [tabindex]):focus-visible {
+    outline: 3px solid var(--lime);
+    outline-offset: 2px;
+  }
+}
+
+/* Poster Display Typography */
+.poster-display {
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-stretch: 62%;
+  font-variation-settings: "wdth" 62, "wght" 900;
+  letter-spacing: -0.01em;
+}
+
+.poster-section-title {
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-stretch: 62%;
+  font-variation-settings: "wdth" 62, "wght" 900;
+  letter-spacing: -0.01em;
+  font-size: 30px;
+  line-height: 1.05;
+  text-transform: uppercase;
+}
+
+/* Hero figure: clamp(64px, 13vw, 188px) with mathematical width guard so fallback fonts never overflow */
+.poster-hero-num {
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-stretch: 62%;
+  font-variation-settings: "wdth" 62, "wght" 900;
+  letter-spacing: -0.01em;
+  line-height: 1;
+  font-size: min(clamp(64px, 13vw, 188px), calc((100vw - 48px) / var(--hero-fit, 5.5)));
+  white-space: nowrap;
+  display: block;
+  max-width: 100%;
+}
+
+.poster-stat-value {
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-stretch: 62%;
+  font-variation-settings: "wdth" 62, "wght" 900;
+  letter-spacing: -0.01em;
+  font-size: 36px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.poster-band {
+  width: 100%;
+  padding: 20px 16px;
+  border-bottom: 3px solid var(--ink);
+}
+
+@media (min-width: 640px) {
+  .poster-band {
+    padding: 24px 32px;
+  }
+}
+
+/* Primary & Secondary Poster Buttons */
+.poster-btn-primary {
+  background-color: var(--lime);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-weight: 800;
+  min-height: 44px;
+  border: 2px solid var(--ink);
+  border-radius: 0;
+  transition: transform 0.12s ease, opacity 0.12s ease;
+}
+
+.poster-btn-primary:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.poster-btn-primary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.poster-btn-secondary {
+  background-color: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-weight: 800;
+  min-height: 44px;
+  border: 2px solid var(--ink);
+  border-radius: 0;
+  transition: background-color 0.12s ease;
+}
+
+.poster-btn-secondary:hover:not(:disabled) {
+  background-color: var(--yellow);
+}
+
+.poster-btn-secondary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.poster-btn-ink {
+  background-color: var(--ink);
+  color: var(--paper);
+  font-family: var(--font-sans);
+  font-weight: 800;
+  min-height: 44px;
+  border: 2px solid var(--ink);
+  border-radius: 0;
+  transition: color 0.12s ease;
+}
+
+.poster-btn-ink:hover:not(:disabled) {
+  color: var(--lime);
+}
+
+.poster-input {
+  background-color: var(--paper);
+  color: var(--ink);
+  border: 2px solid var(--ink);
+  border-radius: 0;
+  min-height: 44px;
+}
+
+.poster-input:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
 
-/* Custom sleek range inputs for interactive wealth sliders */
+/* Square poster range sliders */
 input[type="range"].wealth-slider {
   -webkit-appearance: none;
   appearance: none;
-  height: 5px;
-  border-radius: 9999px;
-  background: #E4E1D8;
+  height: 6px;
+  border-radius: 0;
+  background: var(--ink);
   outline: none;
-}
-
-html.dark input[type="range"].wealth-slider {
-  background: #23302B;
 }
 
 input[type="range"].wealth-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 18px;
-  height: 18px;
-  border-radius: 9999px;
-  background: #14532D;
-  border: 2.5px solid #FFFFFF;
-  box-shadow: 0 1px 4px rgba(10, 46, 26, 0.25);
+  width: 20px;
+  height: 20px;
+  border-radius: 0;
+  background: var(--lime);
+  border: 2px solid var(--ink);
   cursor: pointer;
-  transition: transform 0.15s ease, background-color 0.15s ease;
-}
-
-html.dark input[type="range"].wealth-slider::-webkit-slider-thumb {
-  background: #34D399;
-  border: 2.5px solid #0B100E;
-}
-
-input[type="range"].wealth-slider::-webkit-slider-thumb:hover {
-  transform: scale(1.12);
 }
 
 input[type="range"].wealth-slider::-moz-range-thumb {
-  width: 18px;
-  height: 18px;
-  border-radius: 9999px;
-  background: #14532D;
-  border: 2.5px solid #FFFFFF;
-  box-shadow: 0 1px 4px rgba(10, 46, 26, 0.25);
+  width: 20px;
+  height: 20px;
+  border-radius: 0;
+  background: var(--lime);
+  border: 2px solid var(--ink);
   cursor: pointer;
-}
-
-html.dark input[type="range"].wealth-slider::-moz-range-thumb {
-  background: #34D399;
-  border: 2.5px solid #0B100E;
 }
 
 /* Safe area padding utility for mobile bottom bar */

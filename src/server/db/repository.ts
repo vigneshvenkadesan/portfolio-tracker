@@ -32,7 +32,7 @@ import {
   RedemptionModel,
   UserSettingsModel,
 } from '../models/schemas.ts';
-import { createSeedState, type FullStoreState } from './seedData.ts';
+import { createEmptyState, type FullStoreState } from './seedData.ts';
 
 const DATA_DIR = path.resolve(process.cwd(), '.data');
 const STORE_PATH = path.resolve(DATA_DIR, 'glidepath-db.json');
@@ -50,17 +50,17 @@ function ensureSafeStorePath(): string {
 function readLocalStore(): FullStoreState {
   const filePath = ensureSafeStorePath();
   if (!fs.existsSync(filePath)) {
-    const seed = createSeedState();
-    fs.writeFileSync(filePath, JSON.stringify(seed, null, 2), 'utf8');
-    return seed;
+    const empty = createEmptyState();
+    fs.writeFileSync(filePath, JSON.stringify(empty, null, 2), 'utf8');
+    return empty;
   }
   try {
     const raw = fs.readFileSync(filePath, 'utf8');
     return JSON.parse(raw) as FullStoreState;
   } catch {
-    const seed = createSeedState();
-    fs.writeFileSync(filePath, JSON.stringify(seed, null, 2), 'utf8');
-    return seed;
+    const empty = createEmptyState();
+    fs.writeFileSync(filePath, JSON.stringify(empty, null, 2), 'utf8');
+    return empty;
   }
 }
 
@@ -196,87 +196,16 @@ export function buildDedupFingerprint(item: {
   ].join('|');
 }
 
-async function ensureSeededMongo(): Promise<void> {
-  const count = await GoalModel.countDocuments();
-  if (count > 0) return;
+async function ensureDefaultSettingsMongo(): Promise<void> {
+  const existing = await UserSettingsModel.findOne().lean();
+  if (existing) return;
 
-  const seed = createSeedState();
-  await GoalModel.insertMany(
-    seed.goals.map((g) => ({
-      ...g,
-      _id: new mongoose.Types.ObjectId(g._id),
-    }))
-  );
-  await InvestmentModel.insertMany(
-    seed.investments.map((i) => ({
-      date: new Date(i.date),
-      goalId: new mongoose.Types.ObjectId(i.goalId),
-      fundHouse: i.fundHouse,
-      fundType: i.fundType,
-      category: i.category,
-      schemeName: i.schemeName,
-      folioNumber: i.folioNumber,
-      isin: i.isin,
-      transactionType: i.transactionType,
-      amount: i.amount,
-      units: i.units,
-      nav: i.nav,
-      accountHolder: i.accountHolder,
-      notes: i.notes,
-      source: i.source,
-    }))
-  );
-  await RedemptionModel.insertMany(
-    seed.redemptions.map((r) => ({
-      date: new Date(r.date),
-      goalId: new mongoose.Types.ObjectId(r.goalId),
-      fundHouse: r.fundHouse,
-      fundType: r.fundType,
-      category: r.category,
-      schemeName: r.schemeName,
-      folioNumber: r.folioNumber,
-      isin: r.isin,
-      transactionType: r.transactionType,
-      amount: r.amount,
-      units: r.units,
-      nav: r.nav,
-      realizedGains: r.realizedGains,
-      reason: r.reason,
-      source: r.source,
-    }))
-  );
-  await HoldingModel.insertMany(
-    seed.holdings.map((h) => ({
-      goalId: new mongoose.Types.ObjectId(h.goalId),
-      fundHouse: h.fundHouse,
-      fundType: h.fundType,
-      category: h.category,
-      schemeName: h.schemeName,
-      folioNumber: h.folioNumber,
-      isin: h.isin,
-      currentNav: h.currentNav,
-      currentValueOverride: h.currentValueOverride,
-      status: h.status,
-      notes: h.notes,
-    }))
-  );
-  await FolioGoalMappingModel.insertMany(
-    seed.folioGoalMappings.map((m) => ({
-      folioNumber: m.folioNumber,
-      isin: m.isin,
-      schemeName: m.schemeName,
-      defaultGoalId: new mongoose.Types.ObjectId(m.defaultGoalId),
-      accountHolder: m.accountHolder,
-    }))
-  );
-  await PortfolioSnapshotModel.insertMany(
-    seed.portfolioSnapshots.map(({ _id: _omit, ...rest }) => rest)
-  );
+  const { userSettings } = createEmptyState();
   await UserSettingsModel.create({
-    currencyFormat: seed.userSettings.currencyFormat,
-    defaultDriftThreshold: seed.userSettings.defaultDriftThreshold,
-    preferredModel: seed.userSettings.preferredModel,
-    theme: seed.userSettings.theme,
+    currencyFormat: userSettings.currencyFormat,
+    defaultDriftThreshold: userSettings.defaultDriftThreshold,
+    preferredModel: userSettings.preferredModel,
+    theme: userSettings.theme,
   });
 }
 
@@ -284,7 +213,7 @@ export const repository = {
   async init(): Promise<'mongodb' | 'local'> {
     const conn = await connectMongoDB();
     if (conn) {
-      await ensureSeededMongo();
+      await ensureDefaultSettingsMongo();
       return 'mongodb';
     }
     readLocalStore();
@@ -1605,9 +1534,9 @@ export const repository = {
         PortfolioSnapshotModel.deleteMany({}),
         UserSettingsModel.deleteMany({}),
       ]);
-      await ensureSeededMongo();
+      await ensureDefaultSettingsMongo();
       return;
     }
-    writeLocalStore(createSeedState());
+    writeLocalStore(createEmptyState());
   },
 };

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowLeft, ArrowRight, Check, Plus, RefreshCw, Sparkles, Trash2, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import {
   Area,
   AreaChart,
@@ -192,7 +192,7 @@ const GOAL_PRESETS: GoalPreset[] = [
   },
 ];
 
-const STEP_LABELS = ['Goal', 'Target', 'Inflation', 'Returns', 'SIP', 'Glide Path', 'Review'];
+const STEP_LABELS = ['GOAL', 'TARGET', 'INFLATION', 'RETURNS', 'SIP', 'GLIDE PATH', 'REVIEW'];
 
 export function AddGoalWizard({
   open,
@@ -258,7 +258,6 @@ export function AddGoalWizard({
     setCustomBlocks(null);
   };
 
-  // Base generated glidePath from parameters & risk profile
   const baseGlidePath = useMemo(() => {
     const base = buildDefaultGlidePath({
       type: goalType,
@@ -314,7 +313,6 @@ export function AddGoalWizard({
     setCustomBlocks(next);
   };
 
-  // Live financial preview using real 2-sheet financeEngine
   const preview = useMemo(() => {
     const safeTargetYear = Math.max(startYear + 1, targetYear);
     const tempGoal: GoalDoc = {
@@ -352,7 +350,6 @@ export function AddGoalWizard({
     });
 
     const targetCorpus = result.requiredRetirementCorpus;
-
     const totalPlannedInvested = result.rows
       .filter((r) => r.phase === 'ACCUMULATION')
       .reduce((sum, r) => sum + r.plannedYearlySip, Math.max(0, startingCorpus));
@@ -432,23 +429,23 @@ export function AddGoalWizard({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-stone-950/60 backdrop-blur-xs sm:p-6"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[var(--ink)]/75 sm:p-6"
       role="dialog"
       aria-modal="true"
       aria-label="Plan a new financial goal"
     >
-      <div className="w-full sm:max-w-3xl max-h-[94vh] flex flex-col rounded-t-3xl sm:rounded-3xl border border-stone-200 dark:border-stone-800 bg-[#FAF9F6] dark:bg-[#101614] shadow-2xl overflow-hidden">
-        {/* Top Bar + Stepper */}
-        <div className="px-5 sm:px-7 pt-5 pb-4 border-b border-stone-200/80 dark:border-stone-800 bg-white dark:bg-[#131B18] shrink-0">
+      <div className="w-full sm:max-w-3xl max-h-[94vh] flex flex-col border-[3px] border-[var(--ink)] bg-[var(--paper)] text-[var(--ink)] overflow-hidden">
+        {/* Top Bar on Ink + Segmented Lime Stepper */}
+        <div className="on-ink px-5 sm:px-7 pt-5 pb-4 border-b-[3px] border-[var(--ink)] bg-[var(--ink)] text-[var(--paper)] shrink-0">
           <div className="flex items-center justify-between gap-4">
             <div className="flex items-center gap-3 min-w-0">
-              <GoalIllustration motif={motif} size={38} />
+              <GoalIllustration motif={motif} size={40} />
               <div className="min-w-0">
-                <p className="text-[11px] uppercase tracking-[0.14em] text-[#14532D] dark:text-emerald-400 font-semibold">
-                  Step {step + 1} of {STEP_LABELS.length} · {STEP_LABELS[step]}
+                <p className="font-mono text-xs uppercase tracking-wider text-[var(--lime)]">
+                  STEP {step + 1} / {STEP_LABELS.length} · {STEP_LABELS[step]}
                 </p>
-                <h2 className="text-base sm:text-lg font-display font-semibold text-stone-900 dark:text-stone-50 truncate">
-                  {step === 0 ? 'Plan a New Life Goal' : name || 'New Financial Goal'}
+                <h2 className="poster-display text-2xl uppercase truncate">
+                  {step === 0 ? 'PLAN A NEW LIFE GOAL' : name || 'NEW FINANCIAL GOAL'}
                 </h2>
               </div>
             </div>
@@ -456,13 +453,12 @@ export function AddGoalWizard({
               type="button"
               onClick={onClose}
               aria-label="Close goal wizard"
-              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-stone-500 hover:text-stone-900 dark:hover:text-stone-100 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center border-2 border-[var(--paper)] text-[var(--paper)] hover:border-[var(--lime)] hover:text-[var(--lime)]"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
 
-          {/* Segmented Step Bar */}
           <div className="mt-4 grid grid-cols-7 gap-1.5" aria-hidden="true">
             {STEP_LABELS.map((label, idx) => (
               <button
@@ -470,12 +466,12 @@ export function AddGoalWizard({
                 type="button"
                 onClick={() => idx <= step && setStep(idx)}
                 title={label}
-                className={`h-1.5 rounded-full transition-all ${
+                className={`h-2 ${
                   idx < step
-                    ? 'bg-[#14532D] dark:bg-emerald-500 cursor-pointer'
+                    ? 'bg-[var(--lime)] cursor-pointer'
                     : idx === step
-                      ? 'bg-[#B88E3F]'
-                      : 'bg-stone-200 dark:bg-stone-800'
+                      ? 'bg-[var(--vermilion)]'
+                      : 'bg-[#33332E]'
                 }`}
               />
             ))}
@@ -485,8 +481,8 @@ export function AddGoalWizard({
         {/* Body */}
         <div className="flex-1 overflow-y-auto px-5 sm:px-7 py-6 space-y-6">
           {error && (
-            <div className="p-3.5 rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/30 text-sm text-rose-800 dark:text-rose-200">
-              {error}
+            <div className="p-3.5 border-2 border-[var(--ink)] bg-[var(--yellow)] font-mono text-xs font-medium text-[var(--loss)]">
+              ▼ {error}
             </div>
           )}
 
@@ -500,20 +496,16 @@ export function AddGoalWizard({
                     key={preset.id}
                     type="button"
                     onClick={() => selectPreset(preset)}
-                    className={`text-left p-3.5 rounded-2xl border transition-all min-h-[44px] flex items-center gap-3 ${
+                    className={`text-left p-3.5 border-2 border-[var(--ink)] min-h-[44px] flex items-center gap-3 transition-colors ${
                       active
-                        ? 'border-[#14532D] dark:border-emerald-500 bg-white dark:bg-[#17221E]'
-                        : 'border-stone-200/90 dark:border-stone-800 bg-white/70 dark:bg-[#131B18]/70 hover:border-stone-300 dark:hover:border-stone-700'
+                        ? 'bg-[var(--lime)] text-[var(--ink)]'
+                        : 'bg-[var(--paper)] text-[var(--ink)] hover:bg-[var(--mint)]'
                     }`}
                   >
                     <GoalIllustration motif={preset.motif} size={40} />
                     <div className="min-w-0">
-                      <p className="text-sm font-semibold text-stone-900 dark:text-stone-100 truncate">
-                        {preset.label}
-                      </p>
-                      <p className="text-[11px] font-mono text-stone-500 dark:text-stone-400">
-                        {preset.meta}
-                      </p>
+                      <p className="text-sm font-extrabold uppercase truncate">{preset.label}</p>
+                      <p className="font-mono text-[11px] uppercase">{preset.meta}</p>
                     </div>
                   </button>
                 );
@@ -525,29 +517,25 @@ export function AddGoalWizard({
           {step === 1 && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="sm:col-span-2">
-                <label className="block text-xs font-medium text-stone-600 dark:text-stone-400 mb-1.5">
-                  Goal Name
-                </label>
+                <label className="block font-mono text-xs uppercase mb-1.5">GOAL NAME</label>
                 <input
                   type="text"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Retirement, Child UG, Home..."
-                  className="w-full min-h-[44px] rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#131B18] px-3.5 py-2.5 text-sm text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-[#14532D]/40"
+                  className="poster-input w-full px-3.5 py-2.5 text-sm"
                 />
               </div>
 
               {goalType !== 'RETIREMENT' && (
                 <div className="sm:col-span-2">
-                  <label className="block text-xs font-medium text-stone-600 dark:text-stone-400 mb-1.5">
-                    Spend Duration
-                  </label>
+                  <label className="block font-mono text-xs uppercase mb-1.5">SPEND DURATION</label>
                   <div className="grid grid-cols-4 gap-2">
                     {[
-                      { yrs: 1, label: '1-Time' },
-                      { yrs: 2, label: '2 Yrs' },
-                      { yrs: 3, label: '3 Yrs' },
-                      { yrs: 4, label: '4 Yrs' },
+                      { yrs: 1, label: '1-TIME' },
+                      { yrs: 2, label: '2 YRS' },
+                      { yrs: 3, label: '3 YRS' },
+                      { yrs: 4, label: '4 YRS' },
                     ].map((opt) => (
                       <button
                         key={opt.yrs}
@@ -556,10 +544,10 @@ export function AddGoalWizard({
                           setPayoutDurationYears(opt.yrs);
                           setCustomBlocks(null);
                         }}
-                        className={`min-h-[42px] px-3 py-2 rounded-xl border text-xs font-medium transition-colors whitespace-nowrap ${
+                        className={`min-h-[44px] px-3 text-xs font-extrabold uppercase border-2 border-[var(--ink)] whitespace-nowrap ${
                           payoutDurationYears === opt.yrs
-                            ? 'border-[#14532D] dark:border-emerald-500 bg-[#EEF5F0] dark:bg-emerald-950/50 text-[#14532D] dark:text-emerald-300'
-                            : 'border-stone-200 dark:border-stone-800 bg-white dark:bg-[#131B18] text-stone-600 dark:text-stone-400'
+                            ? 'bg-[var(--ink)] text-[var(--lime)]'
+                            : 'bg-[var(--paper)] text-[var(--ink)] hover:bg-[var(--yellow)]'
                         }`}
                       >
                         {opt.label}
@@ -570,12 +558,12 @@ export function AddGoalWizard({
               )}
 
               <div>
-                <label className="block text-xs font-medium text-stone-600 dark:text-stone-400 mb-1.5">
+                <label className="block font-mono text-xs uppercase mb-1.5">
                   {goalType === 'RETIREMENT'
-                    ? 'Annual Expense Today (₹)'
+                    ? 'ANNUAL EXPENSE TODAY (₹)'
                     : payoutDurationYears > 1
-                      ? 'Annual Cost Today (₹/yr)'
-                      : 'Cost Today (₹)'}
+                      ? 'ANNUAL COST TODAY (₹/YR)'
+                      : 'COST TODAY (₹)'}
                 </label>
                 <input
                   type="number"
@@ -583,23 +571,23 @@ export function AddGoalWizard({
                   step={50000}
                   value={baseTargetNeed}
                   onChange={(e) => setBaseTargetNeed(Math.max(10000, Number(e.target.value) || 0))}
-                  className="w-full min-h-[44px] rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#131B18] px-3.5 py-2.5 text-sm font-mono tabular-nums text-stone-900 dark:text-stone-100"
+                  className="poster-input w-full px-3.5 py-2.5 text-sm font-mono tabular-nums"
                 />
-                <p className="text-[11px] font-mono text-stone-500 dark:text-stone-400 mt-1 tabular-nums">
+                <p className="font-mono text-[11px] mt-1 tabular-nums">
                   {formatINR(baseTargetNeed, currencyFormat)}
                   {goalType !== 'RETIREMENT' && payoutDurationYears > 1
-                    ? ` × ${payoutDurationYears} yrs`
+                    ? ` × ${payoutDurationYears} YRS`
                     : ''}
                 </p>
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-stone-600 dark:text-stone-400 mb-1.5">
+                <label className="block font-mono text-xs uppercase mb-1.5">
                   {goalType === 'RETIREMENT'
-                    ? `Retire Year (Age ${currentAge + yearsHorizon})`
+                    ? `RETIRE YEAR (AGE ${currentAge + yearsHorizon})`
                     : payoutDurationYears > 1
-                      ? `Start Year (${targetYear}–${targetYear + payoutDurationYears - 1})`
-                      : `Target Year (${yearsHorizon}y)`}
+                      ? `START YEAR (${targetYear}–${targetYear + payoutDurationYears - 1})`
+                      : `TARGET YEAR (${yearsHorizon}Y)`}
                 </label>
                 <input
                   type="number"
@@ -607,7 +595,7 @@ export function AddGoalWizard({
                   max={startYear + 45}
                   value={targetYear}
                   onChange={(e) => handleTargetYearChange(Number(e.target.value) || startYear + 1)}
-                  className="w-full min-h-[44px] rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#131B18] px-3.5 py-2.5 text-sm font-mono tabular-nums text-stone-900 dark:text-stone-100"
+                  className="poster-input w-full px-3.5 py-2.5 text-sm font-mono tabular-nums"
                 />
                 <input
                   type="range"
@@ -615,13 +603,13 @@ export function AddGoalWizard({
                   max={startYear + 35}
                   value={Math.min(startYear + 35, targetYear)}
                   onChange={(e) => handleTargetYearChange(Number(e.target.value))}
-                  className="w-full mt-2 wealth-slider"
+                  className="w-full mt-2.5 wealth-slider"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-stone-600 dark:text-stone-400 mb-1.5">
-                  Existing Corpus (₹)
+                <label className="block font-mono text-xs uppercase mb-1.5">
+                  EXISTING CORPUS (₹)
                 </label>
                 <input
                   type="number"
@@ -629,16 +617,14 @@ export function AddGoalWizard({
                   step={25000}
                   value={startingCorpus}
                   onChange={(e) => setStartingCorpus(Math.max(0, Number(e.target.value) || 0))}
-                  className="w-full min-h-[44px] rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#131B18] px-3.5 py-2.5 text-sm font-mono tabular-nums text-stone-900 dark:text-stone-100"
+                  className="poster-input w-full px-3.5 py-2.5 text-sm font-mono tabular-nums"
                 />
               </div>
 
               {goalType === 'RETIREMENT' && (
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-medium text-stone-600 dark:text-stone-400 mb-1.5">
-                      Age Now
-                    </label>
+                    <label className="block font-mono text-xs uppercase mb-1.5">AGE NOW</label>
                     <input
                       type="number"
                       min={18}
@@ -648,13 +634,11 @@ export function AddGoalWizard({
                         setCurrentAge(Number(e.target.value) || 25);
                         setCustomBlocks(null);
                       }}
-                      className="w-full min-h-[44px] rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#131B18] px-3 py-2.5 text-sm font-mono tabular-nums"
+                      className="poster-input w-full px-3 py-2.5 text-sm font-mono tabular-nums"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-stone-600 dark:text-stone-400 mb-1.5">
-                      Live Till
-                    </label>
+                    <label className="block font-mono text-xs uppercase mb-1.5">LIVE TILL</label>
                     <input
                       type="number"
                       min={65}
@@ -664,7 +648,7 @@ export function AddGoalWizard({
                         setLifeExpectancy(Number(e.target.value) || 85);
                         setCustomBlocks(null);
                       }}
-                      className="w-full min-h-[44px] rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#131B18] px-3 py-2.5 text-sm font-mono tabular-nums"
+                      className="poster-input w-full px-3 py-2.5 text-sm font-mono tabular-nums"
                     />
                   </div>
                 </div>
@@ -675,15 +659,13 @@ export function AddGoalWizard({
           {/* STEP 3: Inflation */}
           {step === 2 && (
             <div className="space-y-4">
-              <div className="p-5 rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#131B18] space-y-5">
+              <div className="p-5 border-2 border-[var(--ink)] bg-[var(--paper)] space-y-5">
                 <div className="space-y-3">
                   <div className="flex items-baseline justify-between">
-                    <span className="text-sm font-medium text-stone-700 dark:text-stone-300">
-                      {goalType === 'RETIREMENT' ? 'Pre-Retirement Inflation' : 'Inflation Rate'}
+                    <span className="font-mono text-xs uppercase">
+                      {goalType === 'RETIREMENT' ? 'PRE-RETIREMENT INFLATION' : 'INFLATION RATE'}
                     </span>
-                    <span className="text-2xl font-mono font-semibold tabular-nums text-[#14532D] dark:text-emerald-400">
-                      {inflationRate.toFixed(1)}%
-                    </span>
+                    <span className="poster-stat-value">{inflationRate.toFixed(1)}%</span>
                   </div>
                   <input
                     type="range"
@@ -699,16 +681,16 @@ export function AddGoalWizard({
                       { label: '5%', val: 5 },
                       { label: '6% CPI', val: 6 },
                       { label: '8%', val: 8 },
-                      { label: '10% Edu', val: 10 },
+                      { label: '10% EDU', val: 10 },
                     ].map((opt) => (
                       <button
                         key={opt.label}
                         type="button"
                         onClick={() => setInflationRate(opt.val)}
-                        className={`min-h-[40px] px-2.5 py-1.5 rounded-xl border text-xs font-mono font-medium transition-colors ${
+                        className={`min-h-[44px] px-2.5 text-xs font-mono font-medium uppercase border-2 border-[var(--ink)] ${
                           inflationRate === opt.val
-                            ? 'border-[#14532D] dark:border-emerald-500 bg-[#EEF5F0] dark:bg-emerald-950/50 text-[#14532D] dark:text-emerald-300'
-                            : 'border-stone-200 dark:border-stone-800 text-stone-600 dark:text-stone-400'
+                            ? 'bg-[var(--ink)] text-[var(--lime)]'
+                            : 'bg-[var(--paper)] text-[var(--ink)] hover:bg-[var(--yellow)]'
                         }`}
                       >
                         {opt.label}
@@ -718,12 +700,10 @@ export function AddGoalWizard({
                 </div>
 
                 {goalType === 'RETIREMENT' && (
-                  <div className="pt-4 border-t border-stone-200/80 dark:border-stone-800 space-y-2.5">
+                  <div className="pt-4 border-t-2 border-[var(--ink)] space-y-2.5">
                     <div className="flex items-baseline justify-between">
-                      <span className="text-sm font-medium text-stone-700 dark:text-stone-300">
-                        Post-Retirement Inflation
-                      </span>
-                      <span className="text-xl font-mono font-semibold tabular-nums text-[#0F766E] dark:text-teal-400">
+                      <span className="font-mono text-xs uppercase">POST-RETIREMENT INFLATION</span>
+                      <span className="poster-stat-value">
                         {postRetirementInflationRate.toFixed(1)}%
                       </span>
                     </div>
@@ -740,16 +720,16 @@ export function AddGoalWizard({
                 )}
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 p-4 rounded-2xl bg-stone-100/80 dark:bg-stone-900/60 font-mono tabular-nums">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 p-4 bg-[var(--mint)] border-2 border-[var(--ink)] font-mono tabular-nums">
                 <div>
-                  <p className="font-sans text-[11px] text-stone-500 dark:text-stone-400">
+                  <p className="text-[11px] uppercase">
                     {goalType === 'RETIREMENT'
-                      ? `1st-Yr Expense (${targetYear})`
+                      ? `1ST-YR EXP (${targetYear})`
                       : payoutDurationYears > 1
-                        ? `Yr 1 Outflow (${targetYear})`
-                        : 'Today'}
+                        ? `YR 1 OUTFLOW (${targetYear})`
+                        : 'TODAY'}
                   </p>
-                  <p className="mt-1 text-base font-semibold text-stone-900 dark:text-stone-100">
+                  <p className="mt-1 poster-display text-2xl">
                     {formatINR(
                       goalType === 'RETIREMENT' || payoutDurationYears > 1
                         ? preview.result.firstYearRetirementExpense
@@ -760,20 +740,16 @@ export function AddGoalWizard({
                 </div>
                 {goalType === 'RETIREMENT' && (
                   <div>
-                    <p className="font-sans text-[11px] text-stone-500 dark:text-stone-400">
-                      Post-Ret Real Ret
-                    </p>
-                    <p className="mt-1 text-base font-semibold text-[#0F766E] dark:text-teal-400">
+                    <p className="text-[11px] uppercase">POST-RET REAL RET</p>
+                    <p className="mt-1 poster-display text-2xl">
                       {preview.result.postRetirementRealReturn >= 0 ? '+' : ''}
                       {preview.result.postRetirementRealReturn.toFixed(2)}%
                     </p>
                   </div>
                 )}
                 <div>
-                  <p className="font-sans text-[11px] text-stone-500 dark:text-stone-400">
-                    Corpus Needed ({targetYear})
-                  </p>
-                  <p className="mt-1 text-base font-semibold text-[#B0893E] dark:text-amber-300">
+                  <p className="text-[11px] uppercase">CORPUS NEEDED ({targetYear})</p>
+                  <p className="mt-1 poster-display text-2xl">
                     {formatINR(preview.targetCorpus, currencyFormat)}
                   </p>
                 </div>
@@ -784,14 +760,10 @@ export function AddGoalWizard({
           {/* STEP 4: Returns */}
           {step === 3 && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="p-5 rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#131B18] space-y-3">
+              <div className="p-5 border-2 border-[var(--ink)] bg-[var(--vermilion)] space-y-3">
                 <div className="flex items-baseline justify-between">
-                  <span className="text-sm font-medium text-stone-800 dark:text-stone-200">
-                    Equity Return
-                  </span>
-                  <span className="text-xl font-mono font-semibold tabular-nums text-[#14532D] dark:text-emerald-400">
-                    {equityReturn.toFixed(1)}%
-                  </span>
+                  <span className="font-mono text-xs uppercase font-medium">EQUITY RETURN</span>
+                  <span className="poster-stat-value">{equityReturn.toFixed(1)}%</span>
                 </div>
                 <input
                   type="range"
@@ -807,14 +779,10 @@ export function AddGoalWizard({
                 />
               </div>
 
-              <div className="p-5 rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#131B18] space-y-3">
+              <div className="p-5 border-2 border-[var(--ink)] bg-[var(--lilac)] space-y-3">
                 <div className="flex items-baseline justify-between">
-                  <span className="text-sm font-medium text-stone-800 dark:text-stone-200">
-                    Debt Return
-                  </span>
-                  <span className="text-xl font-mono font-semibold tabular-nums text-[#0F766E] dark:text-teal-400">
-                    {debtReturn.toFixed(1)}%
-                  </span>
+                  <span className="font-mono text-xs uppercase font-medium">DEBT RETURN</span>
+                  <span className="poster-stat-value">{debtReturn.toFixed(1)}%</span>
                 </div>
                 <input
                   type="range"
@@ -834,37 +802,33 @@ export function AddGoalWizard({
 
           {/* STEP 5: SIP & Step-Up */}
           {step === 4 && (
-            <div className="p-5 rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#131B18] space-y-5">
+            <div className="p-5 border-2 border-[var(--ink)] bg-[var(--paper)] space-y-5">
               <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-stone-600 dark:text-stone-400 mb-1.5">
-                    Monthly SIP (₹)
-                  </label>
+                  <label className="block font-mono text-xs uppercase mb-1.5">MONTHLY SIP (₹)</label>
                   <input
                     type="number"
                     min={0}
                     step={500}
                     value={monthlySip}
                     onChange={(e) => setMonthlySip(Math.max(0, Number(e.target.value) || 0))}
-                    className="w-full sm:w-52 min-h-[44px] rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#0F1513] px-3.5 py-2.5 text-base font-mono font-semibold tabular-nums"
+                    className="poster-input w-full sm:w-56 px-3.5 py-2.5 text-base font-mono font-medium tabular-nums"
                   />
                 </div>
-                <div className="text-xs font-mono tabular-nums text-stone-600 dark:text-stone-400">
-                  Yr 1: <strong className="text-stone-900 dark:text-stone-100">{formatINR(preview.firstYearEquitySip, 'FULL')}</strong> Eq ·{' '}
-                  <strong className="text-stone-900 dark:text-stone-100">{formatINR(preview.firstYearDebtSip, 'FULL')}</strong> Debt
+                <div className="font-mono text-xs uppercase tabular-nums">
+                  YR 1: <strong>{formatINR(preview.firstYearEquitySip, 'FULL')}</strong> EQ ·{' '}
+                  <strong>{formatINR(preview.firstYearDebtSip, 'FULL')}</strong> DEBT
                 </div>
               </div>
 
               {/* Exact Solved Min SIP CTA */}
-              <div className="p-3.5 rounded-xl bg-[#EEF5F0] dark:bg-emerald-950/40 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5 text-xs font-mono tabular-nums">
-                  <Sparkles className="w-4 h-4 text-[#14532D] dark:text-emerald-400 shrink-0" />
-                  <span className="text-stone-700 dark:text-stone-200">
-                    Min SIP <strong className="text-[#14532D] dark:text-emerald-300">{formatINR(preview.recommendedSip, 'FULL')}/mo</strong>
-                  </span>
+              <div className="p-4 bg-[var(--yellow)] border-2 border-[var(--ink)] flex flex-wrap items-center justify-between gap-3">
+                <div className="font-mono text-xs uppercase tabular-nums">
+                  MIN REQUIRED SIP: <strong>{formatINR(preview.recommendedSip, 'FULL')}/MO</strong>
                   {preview.result.existingCorpusFutureValue > 0 && (
-                    <span className="text-stone-500 dark:text-stone-400">
-                      · Existing FV {formatINR(preview.result.existingCorpusFutureValue, currencyFormat)}
+                    <span>
+                      {' '}
+                      · EXISTING FV {formatINR(preview.result.existingCorpusFutureValue, currencyFormat)}
                     </span>
                   )}
                 </div>
@@ -872,19 +836,17 @@ export function AddGoalWizard({
                   <button
                     type="button"
                     onClick={() => setMonthlySip(preview.recommendedSip)}
-                    className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#14532D] hover:bg-[#0F3F22] dark:bg-emerald-600 text-white text-xs font-medium whitespace-nowrap shrink-0"
+                    className="poster-btn-primary px-4 text-xs uppercase whitespace-nowrap shrink-0"
                   >
-                    Apply Min SIP
+                    APPLY MIN SIP
                   </button>
                 )}
               </div>
 
               {/* Tiered Step-Up Schedule Editor */}
-              <div className="pt-1 space-y-2.5">
+              <div className="pt-2 border-t-2 border-[var(--ink)] space-y-2.5">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-stone-800 dark:text-stone-200">
-                    Step-Up Tiers
-                  </span>
+                  <span className="font-mono text-xs font-extrabold uppercase">STEP-UP TIERS</span>
                   <button
                     type="button"
                     onClick={() => {
@@ -898,75 +860,73 @@ export function AddGoalWizard({
                         },
                       ]);
                     }}
-                    className="inline-flex items-center gap-1 text-xs font-medium text-[#14532D] dark:text-emerald-400 hover:underline"
+                    className="poster-btn-secondary inline-flex items-center gap-1 px-3 text-xs uppercase"
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    Tier
+                    ADD TIER
                   </button>
                 </div>
 
-                  <div className="space-y-2">
-                    {stepUpTiers.map((tier, idx) => (
-                      <div key={idx} className="grid grid-cols-12 gap-2 items-center text-xs">
-                        <div className="col-span-4">
-                          <label className="block text-[10px] text-stone-500 mb-0.5">From Year</label>
-                          <input
-                            type="number"
-                            value={tier.fromYear}
-                            onChange={(e) => {
-                              const next = [...stepUpTiers];
-                              next[idx] = { ...tier, fromYear: Number(e.target.value) };
-                              setStepUpTiers(next);
-                            }}
-                            className="w-full min-h-[38px] rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#0E1412] px-2.5 py-1 font-mono"
-                          />
-                        </div>
-                        <div className="col-span-4">
-                          <label className="block text-[10px] text-stone-500 mb-0.5">To Year</label>
-                          <input
-                            type="number"
-                            value={tier.toYear}
-                            onChange={(e) => {
-                              const next = [...stepUpTiers];
-                              next[idx] = { ...tier, toYear: Number(e.target.value) };
-                              setStepUpTiers(next);
-                            }}
-                            className="w-full min-h-[38px] rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#0E1412] px-2.5 py-1 font-mono"
-                          />
-                        </div>
-                        <div className="col-span-3">
-                          <label className="block text-[10px] text-stone-500 mb-0.5">Step-Up %</label>
-                          <input
-                            type="number"
-                            min={0}
-                            max={30}
-                            value={tier.stepUpPercent}
-                            onChange={(e) => {
-                              const next = [...stepUpTiers];
-                              next[idx] = { ...tier, stepUpPercent: Number(e.target.value) };
-                              setStepUpTiers(next);
-                            }}
-                            className="w-full min-h-[38px] rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#0E1412] px-2.5 py-1 font-mono"
-                          />
-                        </div>
-                        <div className="col-span-1 pt-4 flex justify-end">
-                          {stepUpTiers.length > 1 && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setStepUpTiers(stepUpTiers.filter((_, i) => i !== idx))
-                              }
-                              className="p-1.5 text-stone-400 hover:text-rose-600"
-                              aria-label="Remove step-up tier"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </div>
+                <div className="space-y-2">
+                  {stepUpTiers.map((tier, idx) => (
+                    <div key={idx} className="grid grid-cols-12 gap-2 items-end text-xs">
+                      <div className="col-span-4">
+                        <label className="block font-mono text-[10px] uppercase mb-0.5">FROM</label>
+                        <input
+                          type="number"
+                          value={tier.fromYear}
+                          onChange={(e) => {
+                            const next = [...stepUpTiers];
+                            next[idx] = { ...tier, fromYear: Number(e.target.value) };
+                            setStepUpTiers(next);
+                          }}
+                          className="poster-input w-full px-2.5 py-1 font-mono"
+                        />
                       </div>
-                    ))}
-                  </div>
+                      <div className="col-span-4">
+                        <label className="block font-mono text-[10px] uppercase mb-0.5">TO</label>
+                        <input
+                          type="number"
+                          value={tier.toYear}
+                          onChange={(e) => {
+                            const next = [...stepUpTiers];
+                            next[idx] = { ...tier, toYear: Number(e.target.value) };
+                            setStepUpTiers(next);
+                          }}
+                          className="poster-input w-full px-2.5 py-1 font-mono"
+                        />
+                      </div>
+                      <div className="col-span-3">
+                        <label className="block font-mono text-[10px] uppercase mb-0.5">STEP %</label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={30}
+                          value={tier.stepUpPercent}
+                          onChange={(e) => {
+                            const next = [...stepUpTiers];
+                            next[idx] = { ...tier, stepUpPercent: Number(e.target.value) };
+                            setStepUpTiers(next);
+                          }}
+                          className="poster-input w-full px-2.5 py-1 font-mono"
+                        />
+                      </div>
+                      <div className="col-span-1 flex justify-end">
+                        {stepUpTiers.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => setStepUpTiers(stepUpTiers.filter((_, i) => i !== idx))}
+                            className="min-h-[44px] min-w-[36px] inline-flex items-center justify-center border-2 border-[var(--ink)] bg-[var(--paper)] hover:bg-[var(--vermilion)]"
+                            aria-label="Remove step-up tier"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
                 </div>
+              </div>
             </div>
           )}
 
@@ -978,10 +938,10 @@ export function AddGoalWizard({
                   <button
                     type="button"
                     onClick={() => setCustomBlocks(null)}
-                    className="inline-flex items-center gap-1 text-xs font-medium text-[#14532D] dark:text-emerald-400 hover:underline shrink-0"
+                    className="poster-btn-secondary inline-flex items-center gap-1.5 px-3.5 text-xs uppercase"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
-                    Reset
+                    RESET BLOCKS
                   </button>
                 </div>
               )}
@@ -990,9 +950,9 @@ export function AddGoalWizard({
                 <div className="grid grid-cols-3 gap-2">
                   {(
                     [
-                      { id: 'CONSERVATIVE', label: 'Conservative', desc: '-10% Eq' },
-                      { id: 'BALANCED', label: 'Balanced', desc: 'Default' },
-                      { id: 'GROWTH', label: 'Growth', desc: '+10% Eq' },
+                      { id: 'CONSERVATIVE', label: 'CONSERVATIVE', desc: '-10% EQ' },
+                      { id: 'BALANCED', label: 'BALANCED', desc: 'DEFAULT' },
+                      { id: 'GROWTH', label: 'GROWTH', desc: '+10% EQ' },
                     ] as const
                   ).map((opt) => (
                     <button
@@ -1002,189 +962,220 @@ export function AddGoalWizard({
                         setRiskProfile(opt.id);
                         setCustomBlocks(null);
                       }}
-                      className={`p-3 rounded-xl border text-left transition-colors min-h-[44px] ${
+                      className={`p-3 border-2 border-[var(--ink)] text-left min-h-[44px] ${
                         riskProfile === opt.id && !customBlocks
-                          ? 'border-[#14532D] dark:border-emerald-500 bg-white dark:bg-[#17221E]'
-                          : 'border-stone-200 dark:border-stone-800 bg-white/60 dark:bg-[#131B18]/60'
+                          ? 'bg-[var(--ink)] text-[var(--lime)]'
+                          : 'bg-[var(--paper)] text-[var(--ink)] hover:bg-[var(--yellow)]'
                       }`}
                     >
-                      <p className="text-xs font-semibold text-stone-900 dark:text-stone-100">
-                        {opt.label}
-                      </p>
-                      <p className="text-[11px] text-stone-500 dark:text-stone-400 mt-0.5">
-                        {opt.desc}
-                      </p>
+                      <p className="text-xs font-extrabold uppercase">{opt.label}</p>
+                      <p className="font-mono text-[11px] mt-0.5">{opt.desc}</p>
                     </button>
                   ))}
                 </div>
               )}
 
-              {/* Live Glide Chart */}
-              <div className="p-4 rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#131B18]">
+              {/* Live Glide Chart on Ink */}
+              <div className="on-ink p-4 bg-[var(--ink)] border-2 border-[var(--ink)]">
                 <div className="h-44">
                   <ResponsiveContainer width="100%" height="100%">
                     <AreaChart data={glidePath} margin={{ top: 6, right: 8, left: -16, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" strokeOpacity={0.14} vertical={false} />
-                      <XAxis dataKey="year" tick={{ fontSize: 11, fill: '#78716C' }} axisLine={false} tickLine={false} />
-                      <YAxis domain={[0, 100]} tickFormatter={(v) => `${v}%`} tick={{ fontSize: 11, fill: '#78716C' }} axisLine={false} tickLine={false} />
-                      <Tooltip formatter={(v) => `${v}%`} />
-                      <Area type="stepAfter" dataKey="equityPercent" stackId="1" name="Equity %" stroke="#14532D" fill="#14532D" fillOpacity={0.25} />
-                      <Area type="stepAfter" dataKey="debtPercent" stackId="1" name="Debt %" stroke="#B88E3F" fill="#B88E3F" fillOpacity={0.22} />
+                      <CartesianGrid stroke="#2A2A27" strokeDasharray="3 3" vertical={false} />
+                      <XAxis
+                        dataKey="year"
+                        tick={{ fontSize: 11, fill: '#F1F1EA', fontFamily: 'DM Mono, monospace' }}
+                        axisLine={{ stroke: '#F1F1EA', strokeWidth: 2 }}
+                        tickLine={false}
+                      />
+                      <YAxis
+                        domain={[0, 100]}
+                        tickFormatter={(v) => `${v}%`}
+                        tick={{ fontSize: 11, fill: '#F1F1EA', fontFamily: 'DM Mono, monospace' }}
+                        axisLine={{ stroke: '#F1F1EA', strokeWidth: 2 }}
+                        tickLine={false}
+                      />
+                      <Tooltip
+                        formatter={(v) => `${v}%`}
+                        contentStyle={{
+                          backgroundColor: '#111111',
+                          border: '2px solid #F1F1EA',
+                          borderRadius: 0,
+                          color: '#F1F1EA',
+                          fontFamily: 'DM Mono, monospace',
+                          fontSize: '12px',
+                        }}
+                      />
+                      <Area
+                        type="stepAfter"
+                        dataKey="equityPercent"
+                        stackId="1"
+                        name="Equity %"
+                        stroke="#FF5A1F"
+                        fill="#FF5A1F"
+                        fillOpacity={0.85}
+                      />
+                      <Area
+                        type="stepAfter"
+                        dataKey="debtPercent"
+                        stackId="1"
+                        name="Debt %"
+                        stroke="#C9B6FF"
+                        fill="#C9B6FF"
+                        fillOpacity={0.85}
+                      />
                     </AreaChart>
                   </ResponsiveContainer>
                 </div>
               </div>
 
-              {/* Editable Multi-Year Allocation Blocks (Sheet 2 Summary) */}
-              <div className="rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#131B18] overflow-hidden">
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse text-xs">
-                    <thead>
-                      <tr className="border-b border-stone-200 dark:border-stone-800 bg-[#FAF9F6] dark:bg-[#0E1412] text-stone-500">
-                        <th className="py-2.5 px-3 font-medium">Years</th>
-                        <th className="py-2.5 px-2.5 font-medium">Equity %</th>
-                        <th className="py-2.5 px-2.5 font-medium text-right">Debt %</th>
-                        <th className="py-2.5 px-2.5 font-medium">Eq Ret %</th>
-                        <th className="py-2.5 px-2.5 font-medium">Debt Ret %</th>
-                        <th className="py-2.5 px-3 font-medium text-right">Portfolio %</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-stone-100 dark:divide-stone-800 font-mono tabular-nums">
-                      {activeBlocks.map((b, idx) => {
-                        const debtPct = 100 - b.equityPercent;
-                        const portRet = computeBlendedReturn(
-                          b.equityPercent,
-                          debtPct,
-                          b.equityReturnPercent,
-                          b.debtReturnPercent
-                        );
-                        return (
-                          <tr key={`${b.fromYear}-${b.toYear}-${idx}`}>
-                            <td className="py-2 px-3 whitespace-nowrap text-stone-900 dark:text-stone-100 font-medium">
-                              {b.fromYear} – {b.toYear}
-                            </td>
-                            <td className="py-2 px-2.5">
-                              <input
-                                type="number"
-                                min={0}
-                                max={100}
-                                step={5}
-                                value={b.equityPercent}
-                                onChange={(e) =>
-                                  updateBlock(idx, {
-                                    equityPercent: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
-                                  })
-                                }
-                                className="w-16 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#0E1412] px-2 py-1 text-right"
-                              />
-                            </td>
-                            <td className="py-2 px-2.5 text-right text-stone-500 dark:text-stone-400">
-                              {debtPct}%
-                            </td>
-                            <td className="py-2 px-2.5">
-                              <input
-                                type="number"
-                                step={0.5}
-                                value={b.equityReturnPercent}
-                                onChange={(e) =>
-                                  updateBlock(idx, { equityReturnPercent: Number(e.target.value) || 0 })
-                                }
-                                className="w-16 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#0E1412] px-2 py-1 text-right"
-                              />
-                            </td>
-                            <td className="py-2 px-2.5">
-                              <input
-                                type="number"
-                                step={0.5}
-                                value={b.debtReturnPercent}
-                                onChange={(e) =>
-                                  updateBlock(idx, { debtReturnPercent: Number(e.target.value) || 0 })
-                                }
-                                className="w-16 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#0E1412] px-2 py-1 text-right"
-                              />
-                            </td>
-                            <td className="py-2 px-3 text-right font-semibold text-[#14532D] dark:text-emerald-400">
-                              {portRet.toFixed(1)}%
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
+              {/* Editable Multi-Year Allocation Blocks on Mint */}
+              <div className="p-4 bg-[var(--mint)] border-2 border-[var(--ink)] overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs min-w-[480px]">
+                  <thead>
+                    <tr className="border-b-[3px] border-[var(--ink)] font-mono uppercase">
+                      <th className="py-2 pr-3">YEARS</th>
+                      <th className="py-2 px-2.5 text-right">EQUITY %</th>
+                      <th className="py-2 px-2.5 text-right">DEBT %</th>
+                      <th className="py-2 px-2.5 text-right">EQ RET %</th>
+                      <th className="py-2 px-2.5 text-right">DEBT RET %</th>
+                      <th className="py-2 pl-2.5 text-right">PORT %</th>
+                    </tr>
+                  </thead>
+                  <tbody className="font-mono tabular-nums">
+                    {activeBlocks.map((b, idx) => {
+                      const debtPct = 100 - b.equityPercent;
+                      const portRet = computeBlendedReturn(
+                        b.equityPercent,
+                        debtPct,
+                        b.equityReturnPercent,
+                        b.debtReturnPercent
+                      );
+                      return (
+                        <tr
+                          key={`${b.fromYear}-${b.toYear}-${idx}`}
+                          className="border-b-2 border-[var(--ink)]"
+                        >
+                          <td className="py-2 pr-3 whitespace-nowrap font-extrabold">
+                            {b.fromYear} – {b.toYear}
+                          </td>
+                          <td className="py-2 px-2.5 text-right">
+                            <input
+                              type="number"
+                              min={0}
+                              max={100}
+                              step={5}
+                              value={b.equityPercent}
+                              onChange={(e) =>
+                                updateBlock(idx, {
+                                  equityPercent: Math.max(
+                                    0,
+                                    Math.min(100, Number(e.target.value) || 0)
+                                  ),
+                                })
+                              }
+                              className="w-16 border-2 border-[var(--ink)] bg-[var(--paper)] px-2 py-1 text-right"
+                            />
+                          </td>
+                          <td className="py-2 px-2.5 text-right">{debtPct}%</td>
+                          <td className="py-2 px-2.5 text-right">
+                            <input
+                              type="number"
+                              step={0.5}
+                              value={b.equityReturnPercent}
+                              onChange={(e) =>
+                                updateBlock(idx, { equityReturnPercent: Number(e.target.value) || 0 })
+                              }
+                              className="w-16 border-2 border-[var(--ink)] bg-[var(--paper)] px-2 py-1 text-right"
+                            />
+                          </td>
+                          <td className="py-2 px-2.5 text-right">
+                            <input
+                              type="number"
+                              step={0.5}
+                              value={b.debtReturnPercent}
+                              onChange={(e) =>
+                                updateBlock(idx, { debtReturnPercent: Number(e.target.value) || 0 })
+                              }
+                              className="w-16 border-2 border-[var(--ink)] bg-[var(--paper)] px-2 py-1 text-right"
+                            />
+                          </td>
+                          <td className="py-2 pl-2.5 text-right font-extrabold text-[var(--gain)]">
+                            {portRet.toFixed(1)}%
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
             </div>
           )}
 
           {/* STEP 7: Review */}
           {step === 6 && (
-            <div className="p-5 rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#131B18] space-y-5">
-              <div className="flex items-center justify-between gap-4 pb-4 border-b border-stone-200/80 dark:border-stone-800">
+            <div className="p-5 border-[3px] border-[var(--ink)] bg-[var(--yellow)] space-y-5">
+              <div className="flex items-center justify-between gap-4 pb-4 border-b-[3px] border-[var(--ink)]">
                 <div className="flex items-center gap-3.5">
-                  <GoalIllustration motif={motif} size={46} />
+                  <GoalIllustration motif={motif} size={48} />
                   <div>
-                    <h4 className="text-base font-display font-semibold text-stone-900 dark:text-stone-50">
-                      {name}
-                    </h4>
-                    <p className="text-xs font-mono text-stone-500 dark:text-stone-400 mt-0.5 tabular-nums">
-                      {targetYear} · {yearsHorizon}y · {inflationRate}% inf
+                    <h4 className="poster-display text-2xl uppercase">{name}</h4>
+                    <p className="font-mono text-xs uppercase mt-0.5 tabular-nums">
+                      {targetYear} · {yearsHorizon}Y · {inflationRate}% INF
                       {goalType !== 'RETIREMENT' && payoutDurationYears > 1
-                        ? ` · ${payoutDurationYears}-yr spend`
+                        ? ` · ${payoutDurationYears}-YR SPEND`
                         : ''}
                     </p>
                   </div>
                 </div>
-                <div className="text-right">
+                <div className="text-right font-mono">
                   <p
-                    className={`text-sm font-semibold ${
+                    className={`text-sm font-extrabold uppercase ${
                       preview.coveragePercent >= 95 && preview.result.depletionYear === null
-                        ? 'text-[#14532D] dark:text-emerald-400'
-                        : 'text-amber-700 dark:text-amber-400'
+                        ? 'text-[var(--gain)]'
+                        : 'text-[var(--loss)]'
                     }`}
                   >
                     {preview.result.depletionYear !== null
-                      ? `Depletes ${preview.result.depletionYear}`
+                      ? `▼ DEPLETES ${preview.result.depletionYear}`
                       : preview.coveragePercent >= 105
-                        ? 'Ahead'
+                        ? '▲ AHEAD'
                         : preview.coveragePercent >= 95
-                          ? 'On Track'
-                          : 'Shortfall'}
+                          ? '● ON TRACK'
+                          : '▼ SHORTFALL'}
                   </p>
-                  <p className="text-xs font-mono tabular-nums text-stone-500 dark:text-stone-400">
-                    {preview.coveragePercent.toFixed(0)}%
-                  </p>
+                  <p className="text-xs tabular-nums">{preview.coveragePercent.toFixed(0)}% COVER</p>
                 </div>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                <div>
-                  <p className="text-[11px] text-stone-500 dark:text-stone-400">Target Corpus</p>
-                  <p className="mt-1 text-base font-mono font-semibold tabular-nums text-stone-900 dark:text-stone-50">
+                <div className="border-t-[3px] border-[var(--ink)] pt-2">
+                  <p className="font-mono text-[11px] uppercase">TARGET CORPUS</p>
+                  <p className="mt-1 poster-display text-2xl tabular-nums">
                     {formatINR(preview.targetCorpus, currencyFormat)}
                   </p>
                 </div>
-                <div>
-                  <p className="text-[11px] text-stone-500 dark:text-stone-400">Projected</p>
-                  <p className="mt-1 text-base font-mono font-semibold tabular-nums text-[#14532D] dark:text-emerald-400">
+                <div className="border-t-[3px] border-[var(--ink)] pt-2">
+                  <p className="font-mono text-[11px] uppercase">PROJECTED</p>
+                  <p className="mt-1 poster-display text-2xl tabular-nums">
                     {formatINR(preview.result.projectedCorpusAtTarget, currencyFormat)}
                   </p>
                 </div>
-                <div>
-                  <p className="text-[11px] text-stone-500 dark:text-stone-400">SIP / Min</p>
-                  <p className="mt-1 text-base font-mono font-semibold tabular-nums text-stone-900 dark:text-stone-50">
-                    {formatINR(monthlySip, 'FULL')}
+                <div className="border-t-[3px] border-[var(--ink)] pt-2">
+                  <p className="font-mono text-[11px] uppercase">SIP / MIN</p>
+                  <p className="mt-1 poster-display text-2xl tabular-nums">
+                    {formatINR(monthlySip, currencyFormat)}
                   </p>
-                  <p className="text-[11px] font-mono text-stone-500 dark:text-stone-400 tabular-nums">
-                    Min {formatINR(preview.recommendedSip, 'FULL')}
+                  <p className="font-mono text-[11px] tabular-nums">
+                    MIN {formatINR(preview.recommendedSip, 'FULL')}
                   </p>
                 </div>
-                <div>
-                  <p className="text-[11px] text-stone-500 dark:text-stone-400">Yr 1 Split</p>
-                  <p className="mt-1 text-base font-mono font-semibold tabular-nums text-[#0F766E] dark:text-teal-400">
+                <div className="border-t-[3px] border-[var(--ink)] pt-2">
+                  <p className="font-mono text-[11px] uppercase">YR 1 SPLIT</p>
+                  <p className="mt-1 poster-display text-2xl tabular-nums">
                     {glidePath[0]?.equityPercent ?? 0}E / {glidePath[0]?.debtPercent ?? 100}D
                   </p>
-                  <p className="text-[11px] font-mono text-stone-500 dark:text-stone-400 tabular-nums">
-                    {preview.firstYearBlendedReturn.toFixed(1)}% ret
+                  <p className="font-mono text-[11px] tabular-nums">
+                    {preview.firstYearBlendedReturn.toFixed(1)}% RET
                   </p>
                 </div>
               </div>
@@ -1193,18 +1184,18 @@ export function AddGoalWizard({
         </div>
 
         {/* Bottom Bar */}
-        <div className="px-5 sm:px-7 py-4 border-t border-stone-200/80 dark:border-stone-800 bg-white dark:bg-[#131B18] flex items-center justify-between gap-3 shrink-0 pb-safe">
+        <div className="px-5 sm:px-7 py-4 border-t-[3px] border-[var(--ink)] bg-[var(--paper)] flex items-center justify-between gap-3 shrink-0 pb-safe">
           <button
             type="button"
             onClick={() => (step === 0 ? onClose() : setStep((s) => s - 1))}
-            className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-xl border border-stone-300 dark:border-stone-700 text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors"
+            className="poster-btn-secondary inline-flex items-center gap-1.5 px-4 text-xs sm:text-sm uppercase"
           >
             <ArrowLeft className="w-4 h-4" />
-            {step === 0 ? 'Close' : 'Back'}
+            {step === 0 ? 'CLOSE' : 'BACK'}
           </button>
 
-          <div className="hidden sm:flex items-center gap-3 text-xs font-mono text-stone-500 dark:text-stone-400 tabular-nums">
-            <span>Min {formatINR(preview.recommendedSip, 'FULL')}/mo</span>
+          <div className="hidden sm:flex items-center gap-3 font-mono text-xs uppercase tabular-nums">
+            <span>MIN {formatINR(preview.recommendedSip, 'FULL')}/MO</span>
             <span>·</span>
             <span>{formatINR(preview.targetCorpus, currencyFormat)}</span>
           </div>
@@ -1213,9 +1204,9 @@ export function AddGoalWizard({
             <button
               type="button"
               onClick={() => setStep((s) => s + 1)}
-              className="min-h-[44px] inline-flex items-center gap-1.5 px-5 py-2 text-sm font-medium rounded-xl bg-[#14532D] hover:bg-[#0F3F22] dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white transition-colors"
+              className="poster-btn-primary inline-flex items-center gap-1.5 px-5 text-xs sm:text-sm uppercase"
             >
-              Next
+              NEXT
               <ArrowRight className="w-4 h-4" />
             </button>
           ) : (
@@ -1223,10 +1214,10 @@ export function AddGoalWizard({
               type="button"
               disabled={submitting}
               onClick={handleCreate}
-              className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2 text-sm font-medium rounded-xl bg-[#14532D] hover:bg-[#0F3F22] dark:bg-emerald-600 dark:hover:bg-emerald-500 disabled:opacity-50 text-white transition-colors"
+              className="poster-btn-primary inline-flex items-center gap-2 px-5 text-xs sm:text-sm uppercase"
             >
-              <Check className="w-4 h-4" />
-              {submitting ? 'Saving...' : 'Create Goal'}
+              <Check className="w-4 h-4 stroke-[3]" />
+              {submitting ? 'SAVING...' : 'CREATE GOAL'}
             </button>
           )}
         </div>

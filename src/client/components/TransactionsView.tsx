@@ -33,7 +33,6 @@ export function TransactionsView({
   const [goalFilter, setGoalFilter] = useState('ALL');
   const [search, setSearch] = useState('');
 
-  // Modal state
   const [modalOpen, setModalOpen] = useState(false);
   const [modalKind, setModalKind] = useState<'investment' | 'redemption'>('investment');
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -202,7 +201,8 @@ export function TransactionsView({
     return investments.filter((i) => {
       if (goalFilter !== 'ALL' && i.goalId !== goalFilter) return false;
       if (q) {
-        const hay = `${i.schemeName} ${i.fundHouse} ${i.folioNumber} ${i.category} ${i.notes}`.toLowerCase();
+        const hay =
+          `${i.schemeName} ${i.fundHouse} ${i.folioNumber} ${i.category} ${i.notes}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -225,72 +225,89 @@ export function TransactionsView({
   const totalRedAmount = filteredRedemptions.reduce((s, r) => s + r.amount, 0);
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <h1 className="text-2xl sm:text-3xl font-display font-semibold tracking-tight text-stone-900 dark:text-stone-50">
-          Ledger
-        </h1>
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => openCreateModal('investment')}
-            className="min-h-[42px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-xl bg-[#14532D] hover:bg-[#0F3F22] dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white transition-colors whitespace-nowrap shrink-0"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            Investment
-          </button>
-          <button
-            type="button"
-            onClick={() => openCreateModal('redemption')}
-            className="min-h-[42px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121916] text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors whitespace-nowrap shrink-0"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            Redemption
-          </button>
-        </div>
-      </div>
+    <div className="w-full">
+      {/* BAND 1: LEDGER HEADER + TOTALS (VERMILION) */}
+      <section className="poster-band bg-[var(--vermilion)] text-[var(--ink)]">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div>
+            <p className="font-mono text-xs uppercase tracking-wider">
+              FIFO TRANSACTION LEDGER · {investments.length} INFLOWS · {redemptions.length} OUTFLOWS
+            </p>
+            <h1 className="mt-1 poster-display text-4xl sm:text-6xl uppercase leading-none">
+              LEDGER
+            </h1>
+          </div>
 
-      {/* Controls */}
-      <section className="rounded-3xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#121916] overflow-hidden">
-        <div className="p-4 sm:px-6 border-b border-stone-200/80 dark:border-stone-800 flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div className="flex items-center gap-1 p-1 bg-stone-100 dark:bg-stone-900 rounded-xl w-fit">
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => openCreateModal('investment')}
+              className="poster-btn-primary inline-flex items-center gap-1.5 px-4 text-xs sm:text-sm uppercase whitespace-nowrap"
+            >
+              <Plus className="w-4 h-4 stroke-[3]" />
+              INVESTMENT
+            </button>
+            <button
+              type="button"
+              onClick={() => openCreateModal('redemption')}
+              className="poster-btn-secondary inline-flex items-center gap-1.5 px-4 text-xs sm:text-sm uppercase whitespace-nowrap"
+            >
+              <Plus className="w-4 h-4 stroke-[2.5]" />
+              REDEMPTION
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-7 grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-4">
+          <div className="border-t-[3px] border-[var(--ink)] pt-3 flex items-baseline justify-between gap-3">
+            <span className="font-mono text-xs uppercase">FILTERED INFLOWS ({filteredInvestments.length})</span>
+            <span className="poster-stat-value">{formatINR(totalInvAmount, currencyFormat)}</span>
+          </div>
+          <div className="border-t-[3px] border-[var(--ink)] pt-3 flex items-baseline justify-between gap-3">
+            <span className="font-mono text-xs uppercase">FILTERED OUTFLOWS ({filteredRedemptions.length})</span>
+            <span className="poster-stat-value">{formatINR(totalRedAmount, currencyFormat)}</span>
+          </div>
+        </div>
+      </section>
+
+      {/* BAND 2: TRANSACTIONS TABLE (MINT) */}
+      <section className="poster-band bg-[var(--mint)] text-[var(--ink)]">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-5">
+          <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => setLedgerTab('investments')}
-              className={`min-h-[36px] px-3.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+              className={`min-h-[44px] px-4 text-xs font-extrabold uppercase border-2 border-[var(--ink)] whitespace-nowrap ${
                 ledgerTab === 'investments'
-                  ? 'bg-white dark:bg-[#18221E] text-stone-900 dark:text-stone-100 shadow-xs'
-                  : 'text-stone-600 dark:text-stone-400'
+                  ? 'bg-[var(--ink)] text-[var(--lime)]'
+                  : 'bg-[var(--paper)] text-[var(--ink)] hover:bg-[var(--yellow)]'
               }`}
             >
-              Investments ({filteredInvestments.length})
+              INVESTMENTS ({filteredInvestments.length})
             </button>
             <button
               type="button"
               onClick={() => setLedgerTab('redemptions')}
-              className={`min-h-[36px] px-3.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+              className={`min-h-[44px] px-4 text-xs font-extrabold uppercase border-2 border-[var(--ink)] whitespace-nowrap ${
                 ledgerTab === 'redemptions'
-                  ? 'bg-white dark:bg-[#18221E] text-stone-900 dark:text-stone-100 shadow-xs'
-                  : 'text-stone-600 dark:text-stone-400'
+                  ? 'bg-[var(--ink)] text-[var(--lime)]'
+                  : 'bg-[var(--paper)] text-[var(--ink)] hover:bg-[var(--yellow)]'
               }`}
             >
-              Redemptions ({filteredRedemptions.length})
+              REDEMPTIONS ({filteredRedemptions.length})
             </button>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 text-xs">
-            <span className="text-stone-500 dark:text-stone-400 font-mono tabular-nums mr-1">
-              Total: {formatINR(ledgerTab === 'investments' ? totalInvAmount : totalRedAmount, currencyFormat)}
-            </span>
-
+          <div className="flex flex-wrap items-center gap-2.5">
             <div className="relative flex-1 sm:flex-initial">
-              <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search className="w-4 h-4 text-[var(--ink)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search scheme, folio..."
-                className="w-full sm:w-44 min-h-[38px] pl-8 pr-3 py-1.5 rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#0E1412] text-xs"
+                aria-label="Search transactions"
+                className="poster-input w-full sm:w-52 pl-9 pr-3 py-1.5 text-xs"
               />
             </div>
 
@@ -298,9 +315,9 @@ export function TransactionsView({
               aria-label="Filter transactions by goal"
               value={goalFilter}
               onChange={(e) => setGoalFilter(e.target.value)}
-              className="min-h-[38px] rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#0E1412] px-3 py-1.5 text-xs"
+              className="poster-input px-3 py-1.5 text-xs font-mono uppercase"
             >
-              <option value="ALL">All Goals</option>
+              <option value="ALL">ALL GOALS</option>
               {goals.map((g) => (
                 <option key={g._id} value={g._id}>
                   {g.name}
@@ -310,173 +327,79 @@ export function TransactionsView({
           </div>
         </div>
 
-        {/* Mobile Card View */}
-        <div className="md:hidden divide-y divide-stone-200/80 dark:divide-stone-800">
+        {/* Scrollable Table Box (2px ink row rules, no zebra striping, no vertical borders, right-aligned DM Mono numbers) */}
+        <div className="overflow-x-auto border-t-[3px] border-[var(--ink)]">
           {ledgerTab === 'investments' ? (
-            filteredInvestments.length === 0 ? (
-              <p className="py-10 text-center text-sm text-stone-500">No investment transactions found.</p>
-            ) : (
-              filteredInvestments.map((inv) => (
-                <div key={inv._id} className="p-4 space-y-2">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium text-stone-900 dark:text-stone-100">
-                        {inv.schemeName}
-                      </p>
-                      <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
-                        {formatDateShort(inv.date)} · {goalNameMap.get(inv.goalId) ?? 'Unassigned'} · {inv.transactionType}
-                      </p>
-                    </div>
-                    <p className="text-sm font-mono font-semibold tabular-nums text-stone-900 dark:text-stone-100 shrink-0">
-                      {formatINR(inv.amount, currencyFormat)}
-                    </p>
-                  </div>
-                  <div className="flex items-center justify-between text-xs text-stone-500 dark:text-stone-400 tabular-nums">
-                    <span>
-                      {inv.units.toFixed(3)} units @ ₹{inv.nav.toFixed(2)}
-                    </span>
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => openEditInvestment(inv)}
-                        className="min-h-[36px] min-w-[36px] flex items-center justify-center text-stone-500 hover:text-stone-900 dark:hover:text-stone-100"
-                        aria-label="Edit investment"
-                      >
-                        <Edit3 className="w-4 h-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteInvestment(inv._id)}
-                        className="min-h-[36px] min-w-[36px] flex items-center justify-center text-stone-500 hover:text-rose-600"
-                        aria-label="Delete investment"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              ))
-            )
-          ) : filteredRedemptions.length === 0 ? (
-            <p className="py-10 text-center text-sm text-stone-500">
-              No redemption or switch-out transactions recorded.
-            </p>
-          ) : (
-            filteredRedemptions.map((red) => (
-              <div key={red._id} className="p-4 space-y-2">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-stone-900 dark:text-stone-100">
-                      {red.schemeName}
-                    </p>
-                    <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
-                      {formatDateShort(red.date)} · {goalNameMap.get(red.goalId) ?? 'Unassigned'} ·{' '}
-                      <span className="text-amber-700 dark:text-amber-400">{red.transactionType}</span>
-                    </p>
-                  </div>
-                  <p className="text-sm font-mono font-semibold tabular-nums text-stone-900 dark:text-stone-100 shrink-0">
-                    {formatINR(red.amount, currencyFormat)}
-                  </p>
-                </div>
-                <div className="flex items-center justify-between text-xs text-stone-500 dark:text-stone-400">
-                  <span className="truncate pr-3">{red.reason || `${red.units.toFixed(3)} units`}</span>
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => openEditRedemption(red)}
-                      className="min-h-[36px] min-w-[36px] flex items-center justify-center text-stone-500 hover:text-stone-900 dark:hover:text-stone-100"
-                      aria-label="Edit redemption"
-                    >
-                      <Edit3 className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteRedemption(red._id)}
-                      className="min-h-[36px] min-w-[36px] flex items-center justify-center text-stone-500 hover:text-rose-600"
-                      aria-label="Delete redemption"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              </div>
-            ))
-          )}
-        </div>
-
-        {/* Desktop Table */}
-        <div className="hidden md:block overflow-x-auto">
-          {ledgerTab === 'investments' ? (
-            <table className="w-full text-left border-collapse text-xs">
+            <table className="w-full text-left border-collapse text-xs min-w-[780px]">
               <thead>
-                <tr className="border-b border-stone-200 dark:border-stone-800 bg-[#FAF9F6] dark:bg-[#0E1412] text-stone-500 dark:text-stone-400">
-                  <th className="py-3 px-5 font-medium">Date</th>
-                  <th className="py-3 px-3 font-medium">Goal</th>
-                  <th className="py-3 px-3 font-medium">Scheme & Folio</th>
-                  <th className="py-3 px-3 font-medium">Type · Tx</th>
-                  <th className="py-3 px-3 font-medium text-right">Amount</th>
-                  <th className="py-3 px-3 font-medium text-right">Units</th>
-                  <th className="py-3 px-3 font-medium text-right">NAV</th>
-                  <th className="py-3 px-3 font-medium">Source</th>
-                  <th className="py-3 px-5 font-medium text-right">Actions</th>
+                <tr className="border-b-[3px] border-[var(--ink)] font-mono uppercase">
+                  <th className="py-3 pr-3">DATE</th>
+                  <th className="py-3 px-3">GOAL</th>
+                  <th className="py-3 px-3">SCHEME &amp; FOLIO</th>
+                  <th className="py-3 px-3">TYPE · TX</th>
+                  <th className="py-3 px-3 text-right">AMOUNT</th>
+                  <th className="py-3 px-3 text-right">UNITS</th>
+                  <th className="py-3 px-3 text-right">NAV</th>
+                  <th className="py-3 px-3">SOURCE</th>
+                  <th className="py-3 pl-3 text-right">ACTIONS</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-stone-100 dark:divide-stone-800/80">
+              <tbody>
                 {filteredInvestments.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="py-10 text-center text-stone-500">
-                      No investment transactions found.
+                    <td colSpan={9} className="py-10 text-center font-mono text-sm uppercase">
+                      NO INVESTMENT TRANSACTIONS FOUND.
                     </td>
                   </tr>
                 ) : (
                   filteredInvestments.map((inv) => (
-                    <tr key={inv._id} className="hover:bg-stone-50/70 dark:hover:bg-stone-900/30">
-                      <td className="py-3 px-5 font-mono tabular-nums whitespace-nowrap text-stone-900 dark:text-stone-100">
+                    <tr key={inv._id} className="border-b-2 border-[var(--ink)]">
+                      <td className="py-3 pr-3 font-mono tabular-nums whitespace-nowrap">
                         {formatDateShort(inv.date)}
                       </td>
-                      <td className="py-3 px-3 whitespace-nowrap text-stone-700 dark:text-stone-300">
-                        {goalNameMap.get(inv.goalId) ?? 'Unassigned'}
+                      <td className="py-3 px-3 font-extrabold whitespace-nowrap">
+                        {goalNameMap.get(inv.goalId) ?? 'UNASSIGNED'}
                       </td>
                       <td className="py-3 px-3 max-w-xs">
-                        <div className="font-medium text-stone-900 dark:text-stone-100 truncate">
-                          {inv.schemeName}
-                        </div>
-                        <div className="text-[11px] text-stone-500 dark:text-stone-400">
-                          {inv.fundHouse} · Folio {inv.folioNumber}
+                        <div className="font-extrabold text-sm truncate">{inv.schemeName}</div>
+                        <div className="font-mono text-[11px] truncate">
+                          {inv.fundHouse} · {inv.folioNumber}
                         </div>
                       </td>
-                      <td className="py-3 px-3 whitespace-nowrap text-stone-600 dark:text-stone-400">
+                      <td className="py-3 px-3 font-mono uppercase whitespace-nowrap">
                         {inv.fundType} · {inv.transactionType}
                       </td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums font-semibold text-stone-900 dark:text-stone-100">
+                      <td className="py-3 px-3 text-right font-mono font-extrabold text-sm tabular-nums whitespace-nowrap">
                         {formatINR(inv.amount, currencyFormat)}
                       </td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums text-stone-600 dark:text-stone-400">
+                      <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
                         {inv.units.toFixed(4)}
                       </td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums text-stone-600 dark:text-stone-400">
+                      <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
                         ₹{inv.nav.toFixed(2)}
                       </td>
-                      <td className="py-3 px-3 whitespace-nowrap text-stone-500 dark:text-stone-400">
-                        {inv.source === 'CAMS_AI' ? 'CAMS AI' : 'Manual'}
+                      <td className="py-3 px-3 font-mono uppercase whitespace-nowrap">
+                        {inv.source === 'CAMS_AI' ? 'CAMS AI' : 'MANUAL'}
                       </td>
-                      <td className="py-3 px-5 text-right whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={() => openEditInvestment(inv)}
-                          className="p-1.5 text-stone-500 hover:text-stone-900 dark:hover:text-stone-100"
-                          aria-label="Edit investment"
-                        >
-                          <Edit3 className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteInvestment(inv._id)}
-                          className="p-1.5 text-stone-500 hover:text-rose-600"
-                          aria-label="Delete investment"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                      <td className="py-3 pl-3 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openEditInvestment(inv)}
+                            className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center border-2 border-[var(--ink)] bg-[var(--paper)] hover:bg-[var(--lime)]"
+                            aria-label="Edit investment"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteInvestment(inv._id)}
+                            className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center border-2 border-[var(--ink)] bg-[var(--paper)] hover:bg-[var(--vermilion)]"
+                            aria-label="Delete investment"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))
@@ -484,76 +407,74 @@ export function TransactionsView({
               </tbody>
             </table>
           ) : (
-            <table className="w-full text-left border-collapse text-xs">
+            <table className="w-full text-left border-collapse text-xs min-w-[780px]">
               <thead>
-                <tr className="border-b border-stone-200 dark:border-stone-800 bg-[#FAF9F6] dark:bg-[#0E1412] text-stone-500 dark:text-stone-400">
-                  <th className="py-3 px-5 font-medium">Date</th>
-                  <th className="py-3 px-3 font-medium">Goal</th>
-                  <th className="py-3 px-3 font-medium">Scheme & Folio</th>
-                  <th className="py-3 px-3 font-medium">Tx Type</th>
-                  <th className="py-3 px-3 font-medium text-right">Proceeds</th>
-                  <th className="py-3 px-3 font-medium text-right">Units</th>
-                  <th className="py-3 px-3 font-medium text-right">NAV</th>
-                  <th className="py-3 px-3 font-medium">Reason</th>
-                  <th className="py-3 px-5 font-medium text-right">Actions</th>
+                <tr className="border-b-[3px] border-[var(--ink)] font-mono uppercase">
+                  <th className="py-3 pr-3">DATE</th>
+                  <th className="py-3 px-3">GOAL</th>
+                  <th className="py-3 px-3">SCHEME &amp; FOLIO</th>
+                  <th className="py-3 px-3">TX TYPE</th>
+                  <th className="py-3 px-3 text-right">PROCEEDS</th>
+                  <th className="py-3 px-3 text-right">UNITS</th>
+                  <th className="py-3 px-3 text-right">NAV</th>
+                  <th className="py-3 px-3">REASON</th>
+                  <th className="py-3 pl-3 text-right">ACTIONS</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-stone-100 dark:divide-stone-800/80">
+              <tbody>
                 {filteredRedemptions.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="py-10 text-center text-stone-500">
-                      No redemption or switch-out transactions recorded.
+                    <td colSpan={9} className="py-10 text-center font-mono text-sm uppercase">
+                      NO REDEMPTION OR SWITCH-OUT TRANSACTIONS RECORDED.
                     </td>
                   </tr>
                 ) : (
                   filteredRedemptions.map((red) => (
-                    <tr key={red._id} className="hover:bg-stone-50/70 dark:hover:bg-stone-900/30">
-                      <td className="py-3 px-5 font-mono tabular-nums whitespace-nowrap text-stone-900 dark:text-stone-100">
+                    <tr key={red._id} className="border-b-2 border-[var(--ink)]">
+                      <td className="py-3 pr-3 font-mono tabular-nums whitespace-nowrap">
                         {formatDateShort(red.date)}
                       </td>
-                      <td className="py-3 px-3 whitespace-nowrap text-stone-700 dark:text-stone-300">
-                        {goalNameMap.get(red.goalId) ?? 'Unassigned'}
+                      <td className="py-3 px-3 font-extrabold whitespace-nowrap">
+                        {goalNameMap.get(red.goalId) ?? 'UNASSIGNED'}
                       </td>
                       <td className="py-3 px-3 max-w-xs">
-                        <div className="font-medium text-stone-900 dark:text-stone-100 truncate">
-                          {red.schemeName}
-                        </div>
-                        <div className="text-[11px] text-stone-500 dark:text-stone-400">
-                          {red.fundHouse} · Folio {red.folioNumber}
+                        <div className="font-extrabold text-sm truncate">{red.schemeName}</div>
+                        <div className="font-mono text-[11px] truncate">
+                          {red.fundHouse} · {red.folioNumber}
                         </div>
                       </td>
-                      <td className="py-3 px-3 whitespace-nowrap text-amber-700 dark:text-amber-400 font-medium">
-                        {red.transactionType}
+                      <td className="py-3 px-3 font-mono uppercase font-extrabold text-[var(--loss)] whitespace-nowrap">
+                        ▼ {red.transactionType}
                       </td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums font-semibold text-stone-900 dark:text-stone-100">
+                      <td className="py-3 px-3 text-right font-mono font-extrabold text-sm tabular-nums whitespace-nowrap">
                         {formatINR(red.amount, currencyFormat)}
                       </td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums text-stone-600 dark:text-stone-400">
+                      <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
                         {red.units.toFixed(4)}
                       </td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums text-stone-600 dark:text-stone-400">
+                      <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
                         ₹{red.nav.toFixed(2)}
                       </td>
-                      <td className="py-3 px-3 max-w-[200px] truncate text-stone-500 dark:text-stone-400">
-                        {red.reason || '—'}
-                      </td>
-                      <td className="py-3 px-5 text-right whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={() => openEditRedemption(red)}
-                          className="p-1.5 text-stone-500 hover:text-stone-900 dark:hover:text-stone-100"
-                          aria-label="Edit redemption"
-                        >
-                          <Edit3 className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteRedemption(red._id)}
-                          className="p-1.5 text-stone-500 hover:text-rose-600"
-                          aria-label="Delete redemption"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                      <td className="py-3 px-3 max-w-[200px] truncate">{red.reason || '—'}</td>
+                      <td className="py-3 pl-3 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openEditRedemption(red)}
+                            className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center border-2 border-[var(--ink)] bg-[var(--paper)] hover:bg-[var(--lime)]"
+                            aria-label="Edit redemption"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteRedemption(red._id)}
+                            className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center border-2 border-[var(--ink)] bg-[var(--paper)] hover:bg-[var(--vermilion)]"
+                            aria-label="Delete redemption"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))
@@ -564,46 +485,48 @@ export function TransactionsView({
         </div>
       </section>
 
-      {/* Add / Edit Modal */}
+      {/* Add / Edit Modal (Poster Style: Paper bg, 2px Ink border, Square, Lime submit) */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
-          <div className="w-full max-w-lg rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xl max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                {editingId ? 'Edit' : 'Add'}{' '}
-                {modalKind === 'investment' ? 'Investment Inflow' : 'Redemption / Switch Out'}
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--ink)]/75 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Transaction entry modal"
+        >
+          <div className="w-full max-w-lg border-[3px] border-[var(--ink)] bg-[var(--paper)] text-[var(--ink)] max-h-[92vh] overflow-y-auto">
+            <div className="on-ink bg-[var(--ink)] text-[var(--paper)] px-5 py-4 flex items-center justify-between border-b-2 border-[var(--ink)]">
+              <h3 className="poster-display text-xl uppercase">
+                {editingId ? 'EDIT' : 'ADD'}{' '}
+                {modalKind === 'investment' ? 'INVESTMENT INFLOW' : 'REDEMPTION / SWITCH OUT'}
               </h3>
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
-                className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                aria-label="Close modal"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center border-2 border-[var(--paper)] text-[var(--paper)] hover:border-[var(--lime)] hover:text-[var(--lime)]"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="mt-4 space-y-3.5 text-xs">
+            <form onSubmit={handleSubmit} className="p-5 space-y-4 text-xs">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
-                    Date
-                  </label>
+                  <label className="block font-mono uppercase mb-1">DATE</label>
                   <input
                     type="date"
                     required
                     value={date}
                     onChange={(e) => setDate(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono"
+                    className="poster-input w-full px-3 py-2 text-sm font-mono"
                   />
                 </div>
                 <div>
-                  <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
-                    Goal
-                  </label>
+                  <label className="block font-mono uppercase mb-1">GOAL</label>
                   <select
                     value={goalId}
                     onChange={(e) => setGoalId(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-sm"
+                    className="poster-input w-full px-2.5 py-2 text-sm"
                   >
                     {goals.map((g) => (
                       <option key={g._id} value={g._id}>
@@ -615,57 +538,49 @@ export function TransactionsView({
               </div>
 
               <div>
-                <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  Scheme / Instrument Name
-                </label>
+                <label className="block font-mono uppercase mb-1">SCHEME / INSTRUMENT NAME</label>
                 <input
                   type="text"
                   required
                   value={schemeName}
                   onChange={(e) => setSchemeName(e.target.value)}
                   placeholder="e.g., UTI Nifty 50 Index Fund - Direct Plan - Growth"
-                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                  className="poster-input w-full px-3 py-2 text-sm"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
-                    Fund House / Institution
-                  </label>
+                  <label className="block font-mono uppercase mb-1">FUND HOUSE / INSTITUTION</label>
                   <input
                     type="text"
                     required
                     value={fundHouse}
                     onChange={(e) => setFundHouse(e.target.value)}
                     placeholder="e.g., UTI Mutual Fund"
-                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                    className="poster-input w-full px-3 py-2 text-sm"
                   />
                 </div>
                 <div>
-                  <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
-                    Folio / Account Number
-                  </label>
+                  <label className="block font-mono uppercase mb-1">FOLIO / ACCOUNT NUMBER</label>
                   <input
                     type="text"
                     required
                     value={folioNumber}
                     onChange={(e) => setFolioNumber(e.target.value)}
                     placeholder="e.g., 5091847291"
-                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono"
+                    className="poster-input w-full px-3 py-2 text-sm font-mono"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-3 gap-3">
                 <div>
-                  <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
-                    Asset Type
-                  </label>
+                  <label className="block font-mono uppercase mb-1">ASSET TYPE</label>
                   <select
                     value={fundType}
                     onChange={(e) => setFundType(e.target.value as FundType)}
-                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-2 text-sm"
+                    className="poster-input w-full px-2 py-2 text-sm font-mono"
                   >
                     {(['EQUITY', 'DEBT', 'LIQUID', 'FD', 'EPF', 'PPF'] as FundType[]).map((ft) => (
                       <option key={ft} value={ft}>
@@ -675,40 +590,36 @@ export function TransactionsView({
                   </select>
                 </div>
                 <div>
-                  <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
-                    Category
-                  </label>
+                  <label className="block font-mono uppercase mb-1">CATEGORY</label>
                   <input
                     type="text"
                     value={category}
                     onChange={(e) => setCategory(e.target.value)}
                     placeholder="Index, Flexi Cap..."
-                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-sm"
+                    className="poster-input w-full px-2.5 py-2 text-sm"
                   />
                 </div>
                 <div>
-                  <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
-                    Tx Type
-                  </label>
+                  <label className="block font-mono uppercase mb-1">TX TYPE</label>
                   {modalKind === 'investment' ? (
                     <select
                       value={invTxType}
                       onChange={(e) => setInvTxType(e.target.value as InvestmentTransactionType)}
-                      className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-2 text-sm"
+                      className="poster-input w-full px-2 py-2 text-sm font-mono"
                     >
                       <option value="SIP">SIP</option>
-                      <option value="PURCHASE">Purchase</option>
-                      <option value="SWITCH_IN">Switch In</option>
-                      <option value="OPENING_BALANCE">Opening Balance</option>
+                      <option value="PURCHASE">PURCHASE</option>
+                      <option value="SWITCH_IN">SWITCH IN</option>
+                      <option value="OPENING_BALANCE">OPENING BAL</option>
                     </select>
                   ) : (
                     <select
                       value={redTxType}
                       onChange={(e) => setRedTxType(e.target.value as RedemptionTransactionType)}
-                      className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-2 text-sm"
+                      className="poster-input w-full px-2 py-2 text-sm font-mono"
                     >
-                      <option value="REDEMPTION">Redemption</option>
-                      <option value="SWITCH_OUT">Switch Out</option>
+                      <option value="REDEMPTION">REDEMPTION</option>
+                      <option value="SWITCH_OUT">SWITCH OUT</option>
                     </select>
                   )}
                 </div>
@@ -716,55 +627,49 @@ export function TransactionsView({
 
               <div className="grid grid-cols-3 gap-3">
                 <div>
-                  <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
-                    Amount (₹)
-                  </label>
+                  <label className="block font-mono uppercase mb-1">AMOUNT (₹)</label>
                   <input
                     type="number"
                     required
                     step="0.01"
                     value={amount}
                     onChange={(e) => setAmount(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-sm font-mono"
+                    className="poster-input w-full px-2.5 py-2 text-sm font-mono"
                   />
                 </div>
                 <div>
-                  <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
-                    NAV (₹)
-                  </label>
+                  <label className="block font-mono uppercase mb-1">NAV (₹)</label>
                   <input
                     type="number"
                     step="0.0001"
                     value={nav}
                     onChange={(e) => setNav(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-sm font-mono"
+                    className="poster-input w-full px-2.5 py-2 text-sm font-mono"
                   />
                 </div>
                 <div>
-                  <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
-                    Units
-                  </label>
+                  <label className="block font-mono uppercase mb-1">UNITS</label>
                   <input
                     type="number"
                     step="0.0001"
                     value={units}
                     onChange={(e) => setUnits(e.target.value)}
-                    placeholder="Auto from NAV"
-                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-sm font-mono"
+                    placeholder="Auto"
+                    className="poster-input w-full px-2.5 py-2 text-sm font-mono"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  {modalKind === 'investment' ? 'Notes' : 'Reason for Redemption / Switch'}
+                <label className="block font-mono uppercase mb-1">
+                  {modalKind === 'investment' ? 'NOTES' : 'REASON FOR REDEMPTION / SWITCH'}
                 </label>
                 <input
                   type="text"
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   placeholder="Optional annotation"
-                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                  className="poster-input w-full px-3 py-2 text-sm"
                 />
               </div>
 
@@ -772,16 +677,16 @@ export function TransactionsView({
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="px-4 py-2 text-xs font-medium rounded-lg border border-slate-300 dark:border-slate-700"
+                  className="poster-btn-secondary px-4 text-xs uppercase"
                 >
-                  Cancel
+                  CANCEL
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="px-4 py-2 text-xs font-medium rounded-lg bg-teal-700 hover:bg-teal-800 text-white disabled:opacity-50"
+                  className="poster-btn-primary px-5 text-xs uppercase"
                 >
-                  {saving ? 'Saving...' : editingId ? 'Update Row' : 'Save Row'}
+                  {saving ? 'SAVING...' : editingId ? 'UPDATE ROW' : 'SAVE ROW'}
                 </button>
               </div>
             </form>

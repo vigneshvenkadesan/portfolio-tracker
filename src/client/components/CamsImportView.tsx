@@ -1,7 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle,
-  CheckCircle2,
   ChevronDown,
   ChevronUp,
   FileSpreadsheet,
@@ -73,7 +71,6 @@ export function CamsImportView({
   const [portfolioFilter, setPortfolioFilter] = useState<string>('ALL');
   const [txTableExpanded, setTxTableExpanded] = useState(true);
 
-  // Quick-create Goal inline drawer state (for tagging a newly discovered portfolio)
   const [showQuickGoal, setShowQuickGoal] = useState(false);
   const [quickGoalTargetPortfolioKey, setQuickGoalTargetPortfolioKey] = useState<string | null>(
     null
@@ -112,7 +109,6 @@ export function CamsImportView({
         if (pdfPassword.trim()) formData.append('password', pdfPassword.trim());
         formData.append('model', model);
         result = await api.extractCamsPdf(formData);
-        // Clear password immediately from memory after decryption
         setPdfPassword('');
       } else {
         if (!statementText.trim()) {
@@ -142,7 +138,6 @@ export function CamsImportView({
     }
   };
 
-  // Assigning a Goal to a portfolio immediately tags every transaction belonging to that Folio + Scheme
   const assignPortfolioGoal = (portfolioKey: string, goalId: string) => {
     setPortfolios((prev) =>
       prev.map((p) =>
@@ -343,84 +338,84 @@ export function CamsImportView({
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <h1 className="text-2xl sm:text-3xl font-display font-semibold tracking-tight text-stone-900 dark:text-stone-50">
-          Import CAMS
-        </h1>
-        <button
-          type="button"
-          onClick={handleLoadSample}
-          className="min-h-[42px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121916] text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors whitespace-nowrap shrink-0"
-        >
-          <FileText className="w-3.5 h-3.5" />
-          Sample
-        </button>
-      </div>
-
-      {importSuccess && (
-        <div className="p-4 rounded-2xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/30 flex items-start gap-3">
-          <CheckCircle2 className="w-5 h-5 text-[#14532D] dark:text-emerald-400 shrink-0 mt-0.5" />
-          <div className="text-sm">
-            <p className="font-medium text-emerald-900 dark:text-emerald-200">
-              Atomic import completed successfully
+    <div className="w-full">
+      {/* BAND 1: IMPORT HEADER (VERMILION) */}
+      <section className="poster-band bg-[var(--vermilion)] text-[var(--ink)]">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div>
+            <p className="font-mono text-xs uppercase tracking-wider">
+              CAMS / KFINTECH / MFCENTRAL CAS EXTRACTOR
             </p>
-            <p className="text-emerald-800 dark:text-emerald-300/90 mt-0.5 tabular-nums">
-              Inserted {importSuccess.investmentsInserted} investment rows and{' '}
-              {importSuccess.redemptionsInserted} redemption rows · Updated{' '}
-              {importSuccess.mappingsUpdated} folio-to-goal mappings and closing NAV valuations.
+            <h1 className="mt-1 poster-display text-4xl sm:text-6xl uppercase leading-none">
+              IMPORT CAMS
+            </h1>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleLoadSample}
+            className="poster-btn-secondary inline-flex items-center gap-2 px-4 text-xs sm:text-sm uppercase whitespace-nowrap shrink-0"
+          >
+            <FileText className="w-4 h-4" />
+            LOAD SAMPLE CAS
+          </button>
+        </div>
+
+        {importSuccess && (
+          <div className="mt-5 p-4 bg-[var(--lime)] border-2 border-[var(--ink)] font-mono text-xs">
+            <p className="font-extrabold uppercase">▲ ATOMIC IMPORT COMPLETED</p>
+            <p className="mt-1 tabular-nums">
+              INSERTED {importSuccess.investmentsInserted} INVESTMENTS &amp;{' '}
+              {importSuccess.redemptionsInserted} REDEMPTIONS · UPDATED{' '}
+              {importSuccess.mappingsUpdated} FOLIO RULES &amp; NAV VALUATIONS.
             </p>
           </div>
-        </div>
-      )}
+        )}
 
-      {error && (
-        <div className="p-4 rounded-2xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/80 dark:bg-rose-950/30 flex items-start gap-3">
-          <AlertTriangle className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
-          <p className="text-sm text-rose-800 dark:text-rose-200">{error}</p>
-        </div>
-      )}
+        {error && (
+          <div className="mt-5 p-4 bg-[var(--yellow)] border-2 border-[var(--ink)] font-mono text-xs font-medium text-[var(--loss)]">
+            ▼ {error}
+          </div>
+        )}
+      </section>
 
-      {/* Step 1: Upload / Input Container */}
-      <section className="rounded-3xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#121916] p-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-stone-200/80 dark:border-stone-800">
-          <div className="flex items-center gap-1 p-1 bg-stone-100 dark:bg-stone-900 rounded-xl w-fit">
+      {/* BAND 2: UPLOAD / PASTE INPUT (PAPER) */}
+      <section className="poster-band bg-[var(--paper)] text-[var(--ink)] space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b-[3px] border-[var(--ink)]">
+          <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => setInputMode('pdf')}
-              className={`min-h-[36px] px-3.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+              className={`min-h-[44px] px-4 text-xs font-extrabold uppercase border-2 border-[var(--ink)] whitespace-nowrap ${
                 inputMode === 'pdf'
-                  ? 'bg-white dark:bg-[#18221E] text-stone-900 dark:text-stone-100 shadow-xs'
-                  : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
+                  ? 'bg-[var(--ink)] text-[var(--lime)]'
+                  : 'bg-[var(--paper)] text-[var(--ink)] hover:bg-[var(--yellow)]'
               }`}
             >
-              PDF
+              PDF STATEMENT
             </button>
             <button
               type="button"
               onClick={() => setInputMode('text')}
-              className={`min-h-[36px] px-3.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+              className={`min-h-[44px] px-4 text-xs font-extrabold uppercase border-2 border-[var(--ink)] whitespace-nowrap ${
                 inputMode === 'text'
-                  ? 'bg-white dark:bg-[#18221E] text-stone-900 dark:text-stone-100 shadow-xs'
-                  : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
+                  ? 'bg-[var(--ink)] text-[var(--lime)]'
+                  : 'bg-[var(--paper)] text-[var(--ink)] hover:bg-[var(--yellow)]'
               }`}
             >
-              Text
+              RAW TEXT
             </button>
           </div>
 
-          <div className="flex items-center gap-2.5 text-xs">
-            <label
-              htmlFor="cams-model"
-              className="text-slate-600 dark:text-slate-400 whitespace-nowrap"
-            >
-              Model
+          <div className="flex items-center gap-2.5 text-xs font-mono uppercase">
+            <label htmlFor="cams-model" className="whitespace-nowrap">
+              MODEL
             </label>
             <select
               id="cams-model"
               value={model}
               onChange={(e) => setModel(e.target.value)}
-              className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-600"
+              className="poster-input px-3 py-1.5 text-xs font-mono"
             >
               <option value="gemini-4-hydrogen">Gemini Flash</option>
               <option value="gemini-3.5-flash-lite">Gemini Flash Lite</option>
@@ -428,161 +423,146 @@ export function CamsImportView({
           </div>
         </div>
 
-        <div className="pt-5 space-y-4">
-          {inputMode === 'pdf' ? (
-            <>
-              <div
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setIsDragging(true);
-                }}
-                onDragLeave={() => setIsDragging(false)}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  setIsDragging(false);
-                  const file = e.dataTransfer.files?.[0];
+        {inputMode === 'pdf' ? (
+          <div className="space-y-4">
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                setIsDragging(true);
+              }}
+              onDragLeave={() => setIsDragging(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setIsDragging(false);
+                const file = e.dataTransfer.files?.[0];
+                if (file) setSelectedFile(file);
+              }}
+              onClick={() => fileInputRef.current?.click()}
+              className={`cursor-pointer border-[3px] border-dashed border-[var(--ink)] p-8 text-center transition-colors ${
+                isDragging ? 'bg-[var(--lime)]' : 'bg-[var(--paper)] hover:bg-[var(--mint)]'
+              }`}
+            >
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="application/pdf,.pdf"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
                   if (file) setSelectedFile(file);
                 }}
-                onClick={() => fileInputRef.current?.click()}
-                className={`cursor-pointer rounded-xl border border-dashed p-8 text-center transition-colors ${
-                  isDragging
-                    ? 'border-teal-600 bg-teal-50/50 dark:bg-teal-950/20'
-                    : 'border-slate-300 dark:border-slate-700 hover:border-teal-600/70 bg-slate-50/60 dark:bg-slate-950/40'
-                }`}
-              >
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="application/pdf,.pdf"
-                  className="hidden"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (file) setSelectedFile(file);
-                  }}
-                />
-                <Upload className="w-7 h-7 mx-auto text-slate-400 dark:text-slate-500" />
-                {selectedFile ? (
-                  <div className="mt-3">
-                    <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
-                      {selectedFile.name}
-                    </p>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
-                      {(selectedFile.size / 1024).toFixed(1)} KB · Click or drop another PDF to replace
-                    </p>
-                  </div>
-                ) : (
-                  <div className="mt-3">
-                    <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
-                      Drop CAMS / MFCentral PDF
-                    </p>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                      Protected or unlocked · Max 15 MB
-                    </p>
-                  </div>
-                )}
+              />
+              <Upload className="w-7 h-7 mx-auto" />
+              {selectedFile ? (
+                <div className="mt-3">
+                  <p className="font-extrabold text-base">{selectedFile.name}</p>
+                  <p className="font-mono text-xs mt-1 tabular-nums uppercase">
+                    {(selectedFile.size / 1024).toFixed(1)} KB · CLICK OR DROP ANOTHER PDF
+                  </p>
+                </div>
+              ) : (
+                <div className="mt-3">
+                  <p className="font-extrabold text-base uppercase">
+                    DROP CAMS / MFCENTRAL PDF HERE
+                  </p>
+                  <p className="font-mono text-xs mt-1 uppercase">
+                    PASSWORD-PROTECTED OR UNLOCKED · MAX 15 MB
+                  </p>
+                </div>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-end">
+              <div>
+                <label htmlFor="pdf-password" className="block font-mono text-xs uppercase mb-1.5">
+                  PDF PASSWORD (OPTIONAL — IN-MEMORY ONLY)
+                </label>
+                <div className="relative">
+                  <Lock className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    id="pdf-password"
+                    type="password"
+                    value={pdfPassword}
+                    onChange={(e) => setPdfPassword(e.target.value)}
+                    placeholder="Enter CAS password"
+                    autoComplete="off"
+                    className="poster-input w-full pl-9 pr-3 py-2 text-sm font-mono"
+                  />
+                </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-end">
-                <div>
-                  <label
-                    htmlFor="pdf-password"
-                    className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5"
-                  >
-                    PDF Password (optional)
-                  </label>
-                  <div className="relative">
-                    <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      id="pdf-password"
-                      type="password"
-                      value={pdfPassword}
-                      onChange={(e) => setPdfPassword(e.target.value)}
-                      placeholder="Password"
-                      autoComplete="off"
-                      className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-600"
-                    />
-                  </div>
-                </div>
-                <div className="flex justify-end">
-                  <button
-                    type="button"
-                    disabled={extracting || !selectedFile}
-                    onClick={handleExtract}
-                    className="min-h-[42px] inline-flex items-center gap-2 px-5 py-2 text-sm font-medium rounded-xl bg-[#14532D] hover:bg-[#0F3F22] dark:bg-emerald-600 dark:hover:bg-emerald-500 disabled:opacity-50 text-white transition-colors whitespace-nowrap shrink-0"
-                  >
-                    {extracting ? (
-                      <>
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                        Extracting...
-                      </>
-                    ) : (
-                      <>
-                        <Sparkles className="w-4 h-4" />
-                        Extract
-                      </>
-                    )}
-                  </button>
-                </div>
-              </div>
-            </>
-          ) : (
-            <div className="space-y-4">
-              <div>
-                <textarea
-                  id="cas-raw-text"
-                  aria-label="CAMS statement text"
-                  rows={8}
-                  value={statementText}
-                  onChange={(e) => setStatementText(e.target.value)}
-                  placeholder="Paste CAMS / MFCentral text or click Sample..."
-                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950 px-3.5 py-2.5 text-xs font-mono text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-teal-600"
-                />
-              </div>
               <div className="flex justify-end">
                 <button
                   type="button"
-                  disabled={extracting || !statementText.trim()}
+                  disabled={extracting || !selectedFile}
                   onClick={handleExtract}
-                  className="min-h-[42px] inline-flex items-center gap-2 px-5 py-2 text-sm font-medium rounded-xl bg-[#14532D] hover:bg-[#0F3F22] dark:bg-emerald-600 dark:hover:bg-emerald-500 disabled:opacity-50 text-white transition-colors whitespace-nowrap shrink-0"
+                  className="poster-btn-primary inline-flex items-center gap-2 px-6 text-sm uppercase whitespace-nowrap"
                 >
                   {extracting ? (
                     <>
                       <Loader2 className="w-4 h-4 animate-spin" />
-                      Extracting...
+                      EXTRACTING...
                     </>
                   ) : (
                     <>
                       <Sparkles className="w-4 h-4" />
-                      Extract
+                      EXTRACT STATEMENT
                     </>
                   )}
                 </button>
               </div>
             </div>
-          )}
-        </div>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <textarea
+              id="cas-raw-text"
+              aria-label="CAMS statement text"
+              rows={8}
+              value={statementText}
+              onChange={(e) => setStatementText(e.target.value)}
+              placeholder="Paste CAMS / MFCentral text or click Load Sample CAS..."
+              className="poster-input w-full p-3.5 text-xs font-mono"
+            />
+            <div className="flex justify-end">
+              <button
+                type="button"
+                disabled={extracting || !statementText.trim()}
+                onClick={handleExtract}
+                className="poster-btn-primary inline-flex items-center gap-2 px-6 text-sm uppercase whitespace-nowrap"
+              >
+                {extracting ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    EXTRACTING...
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="w-4 h-4" />
+                    EXTRACT STATEMENT
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        )}
       </section>
 
-      {/* Step 2: Explicit Portfolio-to-Goal Tagging */}
+      {/* BAND 3: PORTFOLIO GOAL-TAGGING (YELLOW ALERT + MINT TABLE) */}
       {portfolios.length > 0 && (
-        <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
-          <div className="p-6 border-b border-slate-200 dark:border-slate-800 space-y-5">
+        <>
+          <section className="poster-band bg-[var(--yellow)] text-[var(--ink)] space-y-5">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
               <div>
-                <div className="flex items-center gap-2">
-                  <Tag className="w-4 h-4 text-teal-700 dark:text-teal-400" />
-                  <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
-                    Tag Extracted Portfolios to Goals
-                  </h2>
-                </div>
+                <h2 className="poster-section-title">TAG PORTFOLIOS TO GOALS</h2>
                 {extractionMeta && (
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
-                    {portfolios.length} folio portfolio(s) · {rows.length} financial transaction(s) ·{' '}
-                    {extractionMeta.pagesExtracted} page(s)
+                  <p className="font-mono text-xs uppercase mt-1 tabular-nums">
+                    {portfolios.length} FOLIO(S) · {rows.length} TX · {extractionMeta.pagesExtracted}{' '}
+                    PAGE(S)
                     {extractionMeta.statementPeriod
-                      ? ` · Period: ${extractionMeta.statementPeriod}`
+                      ? ` · ${extractionMeta.statementPeriod}`
                       : extractionMeta.dateFrom && extractionMeta.dateTo
-                        ? ` · Range: ${formatDateShort(extractionMeta.dateFrom)} to ${formatDateShort(extractionMeta.dateTo)}`
+                        ? ` · ${formatDateShort(extractionMeta.dateFrom)} TO ${formatDateShort(extractionMeta.dateTo)}`
                         : ''}
                   </p>
                 )}
@@ -595,79 +575,78 @@ export function CamsImportView({
                     setQuickGoalTargetPortfolioKey(null);
                     setShowQuickGoal((v) => !v);
                   }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
+                  className="poster-btn-secondary inline-flex items-center gap-1.5 px-3.5 text-xs uppercase whitespace-nowrap"
                 >
-                  <FolderPlus className="w-3.5 h-3.5" />
-                  New Goal
+                  <FolderPlus className="w-4 h-4" />
+                  NEW GOAL
                 </button>
 
-                <label className="inline-flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+                <label className="inline-flex items-center gap-2 font-mono text-xs uppercase cursor-pointer">
                   <input
                     type="checkbox"
                     checked={rememberMappings}
                     onChange={(e) => setRememberMappings(e.target.checked)}
-                    className="rounded border-slate-300 text-teal-700 focus:ring-teal-600"
+                    className="w-4 h-4 accent-[var(--ink)]"
                   />
-                  Remember Folio → Goal mappings
+                  REMEMBER FOLIO RULES
                 </label>
 
                 <button
                   type="button"
                   disabled={!canCommitImport}
                   onClick={handleConfirmImport}
-                  className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium rounded-lg bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white transition-colors whitespace-nowrap shrink-0"
+                  className="poster-btn-primary inline-flex items-center gap-2 px-5 text-xs sm:text-sm uppercase whitespace-nowrap"
                 >
                   {importing ? (
                     <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      Importing...
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      IMPORTING...
                     </>
                   ) : summary.untaggedPortfoliosCount > 0 ? (
                     <>
-                      <Tag className="w-3.5 h-3.5" />
-                      Tag {summary.untaggedPortfoliosCount} Portfolio
-                      {summary.untaggedPortfoliosCount > 1 ? 's' : ''} to Import
+                      <Tag className="w-4 h-4" />
+                      TAG {summary.untaggedPortfoliosCount} FOLIO
+                      {summary.untaggedPortfoliosCount > 1 ? 'S' : ''} FIRST
                     </>
                   ) : (
                     <>
-                      <FileSpreadsheet className="w-3.5 h-3.5" />
-                      Confirm & Import ({summary.selectedCount} tx)
+                      <FileSpreadsheet className="w-4 h-4" />
+                      CONFIRM &amp; IMPORT ({summary.selectedCount} TX)
                     </>
                   )}
                 </button>
               </div>
             </div>
 
-            {/* Actionable Prompt Banner when portfolios with amounts need goal tagging */}
-            {summary.untaggedPortfoliosCount > 0 ? (
-              <div className="p-3 rounded-xl border border-amber-300 dark:border-amber-800/80 bg-amber-50/80 dark:bg-amber-950/30 flex items-center gap-2.5 text-xs text-amber-900 dark:text-amber-200">
-                <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-                <span className="font-medium">
-                  Tag {summary.untaggedPortfoliosCount} active portfolio
-                  {summary.untaggedPortfoliosCount > 1 ? 's' : ''} to a Goal below.
+            {/* Actionable Prompt */}
+            <div className="p-3.5 border-2 border-[var(--ink)] bg-[var(--paper)] font-mono text-xs font-medium uppercase">
+              {summary.untaggedPortfoliosCount > 0 ? (
+                <span className="text-[var(--loss)]">
+                  ▼ ACTION REQUIRED: TAG {summary.untaggedPortfoliosCount} ACTIVE PORTFOLIO
+                  {summary.untaggedPortfoliosCount > 1 ? 'S' : ''} TO A GOAL BELOW BEFORE IMPORTING.
                 </span>
-              </div>
-            ) : (
-              <div className="p-3 rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/60 dark:bg-emerald-950/20 flex items-center gap-2 text-xs text-emerald-800 dark:text-emerald-300">
-                <CheckCircle2 className="w-4 h-4 shrink-0" />
-                Ready to import.
-              </div>
-            )}
+              ) : (
+                <span className="text-[var(--gain)]">
+                  ▲ ALL ACTIVE PORTFOLIOS TAGGED · READY TO COMMIT TO LEDGER.
+                </span>
+              )}
+            </div>
 
             {/* Inline Quick-Create Goal Form */}
             {showQuickGoal && (
               <form
                 onSubmit={handleCreateQuickGoal}
-                className="p-4 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-950/70 space-y-3"
+                className="p-4 border-[3px] border-[var(--ink)] bg-[var(--paper)] space-y-3"
               >
                 <div className="flex items-center justify-between">
-                  <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                    Create New Goal & Tag Portfolio
+                  <p className="font-mono text-xs font-extrabold uppercase">
+                    CREATE NEW GOAL &amp; TAG PORTFOLIO
                   </p>
                   <button
                     type="button"
                     onClick={() => setShowQuickGoal(false)}
-                    className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                    aria-label="Close quick goal form"
+                    className="p-1"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -678,20 +657,20 @@ export function CamsImportView({
                     required
                     value={newGoalName}
                     onChange={(e) => setNewGoalName(e.target.value)}
-                    placeholder="Goal name (e.g., Retirement, Home)"
-                    className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+                    placeholder="Goal name"
+                    className="poster-input px-3 py-1.5 text-xs"
                   />
                   <select
                     value={newGoalType}
                     onChange={(e) => setNewGoalType(e.target.value as GoalType)}
-                    className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+                    className="poster-input px-2.5 py-1.5 text-xs font-mono uppercase"
                   >
-                    <option value="RETIREMENT">Retirement</option>
-                    <option value="EDUCATION">Education</option>
-                    <option value="HOME">Home</option>
-                    <option value="EMERGENCY">Emergency</option>
-                    <option value="INSURANCE">Insurance</option>
-                    <option value="CUSTOM">Custom Goal</option>
+                    <option value="RETIREMENT">RETIREMENT</option>
+                    <option value="EDUCATION">EDUCATION</option>
+                    <option value="HOME">HOME</option>
+                    <option value="EMERGENCY">EMERGENCY</option>
+                    <option value="INSURANCE">INSURANCE</option>
+                    <option value="CUSTOM">CUSTOM</option>
                   </select>
                   <input
                     type="number"
@@ -700,7 +679,7 @@ export function CamsImportView({
                     value={newGoalTargetYear}
                     onChange={(e) => setNewGoalTargetYear(Number(e.target.value))}
                     placeholder="Target Year"
-                    className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-mono tabular-nums text-slate-900 dark:text-slate-100"
+                    className="poster-input px-3 py-1.5 text-xs font-mono"
                   />
                   <div className="flex items-center gap-2">
                     <input
@@ -709,263 +688,219 @@ export function CamsImportView({
                       step={50000}
                       value={newGoalTargetNeed}
                       onChange={(e) => setNewGoalTargetNeed(Number(e.target.value))}
-                      placeholder="Target Corpus (₹)"
-                      className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-mono tabular-nums text-slate-900 dark:text-slate-100"
+                      placeholder="Target ₹"
+                      className="poster-input w-full px-3 py-1.5 text-xs font-mono"
                     />
                     <button
                       type="submit"
                       disabled={creatingGoal || !newGoalName.trim()}
-                      className="px-3.5 py-1.5 text-xs font-medium rounded-lg bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white whitespace-nowrap shrink-0"
+                      className="poster-btn-primary px-4 text-xs uppercase whitespace-nowrap shrink-0"
                     >
-                      {creatingGoal ? 'Saving...' : 'Save Goal'}
+                      {creatingGoal ? '...' : 'SAVE'}
                     </button>
                   </div>
                 </div>
               </form>
             )}
 
-            {/* Portfolio Financial Summary Strip */}
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-4 pt-1">
-              <div className="py-2 border-t border-slate-200 dark:border-slate-800">
-                <p className="text-xs text-slate-500 dark:text-slate-400">Extracted Market Value</p>
-                <p className="mt-1 text-base font-mono font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+            {/* 5 Summary Stats */}
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
+              <div className="border-t-[3px] border-[var(--ink)] pt-2">
+                <p className="font-mono text-[11px] uppercase">MARKET VALUE</p>
+                <p className="poster-display text-2xl mt-1 tabular-nums">
                   {formatINR(summary.totalMarketValue, currencyFormat)}
                 </p>
-                <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                  {portfolios.length} folio portfolio(s)
-                </p>
               </div>
-              <div className="py-2 border-t border-slate-200 dark:border-slate-800">
-                <p className="text-xs text-slate-500 dark:text-slate-400">Total Cost Value</p>
-                <p className="mt-1 text-base font-mono font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+              <div className="border-t-[3px] border-[var(--ink)] pt-2">
+                <p className="font-mono text-[11px] uppercase">COST VALUE</p>
+                <p className="poster-display text-2xl mt-1 tabular-nums">
                   {formatINR(summary.totalCostValue, currencyFormat)}
                 </p>
-                <p className="text-xs text-emerald-700 dark:text-emerald-400 tabular-nums">
-                  {summary.totalUnrealizedGain >= 0 ? '+' : ''}
-                  {formatINR(summary.totalUnrealizedGain, currencyFormat)} gain
-                </p>
               </div>
-              <div className="py-2 border-t border-slate-200 dark:border-slate-800">
-                <p className="text-xs text-slate-500 dark:text-slate-400">Selected Inflows</p>
-                <p className="mt-1 text-base font-mono font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
+              <div className="border-t-[3px] border-[var(--ink)] pt-2">
+                <p className="font-mono text-[11px] uppercase">INFLOWS ({summary.inflowsCount})</p>
+                <p className="poster-display text-2xl mt-1 tabular-nums">
                   {formatINR(summary.inflowsAmount, currencyFormat)}
                 </p>
-                <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                  {summary.inflowsCount} SIP / Purchase
-                </p>
               </div>
-              <div className="py-2 border-t border-slate-200 dark:border-slate-800">
-                <p className="text-xs text-slate-500 dark:text-slate-400">Selected Outflows</p>
-                <p className="mt-1 text-base font-mono font-semibold tabular-nums text-amber-700 dark:text-amber-400">
+              <div className="border-t-[3px] border-[var(--ink)] pt-2">
+                <p className="font-mono text-[11px] uppercase">OUTFLOWS ({summary.outflowsCount})</p>
+                <p className="poster-display text-2xl mt-1 tabular-nums">
                   {formatINR(summary.outflowsAmount, currencyFormat)}
                 </p>
-                <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                  {summary.outflowsCount} Redemption / Rev.
-                </p>
               </div>
-              <div className="py-2 border-t border-slate-200 dark:border-slate-800">
-                <p className="text-xs text-slate-500 dark:text-slate-400">Goal Tagging Status</p>
-                <p
-                  className={`mt-1 text-base font-mono font-semibold tabular-nums ${
-                    summary.untaggedPortfoliosCount > 0
-                      ? 'text-amber-700 dark:text-amber-400'
-                      : 'text-teal-700 dark:text-teal-400'
-                  }`}
-                >
-                  {summary.activePortfoliosCount - summary.untaggedPortfoliosCount} /{' '}
-                  {summary.activePortfoliosCount} Tagged
-                </p>
-                <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                  {summary.duplicatesCount} dup · {summary.ignoredCount} info skipped
+              <div className="border-t-[3px] border-[var(--ink)] pt-2">
+                <p className="font-mono text-[11px] uppercase">TAGGED FOLIOS</p>
+                <p className="poster-display text-2xl mt-1 tabular-nums">
+                  {summary.activePortfoliosCount - summary.untaggedPortfoliosCount}/
+                  {summary.activePortfoliosCount}
                 </p>
               </div>
             </div>
-          </div>
+          </section>
 
-          {/* Portfolio-Level Goal Assignment Table */}
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 text-slate-600 dark:text-slate-400">
-                  <th className="py-2.5 px-3 w-10">Include</th>
-                  <th className="py-2.5 px-3 font-medium">Folio & Mutual Fund Scheme</th>
-                  <th className="py-2.5 px-3 font-medium">Asset Type</th>
-                  <th className="py-2.5 px-3 font-medium text-right">Market Value</th>
-                  <th className="py-2.5 px-3 font-medium text-right">Cost Value</th>
-                  <th className="py-2.5 px-3 font-medium text-right">Closing Units / NAV</th>
-                  <th className="py-2.5 px-3 font-medium text-right">Transactions</th>
-                  <th className="py-2.5 px-3 font-medium">Tag to Goal</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                {portfolios.map((p) => {
-                  const needsGoal = p.selected && p.hasAmount && !p.assignedGoalId;
-                  return (
-                    <tr
-                      key={p.portfolioKey}
-                      className={
-                        !p.selected
-                          ? 'bg-slate-50/70 dark:bg-slate-950/40 text-slate-500'
-                          : needsGoal
-                            ? 'bg-amber-50/35 dark:bg-amber-950/15'
-                            : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
-                      }
-                    >
-                      <td className="py-3 px-3">
-                        <input
-                          type="checkbox"
-                          checked={p.selected}
-                          disabled={p.newTransactionsCount === 0}
-                          onChange={(e) =>
-                            togglePortfolioSelection(p.portfolioKey, e.target.checked)
-                          }
-                          aria-label={`Include ${p.schemeName} folio ${p.folioNumber}`}
-                          className="rounded border-slate-300 text-teal-700"
-                        />
-                      </td>
-                      <td className="py-3 px-3 max-w-sm">
-                        <div className="font-medium text-slate-900 dark:text-slate-100">
-                          {p.schemeName}
-                        </div>
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
-                          {p.fundHouse} · Folio <span className="font-mono">{p.folioNumber}</span>
-                          {p.isin ? ` · ${p.isin}` : ''}
-                        </div>
-                      </td>
-                      <td className="py-3 px-3">
-                        <select
-                          aria-label={`Asset type for ${p.schemeName}`}
-                          value={p.fundType}
-                          onChange={(e) =>
-                            updatePortfolioFundType(p.portfolioKey, e.target.value as FundType)
-                          }
-                          className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 text-xs text-slate-900 dark:text-slate-100"
-                        >
-                          {(['EQUITY', 'DEBT', 'LIQUID', 'FD', 'EPF', 'PPF'] as FundType[]).map(
-                            (ft) => (
-                              <option key={ft} value={ft}>
-                                {ft}
-                              </option>
-                            )
-                          )}
-                        </select>
-                      </td>
-                      <td className="py-3 px-3 text-right whitespace-nowrap">
-                        <div className="font-mono font-semibold tabular-nums text-slate-900 dark:text-slate-100">
-                          {formatINR(p.marketValue, currencyFormat)}
-                        </div>
-                        {p.valuationDate && (
-                          <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                            as of {p.valuationDate}
-                          </div>
-                        )}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300 whitespace-nowrap">
-                        {formatINR(p.costValue, currencyFormat)}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
-                        <div className="text-slate-900 dark:text-slate-100">
-                          {p.closingUnits.toLocaleString('en-IN', {
-                            minimumFractionDigits: 3,
-                            maximumFractionDigits: 3,
-                          })}
-                        </div>
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                          NAV ₹{p.latestNav.toFixed(2)}
-                        </div>
-                      </td>
-                      <td className="py-3 px-3 text-right whitespace-nowrap tabular-nums">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setPortfolioFilter(p.portfolioKey);
-                            setTxTableExpanded(true);
-                          }}
-                          className="text-teal-700 dark:text-teal-400 hover:underline font-medium"
-                        >
-                          {p.inflowsCount} in · {p.outflowsCount} out
-                        </button>
-                        {p.duplicatesCount > 0 && (
-                          <div className="text-[11px] text-amber-700 dark:text-amber-400">
-                            {p.duplicatesCount} already in ledger
-                          </div>
-                        )}
-                      </td>
-                      <td className="py-3 px-3 min-w-[230px]">
-                        <select
-                          aria-label={`Tag goal for ${p.schemeName} folio ${p.folioNumber}`}
-                          value={p.assignedGoalId}
-                          disabled={!p.selected}
-                          onChange={(e) => {
-                            if (e.target.value === '__CREATE_NEW__') {
-                              setQuickGoalTargetPortfolioKey(p.portfolioKey);
-                              setShowQuickGoal(true);
-                              return;
+          {/* Portfolio-Level Goal Assignment Table on Mint */}
+          <section className="poster-band bg-[var(--mint)] text-[var(--ink)]">
+            <h3 className="poster-section-title mb-4">EXTRACTED PORTFOLIOS</h3>
+            <div className="overflow-x-auto border-t-[3px] border-[var(--ink)]">
+              <table className="w-full text-left border-collapse text-xs min-w-[880px]">
+                <thead>
+                  <tr className="border-b-[3px] border-[var(--ink)] font-mono uppercase">
+                    <th className="py-3 pr-2 w-10">INC</th>
+                    <th className="py-3 px-3">FOLIO &amp; SCHEME</th>
+                    <th className="py-3 px-3">TYPE</th>
+                    <th className="py-3 px-3 text-right">MARKET VALUE</th>
+                    <th className="py-3 px-3 text-right">COST VALUE</th>
+                    <th className="py-3 px-3 text-right">UNITS / NAV</th>
+                    <th className="py-3 px-3 text-right">TXNS</th>
+                    <th className="py-3 pl-3">TAG TO GOAL</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {portfolios.map((p) => {
+                    const needsGoal = p.selected && p.hasAmount && !p.assignedGoalId;
+                    return (
+                      <tr
+                        key={p.portfolioKey}
+                        className={`border-b-2 border-[var(--ink)] ${
+                          needsGoal ? 'bg-[var(--yellow)]' : ''
+                        }`}
+                      >
+                        <td className="py-3 pr-2">
+                          <input
+                            type="checkbox"
+                            checked={p.selected}
+                            disabled={p.newTransactionsCount === 0}
+                            onChange={(e) =>
+                              togglePortfolioSelection(p.portfolioKey, e.target.checked)
                             }
-                            assignPortfolioGoal(p.portfolioKey, e.target.value);
-                          }}
-                          className={`w-full rounded-lg border px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-teal-600 ${
-                            needsGoal
-                              ? 'border-amber-500 dark:border-amber-500 bg-white dark:bg-slate-950 text-amber-900 dark:text-amber-200 font-medium'
-                              : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100'
-                          }`}
-                        >
-                          <option value="">— Select Goal to tag —</option>
-                          {goals.map((g) => (
-                            <option key={g._id} value={g._id}>
-                              {g.name} ({g.targetYear})
-                            </option>
-                          ))}
-                          <option value="__CREATE_NEW__">+ Create new Goal...</option>
-                        </select>
-                        <div className="text-[11px] mt-1">
-                          {needsGoal ? (
-                            <span className="text-amber-700 dark:text-amber-400 font-medium">
-                              Required — choose which Goal owns this folio
-                            </span>
-                          ) : p.assignedGoalId ? (
-                            <span className="text-emerald-700 dark:text-emerald-400">
-                              {p.mappingSource === 'FOLIO_MAP' ? 'Tagged to Goal' : 'Ready'}
-                            </span>
-                          ) : (
-                            <span className="text-slate-400">Excluded from import</span>
+                            aria-label={`Include ${p.schemeName} folio ${p.folioNumber}`}
+                            className="w-4 h-4 accent-[var(--ink)]"
+                          />
+                        </td>
+                        <td className="py-3 px-3 max-w-sm">
+                          <div className="font-extrabold text-sm">{p.schemeName}</div>
+                          <div className="font-mono text-[11px] mt-0.5 tabular-nums">
+                            {p.fundHouse} · {p.folioNumber}
+                            {p.isin ? ` · ${p.isin}` : ''}
+                          </div>
+                        </td>
+                        <td className="py-3 px-3">
+                          <select
+                            aria-label={`Asset type for ${p.schemeName}`}
+                            value={p.fundType}
+                            onChange={(e) =>
+                              updatePortfolioFundType(p.portfolioKey, e.target.value as FundType)
+                            }
+                            className="border-2 border-[var(--ink)] bg-[var(--paper)] px-2 py-1 font-mono text-xs uppercase"
+                          >
+                            {(['EQUITY', 'DEBT', 'LIQUID', 'FD', 'EPF', 'PPF'] as FundType[]).map(
+                              (ft) => (
+                                <option key={ft} value={ft}>
+                                  {ft}
+                                </option>
+                              )
+                            )}
+                          </select>
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
+                          <div className="font-extrabold text-sm">
+                            {formatINR(p.marketValue, currencyFormat)}
+                          </div>
+                          {p.valuationDate && (
+                            <div className="text-[11px]">AS OF {p.valuationDate}</div>
                           )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </section>
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
+                          {formatINR(p.costValue, currencyFormat)}
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
+                          <div>
+                            {p.closingUnits.toLocaleString('en-IN', {
+                              minimumFractionDigits: 3,
+                              maximumFractionDigits: 3,
+                            })}
+                          </div>
+                          <div className="text-[11px]">NAV ₹{p.latestNav.toFixed(2)}</div>
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPortfolioFilter(p.portfolioKey);
+                              setTxTableExpanded(true);
+                            }}
+                            className="font-extrabold underline"
+                          >
+                            {p.inflowsCount} IN · {p.outflowsCount} OUT
+                          </button>
+                          {p.duplicatesCount > 0 && (
+                            <div className="text-[11px]">{p.duplicatesCount} DUP</div>
+                          )}
+                        </td>
+                        <td className="py-3 pl-3 min-w-[230px]">
+                          <select
+                            aria-label={`Tag goal for ${p.schemeName} folio ${p.folioNumber}`}
+                            value={p.assignedGoalId}
+                            disabled={!p.selected}
+                            onChange={(e) => {
+                              if (e.target.value === '__CREATE_NEW__') {
+                                setQuickGoalTargetPortfolioKey(p.portfolioKey);
+                                setShowQuickGoal(true);
+                                return;
+                              }
+                              assignPortfolioGoal(p.portfolioKey, e.target.value);
+                            }}
+                            className="poster-input w-full px-2.5 py-1.5 text-xs font-mono"
+                          >
+                            <option value="">— SELECT GOAL —</option>
+                            {goals.map((g) => (
+                              <option key={g._id} value={g._id}>
+                                {g.name} ({g.targetYear})
+                              </option>
+                            ))}
+                            <option value="__CREATE_NEW__">+ CREATE NEW GOAL...</option>
+                          </select>
+                          <div className="font-mono text-[11px] mt-1 uppercase">
+                            {needsGoal ? (
+                              <span className="text-[var(--loss)] font-extrabold">
+                                ▼ REQUIRED — CHOOSE GOAL
+                              </span>
+                            ) : p.assignedGoalId ? (
+                              <span className="text-[var(--gain)] font-extrabold">▲ TAGGED</span>
+                            ) : (
+                              <span>EXCLUDED</span>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </>
       )}
 
-      {/* Step 3: Detailed Transaction Ledger Verification */}
+      {/* BAND 4: DETAILED TRANSACTIONS TABLE (PAPER) */}
       {rows.length > 0 && (
-        <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
-          <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <section className="poster-band bg-[var(--paper)] text-[var(--ink)]">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
             <button
               type="button"
               onClick={() => setTxTableExpanded((v) => !v)}
               className="flex items-center gap-2 text-left"
             >
-              {txTableExpanded ? (
-                <ChevronUp className="w-4 h-4 text-slate-500" />
-              ) : (
-                <ChevronDown className="w-4 h-4 text-slate-500" />
-              )}
-              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
-                Transactions ({filteredRows.length} / {rows.length})
+              {txTableExpanded ? <ChevronUp className="w-5 h-5" /> : <ChevronDown className="w-5 h-5" />}
+              <h2 className="poster-section-title">
+                TRANSACTIONS ({filteredRows.length} / {rows.length})
               </h2>
             </button>
 
             <div className="flex items-center gap-2">
-              <label
-                htmlFor="portfolio-tx-filter"
-                className="text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap"
-              >
-                Filter Portfolio:
+              <label htmlFor="portfolio-tx-filter" className="font-mono text-xs uppercase">
+                FILTER
               </label>
               <select
                 id="portfolio-tx-filter"
@@ -974,12 +909,12 @@ export function CamsImportView({
                   setPortfolioFilter(e.target.value);
                   setTxTableExpanded(true);
                 }}
-                className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 max-w-[260px]"
+                className="poster-input px-2.5 py-1.5 text-xs font-mono max-w-[260px]"
               >
-                <option value="ALL">All Portfolios ({rows.length} rows)</option>
+                <option value="ALL">ALL PORTFOLIOS ({rows.length})</option>
                 {portfolios.map((p) => (
                   <option key={p.portfolioKey} value={p.portfolioKey}>
-                    {p.schemeName} · Folio {p.folioNumber}
+                    {p.schemeName} · {p.folioNumber}
                   </option>
                 ))}
               </select>
@@ -987,11 +922,11 @@ export function CamsImportView({
           </div>
 
           {txTableExpanded && (
-            <div className="overflow-x-auto max-h-[540px] overflow-y-auto">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead className="sticky top-0 z-10">
-                  <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-400">
-                    <th className="py-2.5 px-3 w-10">
+            <div className="overflow-x-auto max-h-[540px] border-t-[3px] border-[var(--ink)]">
+              <table className="w-full text-left border-collapse text-xs min-w-[900px]">
+                <thead className="sticky top-0 z-10 bg-[var(--paper)]">
+                  <tr className="border-b-[3px] border-[var(--ink)] font-mono uppercase">
+                    <th className="py-3 pr-2 w-10">
                       <input
                         type="checkbox"
                         aria-label="Toggle all valid rows"
@@ -1002,54 +937,48 @@ export function CamsImportView({
                             .every((r) => r.selected)
                         }
                         onChange={(e) => toggleAllNonDuplicate(e.target.checked)}
-                        className="rounded border-slate-300 text-teal-700"
+                        className="w-4 h-4 accent-[var(--ink)]"
                       />
                     </th>
-                    <th className="py-2.5 px-3 font-medium">Date</th>
-                    <th className="py-2.5 px-3 font-medium">Scheme & Folio</th>
-                    <th className="py-2.5 px-3 font-medium">Tx Type / Route</th>
-                    <th className="py-2.5 px-3 font-medium">Assigned Goal</th>
-                    <th className="py-2.5 px-3 font-medium text-right">Amount (₹)</th>
-                    <th className="py-2.5 px-3 font-medium text-right">Units</th>
-                    <th className="py-2.5 px-3 font-medium text-right">NAV</th>
-                    <th className="py-2.5 px-3 font-medium">Status</th>
+                    <th className="py-3 px-3">DATE</th>
+                    <th className="py-3 px-3">SCHEME &amp; FOLIO</th>
+                    <th className="py-3 px-3">TX TYPE / ROUTE</th>
+                    <th className="py-3 px-3">ASSIGNED GOAL</th>
+                    <th className="py-3 px-3 text-right">AMOUNT (₹)</th>
+                    <th className="py-3 px-3 text-right">UNITS</th>
+                    <th className="py-3 px-3 text-right">NAV</th>
+                    <th className="py-3 pl-3">STATUS</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                <tbody>
                   {filteredRows.map((row) => (
                     <tr
                       key={row.tempId}
-                      className={`${
-                        row.isDuplicate || row.targetCollection === 'ignore'
-                          ? 'bg-slate-50/70 dark:bg-slate-950/40 text-slate-500 dark:text-slate-500'
-                          : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                      className={`border-b-2 border-[var(--ink)] ${
+                        row.isDuplicate || row.targetCollection === 'ignore' ? 'opacity-60' : ''
                       }`}
                     >
-                      <td className="py-2 px-3">
+                      <td className="py-2.5 pr-2">
                         <input
                           type="checkbox"
                           checked={row.selected}
                           disabled={row.targetCollection === 'ignore'}
                           onChange={(e) => updateRow(row.tempId, { selected: e.target.checked })}
-                          className="rounded border-slate-300 text-teal-700"
+                          className="w-4 h-4 accent-[var(--ink)]"
                         />
                       </td>
-                      <td className="py-2 px-3 font-mono tabular-nums whitespace-nowrap text-slate-900 dark:text-slate-100">
+                      <td className="py-2.5 px-3 font-mono tabular-nums whitespace-nowrap">
                         {row.date}
                       </td>
-                      <td className="py-2 px-3 max-w-xs">
-                        <div className="font-medium text-slate-900 dark:text-slate-100 truncate">
-                          {row.schemeName}
-                        </div>
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                          Folio {row.folioNumber}
+                      <td className="py-2.5 px-3 max-w-xs">
+                        <div className="font-extrabold truncate">{row.schemeName}</div>
+                        <div className="font-mono text-[11px] truncate">
+                          FOLIO {row.folioNumber}
                           {row.description ? ` · ${row.description}` : ''}
                         </div>
                       </td>
-                      <td className="py-2 px-3 whitespace-nowrap">
-                        <div className="font-medium text-slate-800 dark:text-slate-200">
-                          {row.transactionType}
-                        </div>
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        <div className="font-mono font-extrabold">{row.transactionType}</div>
                         <select
                           aria-label="Route collection"
                           value={row.targetCollection}
@@ -1063,27 +992,23 @@ export function CamsImportView({
                               selected: targetCollection !== 'ignore' && !row.isDuplicate,
                             });
                           }}
-                          className="mt-0.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-1.5 py-0.5 text-[11px] text-slate-700 dark:text-slate-300"
+                          className="mt-1 border-2 border-[var(--ink)] bg-[var(--paper)] px-1.5 py-0.5 font-mono text-[11px]"
                         >
-                          <option value="investments">→ investments</option>
-                          <option value="redemptions">→ redemptions</option>
-                          <option value="ignore">Skip / Info</option>
+                          <option value="investments">→ INVESTMENTS</option>
+                          <option value="redemptions">→ REDEMPTIONS</option>
+                          <option value="ignore">SKIP / INFO</option>
                         </select>
                       </td>
-                      <td className="py-2 px-3">
+                      <td className="py-2.5 px-3">
                         <select
                           aria-label="Assign goal"
                           value={row.suggestedGoalId}
                           onChange={(e) =>
                             updateRow(row.tempId, { suggestedGoalId: e.target.value })
                           }
-                          className={`rounded border px-2 py-1 text-xs max-w-[170px] ${
-                            row.selected && !row.suggestedGoalId
-                              ? 'border-amber-500 bg-amber-50/40 dark:bg-amber-950/20 text-amber-900 dark:text-amber-200'
-                              : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100'
-                          }`}
+                          className="border-2 border-[var(--ink)] bg-[var(--paper)] px-2 py-1 text-xs font-mono max-w-[170px]"
                         >
-                          <option value="">— Select Goal —</option>
+                          <option value="">— SELECT GOAL —</option>
                           {goals.map((g) => (
                             <option key={g._id} value={g._id}>
                               {g.name}
@@ -1091,7 +1016,7 @@ export function CamsImportView({
                           ))}
                         </select>
                       </td>
-                      <td className="py-2 px-3 text-right font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                      <td className="py-2.5 px-3 text-right font-mono tabular-nums">
                         <input
                           type="number"
                           step="0.01"
@@ -1099,32 +1024,24 @@ export function CamsImportView({
                           onChange={(e) =>
                             updateRow(row.tempId, { amount: Number(e.target.value) || 0 })
                           }
-                          className="w-24 text-right rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-1.5 py-1 font-mono text-xs tabular-nums"
+                          className="w-24 text-right border-2 border-[var(--ink)] bg-[var(--paper)] px-1.5 py-1 font-mono text-xs tabular-nums"
                         />
                       </td>
-                      <td className="py-2 px-3 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300">
+                      <td className="py-2.5 px-3 text-right font-mono tabular-nums">
                         {row.units.toFixed(4)}
                       </td>
-                      <td className="py-2 px-3 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300">
+                      <td className="py-2.5 px-3 text-right font-mono tabular-nums">
                         {row.nav.toFixed(2)}
                       </td>
-                      <td className="py-2 px-3 whitespace-nowrap">
+                      <td className="py-2.5 pl-3 font-mono uppercase whitespace-nowrap font-extrabold">
                         {row.isDuplicate ? (
-                          <span className="text-amber-700 dark:text-amber-400 font-medium">
-                            Duplicate · Skipped
-                          </span>
+                          <span>DUP · SKIPPED</span>
                         ) : row.targetCollection === 'ignore' ? (
-                          <span className="text-slate-500 dark:text-slate-400">
-                            Info · Excluded
-                          </span>
+                          <span>INFO · SKIPPED</span>
                         ) : !row.suggestedGoalId ? (
-                          <span className="text-amber-700 dark:text-amber-400 font-medium">
-                            Needs Goal
-                          </span>
+                          <span className="text-[var(--loss)]">▼ NEEDS GOAL</span>
                         ) : (
-                          <span className="text-emerald-700 dark:text-emerald-400 font-medium">
-                            Ready
-                          </span>
+                          <span className="text-[var(--gain)]">▲ READY</span>
                         )}
                       </td>
                     </tr>
@@ -1136,20 +1053,37 @@ export function CamsImportView({
         </section>
       )}
 
+      {/* Empty State Info Band on Mint */}
       {portfolios.length === 0 && rows.length === 0 && !extracting && (
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 flex items-start gap-4">
-          <FileText className="w-5 h-5 text-teal-700 dark:text-teal-400 shrink-0 mt-0.5" />
-          <div className="text-sm text-slate-600 dark:text-slate-400 space-y-1">
-            <p className="font-medium text-slate-900 dark:text-slate-100">
-              How CAMS AI Extraction protects your ledger
-            </p>
-            <p>
-              1. Password-protected digital CAS PDFs and flattened/printed PDFs are parsed cleanly in memory across multi-page scheme continuations.
-              2. Every extracted folio with an active balance asks you which Goal to tag before importing, automatically syncing closing NAV valuations.
-              3. Approved rows are deduplicated against your ledger and committed atomically across investments, redemptions, holdings, and folio rules.
-            </p>
-          </div>
-        </div>
+        <section className="poster-band bg-[var(--mint)] text-[var(--ink)]">
+          <h2 className="poster-section-title mb-4">HOW EXTRACTION WORKS</h2>
+          <ol className="grid grid-cols-1 md:grid-cols-3 gap-6 border-t-[3px] border-[var(--ink)] pt-4">
+            <li className="space-y-1">
+              <span className="poster-display text-3xl block">01</span>
+              <p className="font-extrabold uppercase text-sm">DECRYPT IN MEMORY</p>
+              <p className="font-mono text-xs">
+                PASSWORD-PROTECTED DIGITAL &amp; FLATTENED CAS PDFS ARE PARSED ACROSS MULTI-PAGE
+                SCHEME CONTINUATIONS.
+              </p>
+            </li>
+            <li className="space-y-1">
+              <span className="poster-display text-3xl block">02</span>
+              <p className="font-extrabold uppercase text-sm">TAG EACH FOLIO TO A GOAL</p>
+              <p className="font-mono text-xs">
+                EVERY FOLIO WITH AN ACTIVE BALANCE PROMPTS FOR GOAL TAGGING AND SYNCS CLOSING NAV
+                VALUATIONS.
+              </p>
+            </li>
+            <li className="space-y-1">
+              <span className="poster-display text-3xl block">03</span>
+              <p className="font-extrabold uppercase text-sm">ATOMIC DEDUPED IMPORT</p>
+              <p className="font-mono text-xs">
+                APPROVED ROWS ARE DEDUPLICATED AGAINST YOUR LEDGER AND SAVED ACROSS INVESTMENTS,
+                REDEMPTIONS, AND FOLIO RULES.
+              </p>
+            </li>
+          </ol>
+        </section>
       )}
     </div>
   );

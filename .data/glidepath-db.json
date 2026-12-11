@@ -1,0 +1,16 @@
+{
+  "goals": [],
+  "investments": [],
+  "redemptions": [],
+  "holdings": [],
+  "folioGoalMappings": [],
+  "portfolioSnapshots": [],
+  "userSettings": {
+    "_id": "default-settings",
+    "currencyFormat": "COMPACT",
+    "defaultDriftThreshold": 5,
+    "preferredModel": "gemini-4-hydrogen",
+    "theme": "light",
+    "updatedAt": "2026-12-11T16:04:47.148Z"
+  }
+}
