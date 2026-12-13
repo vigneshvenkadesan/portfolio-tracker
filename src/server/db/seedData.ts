@@ -5,6 +5,7 @@ import type {
   InvestmentDoc,
   PortfolioSnapshotDoc,
   RedemptionDoc,
+  SipScheduleDoc,
   UserSettingsDoc,
 } from '../../shared/types.ts';
 
@@ -15,6 +16,7 @@ export interface FullStoreState {
   holdings: HoldingDoc[];
   folioGoalMappings: FolioGoalMappingDoc[];
   portfolioSnapshots: PortfolioSnapshotDoc[];
+  sipSchedules: SipScheduleDoc[];
   userSettings: UserSettingsDoc;
 }
 
@@ -26,8 +28,10 @@ export function createEmptyState(): FullStoreState {
     holdings: [],
     folioGoalMappings: [],
     portfolioSnapshots: [],
+    sipSchedules: [],
     userSettings: {
       _id: 'default-settings',
+      ownerId: 'primary-owner',
       currencyFormat: 'COMPACT',
       defaultDriftThreshold: 5,
       preferredModel: 'gemini-4-hydrogen',

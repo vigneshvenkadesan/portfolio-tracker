@@ -16,6 +16,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import { isExecutedInvestment } from '../../shared/financeEngine.ts';
 import { formatINR, formatPercent } from '../../shared/formatters.ts';
 import type {
   ComputedHolding,
@@ -44,6 +45,7 @@ interface DashboardViewProps {
   onOpenNewGoal: () => void;
   onNavigateCams: () => void;
   onNavigateReview?: () => void;
+  onNavigateSips?: () => void;
   onRefresh: () => Promise<void>;
 }
 
@@ -57,6 +59,7 @@ export function DashboardView({
   onOpenNewGoal,
   onNavigateCams,
   onNavigateReview,
+  onNavigateSips,
   onRefresh,
 }: DashboardViewProps) {
   const [searchQuery, setSearchQuery] = useState('');
@@ -175,9 +178,10 @@ export function DashboardView({
       return points;
     }
 
-    // Fallback when no snapshots exist yet: derive yearly cumulative invested from ledger
+    // Fallback when no snapshots exist yet: derive yearly cumulative invested from executed ledger
     const byYear = new Map<number, number>();
     for (const inv of investments) {
+      if (!isExecutedInvestment(inv)) continue;
       const y = Number(inv.date.slice(0, 4));
       if (Number.isFinite(y)) {
         byYear.set(y, (byYear.get(y) ?? 0) + inv.amount);
@@ -666,11 +670,46 @@ export function DashboardView({
             <div className="flex items-baseline justify-between gap-2 mb-4">
               <h2 className="poster-section-title">FIX THESE</h2>
               <span className="font-mono text-xs uppercase">
-                {insights.length} {insights.length === 1 ? 'ITEM' : 'ITEMS'}
+                {insights.length + ((dashboard.pendingScheduledSipCount ?? 0) > 0 ? 1 : 0)}{' '}
+                {insights.length + ((dashboard.pendingScheduledSipCount ?? 0) > 0 ? 1 : 0) === 1
+                  ? 'ITEM'
+                  : 'ITEMS'}
               </span>
             </div>
 
-            {insights.length === 0 ? (
+            {(dashboard.pendingScheduledSipCount ?? 0) > 0 && (
+              <div className="border-t-[3px] border-[var(--ink)] py-4 border-b-2 border-[var(--ink)] flex items-start gap-3">
+                <span className="poster-display text-2xl leading-none shrink-0 tabular-nums">
+                  00
+                </span>
+                <div className="flex-1 min-w-0">
+                  <div className="font-mono text-[11px] uppercase tracking-wider text-[var(--loss)] font-extrabold">
+                    ▲ PENDING SIPS
+                  </div>
+                  <h3 className="mt-0.5 font-extrabold text-sm sm:text-base leading-snug">
+                    {dashboard.pendingScheduledSipCount} Scheduled SIP
+                    {dashboard.pendingScheduledSipCount === 1 ? '' : 's'} awaiting confirmation
+                  </h3>
+                  <p className="mt-1 font-mono text-xs tabular-nums">
+                    NOT COUNTED AS INVESTED UNTIL CONFIRMED EXECUTED
+                  </p>
+                  {onNavigateSips && (
+                    <div className="mt-2.5 flex justify-end">
+                      <button
+                        type="button"
+                        onClick={onNavigateSips}
+                        className="inline-flex items-center gap-1 min-h-[38px] px-3 border-2 border-[var(--ink)] bg-[var(--paper)] hover:bg-[var(--lime)] text-xs font-extrabold uppercase"
+                      >
+                        REVIEW SIPS
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {insights.length === 0 && (dashboard.pendingScheduledSipCount ?? 0) === 0 ? (
               <div className="border-t-[3px] border-[var(--ink)] pt-4 space-y-3">
                 <p className="font-extrabold text-base">ALL GOALS ARE ON TRACK.</p>
                 <p className="font-mono text-xs">

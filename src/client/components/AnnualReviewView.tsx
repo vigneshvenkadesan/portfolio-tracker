@@ -8,6 +8,7 @@ import {
   ChevronRight,
   RefreshCw,
   Save,
+  SlidersHorizontal,
   Trash2,
   X,
 } from 'lucide-react';
@@ -21,7 +22,12 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { calculateGoalProjection, getStepUpForYear } from '../../shared/financeEngine.ts';
+import {
+  calculateGoalProjection,
+  getStepUpForYear,
+  isExecutedInvestment,
+  reconstructOriginalGoal,
+} from '../../shared/financeEngine.ts';
 import { formatDateShort, formatINR, formatPercent } from '../../shared/formatters.ts';
 import type {
   CurrencyFormat,
@@ -32,6 +38,7 @@ import type {
 } from '../../shared/types.ts';
 import { api } from '../api.ts';
 import { GoalIllustration, getGoalMotifKind } from './GoalVisuals.tsx';
+import { SipModifyModal } from './SipModifyModal.tsx';
 
 interface AnnualReviewViewProps {
   goals: GoalDoc[];
@@ -46,6 +53,8 @@ interface AnnualReviewViewProps {
 interface DraftActual {
   equity: string;
   debt: string;
+  nextYearSip: string;
+  nextYearEquityPct: string;
 }
 
 export function AnnualReviewView({
@@ -61,6 +70,7 @@ export function AnnualReviewView({
   const [reviewYear, setReviewYear] = useState<number>(currentYear);
   const [drafts, setDrafts] = useState<Record<string, DraftActual>>({});
   const [savingGoalId, setSavingGoalId] = useState<string | null>(null);
+  const [sipModalGoal, setSipModalGoal] = useState<GoalDoc | null>(null);
   const [syncingAll, setSyncingAll] = useState(false);
   const [bannerMessage, setBannerMessage] = useState<string | null>(null);
 
@@ -87,6 +97,7 @@ export function AnnualReviewView({
   const inflowsByGoal = useMemo(() => {
     const map = new Map<string, Record<number, number>>();
     for (const inv of investments) {
+      if (!isExecutedInvestment(inv)) continue;
       const y = Number(inv.date.slice(0, 4));
       if (!Number.isFinite(y)) continue;
       let goalMap = map.get(inv.goalId);
@@ -109,19 +120,35 @@ export function AnnualReviewView({
       const summary = summaryMap.get(goal._id);
       const liveEquity = Math.round(summary?.equityValue ?? 0);
       const liveDebt = Math.round(summary?.debtValue ?? 0);
+      const goalInflows = inflowsByGoal.get(goal._id) ?? {};
       const projection = calculateGoalProjection({
         goal,
-        actualAnnualInflowsByYear: inflowsByGoal.get(goal._id) ?? {},
+        actualAnnualInflowsByYear: goalInflows,
+        actualEquityValue: liveEquity,
+        actualDebtValue: liveDebt,
+        currentYear,
+      });
+
+      const origGoal = reconstructOriginalGoal(goal);
+      const origProjection = calculateGoalProjection({
+        goal: origGoal,
+        actualAnnualInflowsByYear: goalInflows,
         actualEquityValue: liveEquity,
         actualDebtValue: liveDebt,
         currentYear,
       });
 
       const glideEntry = goal.glidePath.find((e) => e.year === reviewYear) ?? null;
+      const nextGlideEntry = goal.glidePath.find((e) => e.year === reviewYear + 1) ?? null;
       const reviewRow =
         projection.rows.find((r) => r.year === reviewYear) ??
         projection.rows[projection.rows.length - 1];
       const nextRow = projection.rows.find((r) => r.year === reviewYear + 1) ?? null;
+      const origNextRow = origProjection.rows.find((r) => r.year === reviewYear + 1) ?? null;
+
+      const actualPrevYearInflow = Math.round(goalInflows[reviewYear] ?? 0);
+      const plannedPrevYearAnnualSip = Math.round(reviewRow?.plannedYearlySip ?? 0);
+      const sipVarianceAnnual = actualPrevYearInflow - plannedPrevYearAnnualSip;
 
       const hasSavedActual =
         glideEntry !== null &&
@@ -141,18 +168,33 @@ export function AnnualReviewView({
           ? liveDebt
           : 0;
 
+      const baseNextYearSip =
+        nextRow && nextRow.phase === 'ACCUMULATION' ? Math.round(nextRow.plannedMonthlySip) : 0;
+      const baseNextYearEquityPct =
+        nextGlideEntry?.equityPercent ?? nextRow?.targetEquityPercent ?? reviewRow?.targetEquityPercent ?? 60;
+
       return {
         goal,
         motif: getGoalMotifKind(goal.type, goal.name),
         projection,
         glideEntry,
+        nextGlideEntry,
         reviewRow,
         nextRow,
+        origNextYearMonthlySip:
+          origNextRow && origNextRow.phase === 'ACCUMULATION'
+            ? Math.round(origNextRow.plannedMonthlySip)
+            : baseNextYearSip,
+        actualPrevYearInflow,
+        plannedPrevYearAnnualSip,
+        sipVarianceAnnual,
         liveEquity,
         liveDebt,
         hasSavedActual,
         baseEquity,
         baseDebt,
+        baseNextYearSip,
+        baseNextYearEquityPct,
       };
     });
   }, [goals, summaryMap, inflowsByGoal, currentYear, reviewYear]);
@@ -169,6 +211,8 @@ export function AnnualReviewView({
           item.hasSavedActual || (reviewYear === currentYear && item.baseDebt > 0)
             ? String(item.baseDebt)
             : '',
+        nextYearSip: item.baseNextYearSip > 0 ? String(item.baseNextYearSip) : '0',
+        nextYearEquityPct: String(item.baseNextYearEquityPct),
       };
     }
     setDrafts(nextDrafts);
@@ -227,26 +271,58 @@ export function AnnualReviewView({
     };
   }, [goalReviews, drafts]);
 
-  const handleSaveGoalActuals = async (goal: GoalDoc, eqValue: number, debtValue: number) => {
+  const handleSaveGoalReviewAndPlan = async (
+    goal: GoalDoc,
+    eqValue: number,
+    debtValue: number,
+    nextYearSipValue: number,
+    baseNextYearSip: number,
+    nextYearEqPct: number,
+    baseNextYearEqPct: number
+  ) => {
     setSavingGoalId(goal._id);
     setBannerMessage(null);
     try {
-      const existsInGlide = goal.glidePath.some((e) => e.year === reviewYear);
-      const updatedGlidePath = existsInGlide
-        ? goal.glidePath.map((entry) =>
-            entry.year === reviewYear
-              ? {
-                  ...entry,
-                  actualInvestedEquity: Math.max(0, Math.round(eqValue)),
-                  actualInvestedDebt: Math.max(0, Math.round(debtValue)),
-                }
-              : entry
-          )
-        : goal.glidePath;
+      const clampedEqPct = Math.max(0, Math.min(100, Math.round(nextYearEqPct)));
+      const updatedGlidePath = goal.glidePath.map((entry) => {
+        if (entry.year === reviewYear) {
+          return {
+            ...entry,
+            actualInvestedEquity: Math.max(0, Math.round(eqValue)),
+            actualInvestedDebt: Math.max(0, Math.round(debtValue)),
+          };
+        }
+        if (entry.year === reviewYear + 1 && clampedEqPct !== baseNextYearEqPct) {
+          return {
+            ...entry,
+            equityPercent: clampedEqPct,
+            debtPercent: 100 - clampedEqPct,
+          };
+        }
+        return entry;
+      });
 
       await api.updateGoal(goal._id, { glidePath: updatedGlidePath });
+
+      const sipChanged =
+        nextYearSipValue >= 0 && Math.round(nextYearSipValue) !== Math.round(baseNextYearSip);
+      if (sipChanged) {
+        await api.modifyGoalSip(goal._id, {
+          action: 'MODIFY',
+          newMonthlySip: Math.max(0, Math.round(nextYearSipValue)),
+          effectiveDate: `${reviewYear + 1}-04-01`,
+          applyForwardYears: true,
+          strategyChosen: 'ADJUST_TARGET',
+          reason: `FY ${reviewYear + 1} Annual Review SIP adjustment (${formatINR(baseNextYearSip, 'FULL')} → ${formatINR(nextYearSipValue, 'FULL')}/mo)`,
+        });
+      }
+
       await onRefresh();
-      setBannerMessage(`SAVED ${reviewYear} EQUITY & DEBT BALANCES FOR ${goal.name.toUpperCase()}.`);
+      setBannerMessage(
+        sipChanged
+          ? `SAVED ${reviewYear} ACTUALS & REVISED ${reviewYear + 1} SIP (${formatINR(nextYearSipValue, 'FULL')}/MO) FOR ${goal.name.toUpperCase()}.`
+          : `SAVED ${reviewYear} REBALANCING REVIEW FOR ${goal.name.toUpperCase()}.`
+      );
     } finally {
       setSavingGoalId(null);
     }
@@ -456,9 +532,20 @@ export function AnnualReviewView({
             {goalReviews.map((item) => {
               const { goal, motif, reviewRow, nextRow, glideEntry, liveEquity, liveDebt, hasSavedActual } =
                 item;
-              const draft = drafts[goal._id] ?? { equity: '', debt: '' };
+              const draft = drafts[goal._id] ?? {
+                equity: '',
+                debt: '',
+                nextYearSip: String(item.baseNextYearSip),
+                nextYearEquityPct: String(item.baseNextYearEquityPct),
+              };
               const draftEq = draft.equity === '' ? 0 : Math.max(0, Number(draft.equity) || 0);
               const draftDebt = draft.debt === '' ? 0 : Math.max(0, Number(draft.debt) || 0);
+              const draftNextSip = Math.max(0, Math.round(Number(draft.nextYearSip) || 0));
+              const draftNextEqPct = Math.max(
+                0,
+                Math.min(100, Math.round(Number(draft.nextYearEquityPct) || 0))
+              );
+              const draftNextDebtPct = 100 - draftNextEqPct;
               const actualTotal = draftEq + draftDebt;
 
               const expectedTotal = reviewRow?.expectedTotalCorpus ?? 0;
@@ -481,23 +568,66 @@ export function AnnualReviewView({
               const shiftAbs = Math.abs(rebalanceShiftEq);
 
               const nextSip =
-                nextRow && nextRow.phase === 'ACCUMULATION' ? nextRow.plannedMonthlySip : 0;
+                nextRow && nextRow.phase === 'ACCUMULATION' ? draftNextSip : 0;
               const nextStepUp = getStepUpForYear(goal.stepUpSchedule, reviewYear + 1);
               let inflowTiltText = '';
               if (needsRebalance && nextSip > 0) {
                 const nextAnnualSip = nextSip * 12;
                 const nextYearTargetTotal = actualTotal + nextAnnualSip;
-                const nextEqTargetPct = nextRow?.targetEquityPercent ?? targetEqPct;
-                const desiredNextEq = (nextYearTargetTotal * nextEqTargetPct) / 100;
+                const desiredNextEq = (nextYearTargetTotal * draftNextEqPct) / 100;
                 const neededEqInflow = Math.max(0, Math.min(nextAnnualSip, desiredNextEq - draftEq));
                 const tiltEqMo = Math.round(neededEqInflow / 12);
                 const tiltDebtMo = Math.max(0, Math.round(nextSip - tiltEqMo));
                 inflowTiltText = `OR VIA ${reviewYear + 1} SIPS: ${formatINR(tiltEqMo, currencyFormat)}/MO EQ + ${formatINR(tiltDebtMo, currencyFormat)}/MO DT`;
               }
 
+              // Live preview of revised maturity corpus when nextYearSip or nextYearEquityPct changes
+              const sipEdited = nextRow?.phase === 'ACCUMULATION' && draftNextSip !== item.baseNextYearSip;
+              const allocEdited = draftNextEqPct !== item.baseNextYearEquityPct;
+              const revisedPreviewProjection =
+                sipEdited || allocEdited
+                  ? calculateGoalProjection({
+                      goal: {
+                        ...goal,
+                        glidePath: goal.glidePath.map((entry) => {
+                          if (entry.year === reviewYear + 1) {
+                            return {
+                              ...entry,
+                              equityPercent: draftNextEqPct,
+                              debtPercent: draftNextDebtPct,
+                              plannedMonthlySipOverride: sipEdited ? draftNextSip : entry.plannedMonthlySipOverride,
+                            };
+                          }
+                          if (sipEdited && entry.year > reviewYear + 1 && entry.year <= goal.targetYear) {
+                            const yrsDelta = entry.year - (reviewYear + 1);
+                            const stepPct = getStepUpForYear(goal.stepUpSchedule, entry.year) / 100;
+                            return {
+                              ...entry,
+                              plannedMonthlySipOverride: Math.round(
+                                draftNextSip * Math.pow(1 + stepPct, yrsDelta)
+                              ),
+                            };
+                          }
+                          return entry;
+                        }),
+                      },
+                      actualAnnualInflowsByYear: inflowsByGoal.get(goal._id) ?? {},
+                      actualEquityValue: draftEq > 0 ? draftEq : liveEquity,
+                      actualDebtValue: draftDebt > 0 ? draftDebt : liveDebt,
+                      currentYear,
+                    })
+                  : item.projection;
+
+              const nextEqMonthlySplit = Math.round((draftNextSip * draftNextEqPct) / 100);
+              const nextDebtMonthlySplit = Math.max(0, draftNextSip - nextEqMonthlySplit);
+              const sipShortfallInReviewYear =
+                item.plannedPrevYearAnnualSip > 0 && item.sipVarianceAnnual < -1000;
+
               const isDirty =
                 (hasSavedActual && (draftEq !== item.baseEquity || draftDebt !== item.baseDebt)) ||
-                (!hasSavedActual && (draft.equity !== '' || draft.debt !== ''));
+                (!hasSavedActual && (draft.equity !== '' || draft.debt !== '')) ||
+                sipEdited ||
+                allocEdited;
 
               return (
                 <article
@@ -544,14 +674,24 @@ export function AnnualReviewView({
                       </div>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => onSelectGoal(goal._id)}
-                      className="poster-btn-secondary self-start sm:self-center inline-flex items-center gap-1.5 px-3.5 text-xs uppercase whitespace-nowrap shrink-0"
-                    >
-                      OPEN PLAN
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setSipModalGoal(goal)}
+                        className="poster-btn-secondary inline-flex items-center gap-1.5 px-3.5 text-xs uppercase whitespace-nowrap"
+                      >
+                        <SlidersHorizontal className="w-3.5 h-3.5" />
+                        SIP MODIFIER
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onSelectGoal(goal._id)}
+                        className="poster-btn-secondary inline-flex items-center gap-1.5 px-3.5 text-xs uppercase whitespace-nowrap"
+                      >
+                        OPEN PLAN
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
 
                   {/* 3-Column Poster Grid */}
@@ -706,6 +846,7 @@ export function AnnualReviewView({
                                 setDrafts((prev) => ({
                                   ...prev,
                                   [goal._id]: {
+                                    ...(prev[goal._id] ?? draft),
                                     equity: String(liveEquity),
                                     debt: String(liveDebt),
                                   },
@@ -731,7 +872,7 @@ export function AnnualReviewView({
                               setDrafts((prev) => ({
                                 ...prev,
                                 [goal._id]: {
-                                  ...(prev[goal._id] ?? { equity: '', debt: '' }),
+                                  ...(prev[goal._id] ?? draft),
                                   equity: e.target.value,
                                 },
                               }))
@@ -751,7 +892,7 @@ export function AnnualReviewView({
                               setDrafts((prev) => ({
                                 ...prev,
                                 [goal._id]: {
-                                  ...(prev[goal._id] ?? { equity: '', debt: '' }),
+                                  ...(prev[goal._id] ?? draft),
                                   debt: e.target.value,
                                 },
                               }))
@@ -763,19 +904,24 @@ export function AnnualReviewView({
 
                       <div className="flex items-center justify-between gap-2 pt-1">
                         <div className="font-mono text-[11px] tabular-nums leading-tight">
-                          {nextRow && nextRow.phase === 'ACCUMULATION' ? (
-                            <>
-                              <strong>
-                                {reviewYear + 1} SIP: {formatINR(nextRow.plannedMonthlySip, currencyFormat)}/MO
-                              </strong>
-                              {nextStepUp > 0 && <span> (+{nextStepUp}%)</span>}
-                              <div>
-                                E {formatINR(nextRow.targetEquityMonthlySip, currencyFormat)} · D{' '}
-                                {formatINR(nextRow.targetDebtMonthlySip, currencyFormat)}
-                              </div>
-                            </>
+                          <strong>
+                            REVISED MATURITY ({goal.targetYear}):{' '}
+                            {formatINR(revisedPreviewProjection.projectedCorpusAtTarget, currencyFormat)}
+                          </strong>
+                          {sipEdited || allocEdited ? (
+                            <div className="text-[var(--gain)] font-extrabold">
+                              ▲ LIVE RECALCULATED
+                            </div>
                           ) : (
-                            <span>DRAWDOWN / DONE IN {reviewYear + 1}</span>
+                            <div>
+                              TARGET{' '}
+                              {formatINR(
+                                goal.type === 'RETIREMENT'
+                                  ? item.projection.requiredRetirementCorpus
+                                  : item.projection.inflatedTargetAtGoalYear,
+                                currencyFormat
+                              )}
+                            </div>
                           )}
                         </div>
 
@@ -783,7 +929,17 @@ export function AnnualReviewView({
                           <button
                             type="button"
                             disabled={savingGoalId === goal._id || (!isDirty && hasSavedActual)}
-                            onClick={() => handleSaveGoalActuals(goal, draftEq, draftDebt)}
+                            onClick={() =>
+                              handleSaveGoalReviewAndPlan(
+                                goal,
+                                draftEq,
+                                draftDebt,
+                                draftNextSip,
+                                item.baseNextYearSip,
+                                draftNextEqPct,
+                                item.baseNextYearEquityPct
+                              )
+                            }
                             className={`inline-flex items-center gap-1.5 px-3.5 text-xs uppercase whitespace-nowrap shrink-0 ${
                               isDirty || !hasSavedActual
                                 ? 'poster-btn-primary'
@@ -806,6 +962,125 @@ export function AnnualReviewView({
                           </button>
                         )}
                       </div>
+                    </div>
+                  </div>
+
+                  {/* Year-End SIP Adherence & Next-Year Flexible SIP Adjustment Strip */}
+                  <div className="grid grid-cols-1 lg:grid-cols-12 border-[3px] border-[var(--ink)] bg-[var(--lilac)]">
+                    {/* Prev Year SIP Adherence */}
+                    <div
+                      className={`lg:col-span-5 p-4 border-b-[3px] lg:border-b-0 lg:border-r-[3px] border-[var(--ink)] ${
+                        sipShortfallInReviewYear ? 'bg-[var(--yellow)]' : 'bg-[var(--lilac)]'
+                      }`}
+                    >
+                      <div className="font-mono text-[11px] uppercase font-extrabold">
+                        {reviewYear} SIP ADHERENCE (ACTUAL VS PLANNED)
+                      </div>
+                      <div className="mt-2 grid grid-cols-2 gap-3 font-mono tabular-nums">
+                        <div>
+                          <div className="text-[10px] uppercase">PLANNED ({reviewYear})</div>
+                          <div className="poster-display text-xl">
+                            {formatINR(item.plannedPrevYearAnnualSip, currencyFormat)}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[10px] uppercase">ACTUAL EXECUTED</div>
+                          <div className="poster-display text-xl">
+                            {formatINR(item.actualPrevYearInflow, currencyFormat)}
+                          </div>
+                        </div>
+                      </div>
+                      <p
+                        className={`mt-2 font-mono text-xs font-extrabold uppercase tabular-nums ${
+                          sipShortfallInReviewYear
+                            ? 'text-[var(--loss)]'
+                            : item.sipVarianceAnnual >= 0
+                              ? 'text-[var(--gain)]'
+                              : 'text-[var(--ink)]'
+                        }`}
+                      >
+                        {item.plannedPrevYearAnnualSip <= 0
+                          ? '● NO PLANNED SIP IN THIS YEAR'
+                          : sipShortfallInReviewYear
+                            ? `▼ MISSED / REDUCED BY ${formatINR(Math.abs(item.sipVarianceAnnual), currencyFormat)}`
+                            : item.sipVarianceAnnual > 1000
+                              ? `▲ EXCEEDED PLAN BY ${formatINR(item.sipVarianceAnnual, currencyFormat)}`
+                              : '● ON PLAN'}
+                      </p>
+                    </div>
+
+                    {/* Upcoming Year Flexible SIP + Allocation Adjustment (Never Locked) */}
+                    <div className="lg:col-span-7 p-4 bg-[var(--paper)] space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] uppercase">
+                        <span className="font-extrabold">
+                          {reviewYear + 1} UPCOMING SIP &amp; ALLOCATION PLAN
+                        </span>
+                        <span className="tabular-nums">
+                          ORIG PLAN: {formatINR(item.origNextYearMonthlySip, 'FULL')}/MO
+                          {nextStepUp > 0 ? ` (+${nextStepUp}% STEP-UP)` : ''}
+                        </span>
+                      </div>
+
+                      {nextRow && nextRow.phase === 'ACCUMULATION' ? (
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+                          <label className="block">
+                            <span className="font-mono text-[10px] uppercase">
+                              {reviewYear + 1} MONTHLY SIP (₹)
+                            </span>
+                            <input
+                              type="number"
+                              min={0}
+                              step={500}
+                              value={draft.nextYearSip}
+                              onChange={(e) =>
+                                setDrafts((prev) => ({
+                                  ...prev,
+                                  [goal._id]: {
+                                    ...(prev[goal._id] ?? draft),
+                                    nextYearSip: e.target.value,
+                                  },
+                                }))
+                              }
+                              className="mt-1 poster-input w-full px-2.5 py-1.5 text-xs font-mono tabular-nums"
+                            />
+                          </label>
+
+                          <label className="block">
+                            <span className="font-mono text-[10px] uppercase">
+                              {reviewYear + 1} EQUITY % / DEBT {draftNextDebtPct}%
+                            </span>
+                            <input
+                              type="number"
+                              min={0}
+                              max={100}
+                              step={5}
+                              value={draft.nextYearEquityPct}
+                              onChange={(e) =>
+                                setDrafts((prev) => ({
+                                  ...prev,
+                                  [goal._id]: {
+                                    ...(prev[goal._id] ?? draft),
+                                    nextYearEquityPct: e.target.value,
+                                  },
+                                }))
+                              }
+                              className="mt-1 poster-input w-full px-2.5 py-1.5 text-xs font-mono tabular-nums"
+                            />
+                          </label>
+
+                          <div className="font-mono text-[11px] tabular-nums border-2 border-[var(--ink)] bg-[var(--mint)] px-2.5 py-2">
+                            <div className="font-extrabold uppercase">NEXT-YR SIP SPLIT</div>
+                            <div>
+                              EQ {formatINR(nextEqMonthlySplit, 'FULL')} · DT{' '}
+                              {formatINR(nextDebtMonthlySplit, 'FULL')}
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        <p className="font-mono text-xs uppercase">
+                          DRAWDOWN / GOAL COMPLETE IN {reviewYear + 1} — NO NEW SIP CONTRIBUTIONS SCHEDULED.
+                        </p>
+                      )}
                     </div>
                   </div>
                 </article>
@@ -1140,6 +1415,22 @@ export function AnnualReviewView({
           </div>
         </div>
       )}
+
+      <SipModifyModal
+        open={sipModalGoal !== null}
+        goal={sipModalGoal}
+        goalSummary={sipModalGoal ? summaryMap.get(sipModalGoal._id) : undefined}
+        investments={investments}
+        currencyFormat={currencyFormat}
+        defaultEffectiveDate={`${reviewYear + 1}-04-01`}
+        onClose={() => setSipModalGoal(null)}
+        onSaved={async () => {
+          await onRefresh();
+          setBannerMessage(
+            `UPDATED SIP PLAN & LOGGED VERSION FOR ${sipModalGoal?.name.toUpperCase() ?? 'GOAL'}.`
+          );
+        }}
+      />
     </div>
   );
 }

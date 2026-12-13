@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { Edit3, Plus, Search, Trash2, X } from 'lucide-react';
+import { Check, Edit3, Plus, Search, SkipForward, Trash2, X } from 'lucide-react';
+import { isExecutedInvestment } from '../../shared/financeEngine.ts';
 import { formatDateShort, formatINR } from '../../shared/formatters.ts';
 import type {
   CurrencyFormat,
@@ -9,6 +10,7 @@ import type {
   InvestmentTransactionType,
   RedemptionDoc,
   RedemptionTransactionType,
+  TransactionExecutionStatus,
 } from '../../shared/types.ts';
 import { api } from '../api.ts';
 
@@ -31,7 +33,9 @@ export function TransactionsView({
 }: TransactionsViewProps) {
   const [ledgerTab, setLedgerTab] = useState<'investments' | 'redemptions'>('investments');
   const [goalFilter, setGoalFilter] = useState('ALL');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | TransactionExecutionStatus>('ALL');
   const [search, setSearch] = useState('');
+  const [updatingStatusId, setUpdatingStatusId] = useState<string | null>(null);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [modalKind, setModalKind] = useState<'investment' | 'redemption'>('investment');
@@ -196,10 +200,28 @@ export function TransactionsView({
     await onRefresh();
   };
 
+  const handleUpdateExecutionStatus = async (
+    inv: InvestmentDoc,
+    status: TransactionExecutionStatus
+  ) => {
+    setUpdatingStatusId(inv._id);
+    try {
+      await api.updateInvestmentStatus(inv._id, {
+        status,
+        note: `Updated from Ledger to ${status}`,
+      });
+      await onRefresh();
+    } finally {
+      setUpdatingStatusId(null);
+    }
+  };
+
   const filteredInvestments = useMemo(() => {
     const q = search.trim().toLowerCase();
     return investments.filter((i) => {
       if (goalFilter !== 'ALL' && i.goalId !== goalFilter) return false;
+      const execStatus: TransactionExecutionStatus = i.executionStatus ?? 'EXECUTED';
+      if (statusFilter !== 'ALL' && execStatus !== statusFilter) return false;
       if (q) {
         const hay =
           `${i.schemeName} ${i.fundHouse} ${i.folioNumber} ${i.category} ${i.notes}`.toLowerCase();
@@ -207,7 +229,7 @@ export function TransactionsView({
       }
       return true;
     });
-  }, [investments, goalFilter, search]);
+  }, [investments, goalFilter, statusFilter, search]);
 
   const filteredRedemptions = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -221,7 +243,15 @@ export function TransactionsView({
     });
   }, [redemptions, goalFilter, search]);
 
-  const totalInvAmount = filteredInvestments.reduce((s, i) => s + i.amount, 0);
+  const executedFilteredInvestments = useMemo(
+    () => filteredInvestments.filter((i) => isExecutedInvestment(i)),
+    [filteredInvestments]
+  );
+  const pendingFilteredCount = useMemo(
+    () => filteredInvestments.filter((i) => (i.executionStatus ?? 'EXECUTED') === 'PENDING').length,
+    [filteredInvestments]
+  );
+  const totalInvAmount = executedFilteredInvestments.reduce((s, i) => s + i.amount, 0);
   const totalRedAmount = filteredRedemptions.reduce((s, r) => s + r.amount, 0);
 
   return (
@@ -258,13 +288,21 @@ export function TransactionsView({
           </div>
         </div>
 
-        <div className="mt-7 grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-4">
+        <div className="mt-7 grid grid-cols-1 sm:grid-cols-3 gap-x-8 gap-y-4">
           <div className="border-t-[3px] border-[var(--ink)] pt-3 flex items-baseline justify-between gap-3">
-            <span className="font-mono text-xs uppercase">FILTERED INFLOWS ({filteredInvestments.length})</span>
+            <span className="font-mono text-xs uppercase">
+              EXECUTED INFLOWS ({executedFilteredInvestments.length})
+            </span>
             <span className="poster-stat-value">{formatINR(totalInvAmount, currencyFormat)}</span>
           </div>
           <div className="border-t-[3px] border-[var(--ink)] pt-3 flex items-baseline justify-between gap-3">
-            <span className="font-mono text-xs uppercase">FILTERED OUTFLOWS ({filteredRedemptions.length})</span>
+            <span className="font-mono text-xs uppercase">PENDING SCHEDULED</span>
+            <span className="poster-stat-value">{pendingFilteredCount}</span>
+          </div>
+          <div className="border-t-[3px] border-[var(--ink)] pt-3 flex items-baseline justify-between gap-3">
+            <span className="font-mono text-xs uppercase">
+              FILTERED OUTFLOWS ({filteredRedemptions.length})
+            </span>
             <span className="poster-stat-value">{formatINR(totalRedAmount, currencyFormat)}</span>
           </div>
         </div>
@@ -324,18 +362,35 @@ export function TransactionsView({
                 </option>
               ))}
             </select>
+            {ledgerTab === 'investments' && (
+              <select
+                aria-label="Filter transactions by execution status"
+                value={statusFilter}
+                onChange={(e) =>
+                  setStatusFilter(e.target.value as 'ALL' | TransactionExecutionStatus)
+                }
+                className="poster-input px-3 py-1.5 text-xs font-mono uppercase"
+              >
+                <option value="ALL">ALL STATUSES</option>
+                <option value="EXECUTED">● EXECUTED</option>
+                <option value="PENDING">▲ PENDING</option>
+                <option value="MISSED">▼ MISSED</option>
+                <option value="SKIPPED">○ SKIPPED</option>
+              </select>
+            )}
           </div>
         </div>
 
         {/* Scrollable Table Box (2px ink row rules, no zebra striping, no vertical borders, right-aligned DM Mono numbers) */}
         <div className="overflow-x-auto border-t-[3px] border-[var(--ink)]">
           {ledgerTab === 'investments' ? (
-            <table className="w-full text-left border-collapse text-xs min-w-[780px]">
+            <table className="w-full text-left border-collapse text-xs min-w-[880px]">
               <thead>
                 <tr className="border-b-[3px] border-[var(--ink)] font-mono uppercase">
                   <th className="py-3 pr-3">DATE</th>
                   <th className="py-3 px-3">GOAL</th>
                   <th className="py-3 px-3">SCHEME &amp; FOLIO</th>
+                  <th className="py-3 px-3">STATUS</th>
                   <th className="py-3 px-3">TYPE · TX</th>
                   <th className="py-3 px-3 text-right">AMOUNT</th>
                   <th className="py-3 px-3 text-right">UNITS</th>
@@ -347,62 +402,120 @@ export function TransactionsView({
               <tbody>
                 {filteredInvestments.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="py-10 text-center font-mono text-sm uppercase">
+                    <td colSpan={10} className="py-10 text-center font-mono text-sm uppercase">
                       NO INVESTMENT TRANSACTIONS FOUND.
                     </td>
                   </tr>
                 ) : (
-                  filteredInvestments.map((inv) => (
-                    <tr key={inv._id} className="border-b-2 border-[var(--ink)]">
-                      <td className="py-3 pr-3 font-mono tabular-nums whitespace-nowrap">
-                        {formatDateShort(inv.date)}
-                      </td>
-                      <td className="py-3 px-3 font-extrabold whitespace-nowrap">
-                        {goalNameMap.get(inv.goalId) ?? 'UNASSIGNED'}
-                      </td>
-                      <td className="py-3 px-3 max-w-xs">
-                        <div className="font-extrabold text-sm truncate">{inv.schemeName}</div>
-                        <div className="font-mono text-[11px] truncate">
-                          {inv.fundHouse} · {inv.folioNumber}
-                        </div>
-                      </td>
-                      <td className="py-3 px-3 font-mono uppercase whitespace-nowrap">
-                        {inv.fundType} · {inv.transactionType}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono font-extrabold text-sm tabular-nums whitespace-nowrap">
-                        {formatINR(inv.amount, currencyFormat)}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
-                        {inv.units.toFixed(4)}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
-                        ₹{inv.nav.toFixed(2)}
-                      </td>
-                      <td className="py-3 px-3 font-mono uppercase whitespace-nowrap">
-                        {inv.source === 'CAMS_AI' ? 'CAMS AI' : 'MANUAL'}
-                      </td>
-                      <td className="py-3 pl-3 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => openEditInvestment(inv)}
-                            className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center border-2 border-[var(--ink)] bg-[var(--paper)] hover:bg-[var(--lime)]"
-                            aria-label="Edit investment"
+                  filteredInvestments.map((inv) => {
+                    const execStatus: TransactionExecutionStatus =
+                      inv.executionStatus ?? 'EXECUTED';
+                    const isPending = execStatus === 'PENDING';
+                    const isBusy = updatingStatusId === inv._id;
+                    return (
+                      <tr
+                        key={inv._id}
+                        className={`border-b-2 border-[var(--ink)] ${
+                          isPending ? 'bg-[var(--yellow)]' : ''
+                        }`}
+                      >
+                        <td className="py-3 pr-3 font-mono tabular-nums whitespace-nowrap">
+                          {formatDateShort(inv.date)}
+                        </td>
+                        <td className="py-3 px-3 font-extrabold whitespace-nowrap">
+                          {goalNameMap.get(inv.goalId) ?? 'UNASSIGNED'}
+                        </td>
+                        <td className="py-3 px-3 max-w-xs">
+                          <div className="font-extrabold text-sm truncate">{inv.schemeName}</div>
+                          <div className="font-mono text-[11px] truncate">
+                            {inv.fundHouse} · {inv.folioNumber}
+                          </div>
+                        </td>
+                        <td className="py-3 px-3 font-mono uppercase font-extrabold whitespace-nowrap">
+                          <span
+                            className={
+                              execStatus === 'EXECUTED'
+                                ? 'text-[var(--gain)]'
+                                : execStatus === 'MISSED'
+                                  ? 'text-[var(--loss)]'
+                                  : 'text-[var(--ink)]'
+                            }
                           >
-                            <Edit3 className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteInvestment(inv._id)}
-                            className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center border-2 border-[var(--ink)] bg-[var(--paper)] hover:bg-[var(--vermilion)]"
-                            aria-label="Delete investment"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))
+                            {execStatus === 'EXECUTED'
+                              ? '● EXECUTED'
+                              : execStatus === 'PENDING'
+                                ? '▲ PENDING'
+                                : execStatus === 'MISSED'
+                                  ? '▼ MISSED'
+                                  : '○ SKIPPED'}
+                          </span>
+                        </td>
+                        <td className="py-3 px-3 font-mono uppercase whitespace-nowrap">
+                          {inv.fundType} · {inv.transactionType}
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono font-extrabold text-sm tabular-nums whitespace-nowrap">
+                          {formatINR(inv.amount, currencyFormat)}
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
+                          {inv.units.toFixed(4)}
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
+                          ₹{inv.nav.toFixed(2)}
+                        </td>
+                        <td className="py-3 px-3 font-mono uppercase whitespace-nowrap">
+                          {inv.source === 'CAMS_AI'
+                            ? 'CAMS AI'
+                            : inv.source === 'SIP_SCHEDULER'
+                              ? 'AUTO SIP'
+                              : 'MANUAL'}
+                        </td>
+                        <td className="py-3 pl-3 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1.5">
+                            {isPending && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => handleUpdateExecutionStatus(inv, 'EXECUTED')}
+                                  className="min-h-[38px] px-2.5 inline-flex items-center gap-1 border-2 border-[var(--ink)] bg-[var(--lime)] text-[var(--ink)] text-[11px] font-extrabold uppercase"
+                                  title="Confirm executed"
+                                >
+                                  <Check className="w-3.5 h-3.5" />
+                                  CONFIRM
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => handleUpdateExecutionStatus(inv, 'SKIPPED')}
+                                  className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center border-2 border-[var(--ink)] bg-[var(--paper)] hover:bg-[var(--lilac)]"
+                                  aria-label="Skip scheduled SIP"
+                                  title="Skip"
+                                >
+                                  <SkipForward className="w-3.5 h-3.5" />
+                                </button>
+                              </>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => openEditInvestment(inv)}
+                              className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center border-2 border-[var(--ink)] bg-[var(--paper)] hover:bg-[var(--lime)]"
+                              aria-label="Edit investment"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteInvestment(inv._id)}
+                              className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center border-2 border-[var(--ink)] bg-[var(--paper)] hover:bg-[var(--vermilion)]"
+                              aria-label="Delete investment"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>

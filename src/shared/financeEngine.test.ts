@@ -2,11 +2,16 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   buildDefaultGlidePath,
+  buildOriginalPlanSnapshot,
   calculateFifoHoldings,
   calculateGoalProjection,
   computeBlendedReturn,
+  computeScheduleDatesInRange,
+  getNextScheduledSipDate,
+  isExecutedInvestment,
+  simulateSipModification,
 } from './financeEngine.ts';
-import type { GoalDoc, HoldingDoc, InvestmentDoc, RedemptionDoc } from './types.ts';
+import type { GoalDoc, HoldingDoc, InvestmentDoc, RedemptionDoc, SipScheduleDoc } from './types.ts';
 
 test('computeBlendedReturn blends equity and debt returns accurately per year', () => {
   assert.equal(computeBlendedReturn(70, 30, 12, 6.5), 10.35);
@@ -380,5 +385,189 @@ test('Freefincal multi-year payout (4-yr education) and retirement post-retireme
   assert.ok(retLowerPost.postRetirementRealReturn > retHighPost.postRetirementRealReturn);
   assert.ok(retLowerPost.requiredRetirementCorpus < retHighPost.requiredRetirementCorpus);
 });
+
+test('PENDING, SKIPPED, and MISSED scheduled SIPs never count toward FIFO invested capital until EXECUTED', () => {
+  const goal: GoalDoc = {
+    _id: 'g-sip',
+    name: 'Home Fund',
+    type: 'HOME',
+    startYear: 2025,
+    targetYear: 2035,
+    startingCorpus: 0,
+    initialMonthlySip: 15000,
+    baseTargetNeed: 3000000,
+    inflationRate: 6,
+    stepUpSchedule: [{ fromYear: 2025, toYear: 2035, stepUpPercent: 10 }],
+    equityReturnAssumption: 11,
+    debtReturnAssumption: 6.5,
+    rebalanceDriftThreshold: 5,
+    glidePath: [],
+    createdAt: '2025-01-01',
+    updatedAt: '2025-01-01',
+  };
+
+  const baseInv = {
+    goalId: 'g-sip',
+    fundHouse: 'UTI Mutual Fund',
+    fundType: 'EQUITY' as const,
+    category: 'Index',
+    schemeName: 'UTI Nifty 50 Index Direct Growth',
+    folioNumber: 'SIP001',
+    isin: 'INF789F01XA0',
+    transactionType: 'SIP' as const,
+    amount: 15000,
+    units: 150,
+    nav: 100,
+    accountHolder: 'Primary',
+    notes: '',
+    source: 'SIP_SCHEDULER' as const,
+  };
+
+  const investments: InvestmentDoc[] = [
+    { ...baseInv, _id: 'inv-exec', date: '2025-04-05', executionStatus: 'EXECUTED' },
+    { ...baseInv, _id: 'inv-pend', date: '2025-05-05', executionStatus: 'PENDING' },
+    { ...baseInv, _id: 'inv-skip', date: '2025-06-05', executionStatus: 'SKIPPED' },
+    { ...baseInv, _id: 'inv-miss', date: '2025-07-05', executionStatus: 'MISSED' },
+  ];
+
+  assert.equal(isExecutedInvestment(investments[0]), true);
+  assert.equal(isExecutedInvestment(investments[1]), false);
+  assert.equal(isExecutedInvestment(investments[2]), false);
+  assert.equal(isExecutedInvestment(investments[3]), false);
+
+  const [holding] = calculateFifoHoldings({
+    goals: [goal],
+    investments,
+    redemptions: [],
+    holdingsValuations: [
+      {
+        _id: 'h-sip',
+        goalId: 'g-sip',
+        fundHouse: 'UTI Mutual Fund',
+        fundType: 'EQUITY',
+        category: 'Index',
+        schemeName: 'UTI Nifty 50 Index Direct Growth',
+        folioNumber: 'SIP001',
+        isin: 'INF789F01XA0',
+        currentNav: 110,
+        status: 'ACTIVE',
+        notes: '',
+        updatedAt: '2025-07-06',
+      },
+    ],
+  });
+
+  // Only the single EXECUTED ₹15,000 installment (150 units) should count!
+  assert.equal(holding.netInvested, 15000);
+  assert.equal(holding.remainingUnits, 150);
+  assert.equal(holding.currentValue, 16500);
+});
+
+test('simulateSipModification recalculates shortfall (₹15,000 -> ₹8,000), computes 3 strategic outcomes, and preserves original plan', () => {
+  const glidePath = buildDefaultGlidePath({
+    type: 'EDUCATION',
+    startYear: 2025,
+    targetYear: 2037,
+    payoutDurationYears: 1,
+    equityReturnAssumption: 11,
+    debtReturnAssumption: 6.5,
+  });
+
+  const baseGoal: GoalDoc = {
+    _id: 'g-edu',
+    name: 'Child Education',
+    type: 'EDUCATION',
+    startYear: 2025,
+    targetYear: 2037,
+    startingCorpus: 200000,
+    initialMonthlySip: 15000,
+    baseTargetNeed: 1800000,
+    inflationRate: 8,
+    payoutDurationYears: 1,
+    stepUpSchedule: [{ fromYear: 2025, toYear: 2037, stepUpPercent: 8 }],
+    equityReturnAssumption: 11,
+    debtReturnAssumption: 6.5,
+    rebalanceDriftThreshold: 5,
+    glidePath,
+    createdAt: '2025-01-01',
+    updatedAt: '2025-01-01',
+  };
+  baseGoal.originalPlan = buildOriginalPlanSnapshot(baseGoal);
+
+  const impact = simulateSipModification({
+    goal: baseGoal,
+    input: {
+      action: 'MODIFY',
+      newMonthlySip: 8000,
+      effectiveDate: '2026-04-01',
+      applyForwardYears: true,
+      reason: 'Temporary cashflow squeeze',
+    },
+    actualAnnualInflowsByYear: { 2025: 180000 },
+    actualEquityValue: 260000,
+    actualDebtValue: 140000,
+    currentYear: 2026,
+  });
+
+  // In 2026 (after 8% step-up from 2025's ₹15,000), previous planned SIP is ₹16,200
+  assert.equal(impact.previousMonthlySip, 16200);
+  assert.equal(impact.proposedMonthlySip, 8000);
+  // Reducing SIP from ₹16,200 to ₹8,000 must lower projected maturity corpus & widen shortfall
+  assert.ok(impact.projectedCorpusAtMaturity < impact.originalProjectedCorpusAtMaturity);
+  assert.ok(impact.expectedShortfallOrSurplus < 0);
+  // All 3 strategic outcomes must be computed
+  assert.ok(impact.outcomes.maintainGoalDate.requiredFutureMonthlySip > 8000);
+  assert.ok(impact.outcomes.extendGoalDate.newTargetYear >= baseGoal.targetYear);
+  assert.equal(
+    impact.outcomes.adjustGoalTarget.revisedInflatedTarget,
+    impact.projectedCorpusAtMaturity
+  );
+  // Comparison series must preserve original plan values alongside revised values
+  assert.ok(impact.comparisonSeries.length > 0);
+  const targetPoint = impact.comparisonSeries.find((p) => p.year === baseGoal.targetYear)!;
+  assert.ok(targetPoint.originalCorpus > targetPoint.revisedCorpus);
+});
+
+test('SIP schedule calendar computes deterministic monthly/quarterly/yearly dates, respects skippedDates & endDate', () => {
+  const schedule: SipScheduleDoc = {
+    _id: 'sched-1',
+    ownerId: 'local-owner',
+    goalId: 'g1',
+    portfolioName: 'Core Nifty 50 Index',
+    schemeName: 'UTI Nifty 50 Index Fund',
+    fundHouse: 'UTI Mutual Fund',
+    folioNumber: 'FOL123',
+    amount: 10000,
+    dayOfMonth: 28,
+    startDate: '2026-01-01',
+    endDate: '2026-05-31',
+    frequency: 'MONTHLY',
+    assetAllocation: 'EQUITY',
+    fundType: 'EQUITY',
+    status: 'ACTIVE',
+    skippedDates: ['2026-03-28'],
+    notes: '',
+    createdAt: '2026-01-01',
+    updatedAt: '2026-01-01',
+  };
+
+  const dates = computeScheduleDatesInRange(schedule, '2026-01-01', '2026-06-30');
+  assert.deepEqual(dates, ['2026-01-28', '2026-02-28', '2026-04-28', '2026-05-28']);
+
+  const nextAfterFeb = getNextScheduledSipDate(schedule, '2026-03-01');
+  assert.equal(nextAfterFeb, '2026-04-28');
+
+  const quarterly: SipScheduleDoc = {
+    ...schedule,
+    frequency: 'QUARTERLY',
+    dayOfMonth: 10,
+    startDate: '2026-01-10',
+    endDate: null,
+    skippedDates: [],
+  };
+  const qDates = computeScheduleDatesInRange(quarterly, '2026-01-01', '2026-12-31');
+  assert.deepEqual(qDates, ['2026-01-10', '2026-04-10', '2026-07-10', '2026-10-10']);
+});
+
 
 

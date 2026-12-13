@@ -51,6 +51,25 @@ async function startServer(): Promise<void> {
 
   console.log(`[GlidePath] Data layer ready (${storageMode === 'mongodb' ? 'MongoDB' : 'Local JSON Store'})`);
 
+  // Run idempotent SIP schedule catch-up on startup and hourly thereafter
+  const runSipCatchUp = async () => {
+    try {
+      const res = await repository.runDueSipSchedules(new Date().toISOString().slice(0, 10));
+      if (res.generatedCount > 0 || res.completedSchedulesCount > 0) {
+        console.log(
+          `[GlidePath] SIP Scheduler catch-up: ${res.generatedCount} pending entry(ies) generated, ${res.completedSchedulesCount} completed`
+        );
+      }
+    } catch (err) {
+      console.error('[GlidePath] SIP Scheduler catch-up error:', err);
+    }
+  };
+  void runSipCatchUp();
+  const sipTimer = setInterval(() => {
+    void runSipCatchUp();
+  }, 60 * 60 * 1000);
+  sipTimer.unref?.();
+
   const port = resolvePort();
   app.listen(port, '0.0.0.0', () => {
     console.log(`[GlidePath] Listening on http://0.0.0.0:${port}`);

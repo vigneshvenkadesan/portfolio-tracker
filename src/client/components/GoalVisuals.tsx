@@ -1,5 +1,9 @@
 import React from 'react';
-import { calculateGoalProjection, getStepUpForYear } from '../../shared/financeEngine.ts';
+import {
+  calculateGoalProjection,
+  getStepUpForYear,
+  isExecutedInvestment,
+} from '../../shared/financeEngine.ts';
 import { formatINR } from '../../shared/formatters.ts';
 import type {
   CurrencyFormat,
@@ -411,6 +415,7 @@ export function computeAllEnrichedGoals(
 
   const inflowsByGoal = new Map<string, Record<number, number>>();
   for (const inv of investments) {
+    if (!isExecutedInvestment(inv)) continue;
     const y = Number(inv.date.slice(0, 4));
     if (!Number.isFinite(y)) continue;
     let map = inflowsByGoal.get(inv.goalId);

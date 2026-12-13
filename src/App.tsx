@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   ArrowLeftRight,
   CalendarCheck,
+  CalendarClock,
   Compass,
   FileUp,
   Plus,
@@ -16,6 +17,7 @@ import type {
   InvestmentDoc,
   PortfolioSnapshotDoc,
   RedemptionDoc,
+  SipScheduleDoc,
 } from './shared/types.ts';
 import { api, type SettingsResponse } from './client/api.ts';
 import { AddGoalWizard } from './client/components/AddGoalWizard.tsx';
@@ -24,9 +26,10 @@ import { CamsImportView } from './client/components/CamsImportView.tsx';
 import { DashboardView } from './client/components/DashboardView.tsx';
 import { GoalPlannerView } from './client/components/GoalPlannerView.tsx';
 import { SettingsView } from './client/components/SettingsView.tsx';
+import { SipManagementView } from './client/components/SipManagementView.tsx';
 import { TransactionsView } from './client/components/TransactionsView.tsx';
 
-type NavTab = 'overview' | 'goals' | 'transactions' | 'cams' | 'review' | 'settings';
+type NavTab = 'overview' | 'goals' | 'sips' | 'transactions' | 'cams' | 'review' | 'settings';
 
 const NAV_ITEMS: Array<{
   id: NavTab;
@@ -34,15 +37,16 @@ const NAV_ITEMS: Array<{
   mobileLabel: string;
   icon: React.ComponentType<{ className?: string }>;
 }> = [
-  { id: 'overview', label: 'Overview', mobileLabel: 'Overview', icon: Compass },
+  { id: 'overview', label: 'Overview', mobileLabel: 'Home', icon: Compass },
   { id: 'goals', label: 'Goals', mobileLabel: 'Goals', icon: Target },
+  { id: 'sips', label: 'SIPs', mobileLabel: 'SIPs', icon: CalendarClock },
   { id: 'cams', label: 'Import', mobileLabel: 'Import', icon: FileUp },
   { id: 'transactions', label: 'Ledger', mobileLabel: 'Ledger', icon: ArrowLeftRight },
   { id: 'review', label: 'Review', mobileLabel: 'Review', icon: CalendarCheck },
   { id: 'settings', label: 'Settings', mobileLabel: 'Settings', icon: Settings },
 ];
 
-const MOBILE_TABS: NavTab[] = ['overview', 'goals', 'cams', 'transactions', 'review'];
+const MOBILE_TABS: NavTab[] = ['overview', 'goals', 'sips', 'cams', 'transactions', 'review'];
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
@@ -55,6 +59,7 @@ export default function App() {
   const [redemptions, setRedemptions] = useState<RedemptionDoc[]>([]);
   const [snapshots, setSnapshots] = useState<PortfolioSnapshotDoc[]>([]);
   const [folioMappings, setFolioMappings] = useState<FolioGoalMappingDoc[]>([]);
+  const [sipSchedules, setSipSchedules] = useState<SipScheduleDoc[]>([]);
   const [settings, setSettings] = useState<SettingsResponse | null>(null);
 
   const [loading, setLoading] = useState(true);
@@ -62,13 +67,14 @@ export default function App() {
 
   const fetchAll = useCallback(async () => {
     try {
-      const [dashRes, goalsRes, invRes, redRes, snapRes, mapRes, setRes] = await Promise.all([
+      const [dashRes, goalsRes, invRes, redRes, snapRes, mapRes, sipRes, setRes] = await Promise.all([
         api.getDashboard(),
         api.listGoals(),
         api.listInvestments(),
         api.listRedemptions(),
         api.listSnapshots(),
         api.listFolioMappings(),
+        api.listSipSchedules(),
         api.getSettings(),
       ]);
       setDashboard(dashRes);
@@ -77,6 +83,7 @@ export default function App() {
       setRedemptions(redRes);
       setSnapshots(snapRes);
       setFolioMappings(mapRes);
+      setSipSchedules(sipRes);
       setSettings(setRes);
       setSelectedGoalId((prev) =>
         prev && goalsRes.some((g) => g._id === prev) ? prev : goalsRes[0]?._id ?? null
@@ -158,6 +165,11 @@ export default function App() {
                   }`}
                 >
                   {item.label}
+                  {item.id === 'sips' && (dashboard?.pendingScheduledSipCount ?? 0) > 0 && (
+                    <span className="ml-1.5 font-mono text-[11px] text-[var(--yellow)]">
+                      ({dashboard?.pendingScheduledSipCount})
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -242,6 +254,7 @@ export default function App() {
                 onOpenNewGoal={() => setWizardOpen(true)}
                 onNavigateCams={() => setActiveTab('cams')}
                 onNavigateReview={() => setActiveTab('review')}
+                onNavigateSips={() => setActiveTab('sips')}
                 onRefresh={fetchAll}
               />
             )}
@@ -255,6 +268,18 @@ export default function App() {
                 currencyFormat={currencyFormat}
                 onSelectGoal={(id) => setSelectedGoalId(id)}
                 onBackToOverview={() => setActiveTab('overview')}
+                onOpenNewGoal={() => setWizardOpen(true)}
+                onRefresh={fetchAll}
+              />
+            )}
+
+            {activeTab === 'sips' && (
+              <SipManagementView
+                goals={goals}
+                dashboard={dashboard}
+                investments={investments}
+                sipSchedules={sipSchedules}
+                currencyFormat={currencyFormat}
                 onOpenNewGoal={() => setWizardOpen(true)}
                 onRefresh={fetchAll}
               />
@@ -309,7 +334,7 @@ export default function App() {
         aria-label="Mobile navigation"
         className="on-ink md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[var(--ink)] text-[var(--paper)] border-t-[3px] border-[var(--ink)] pb-safe"
       >
-        <div className="grid grid-cols-5 h-16 items-stretch">
+        <div className="grid grid-cols-6 h-16 items-stretch">
           {MOBILE_TABS.map((tabId) => {
             const item = NAV_ITEMS.find((n) => n.id === tabId)!;
             const Icon = item.icon;

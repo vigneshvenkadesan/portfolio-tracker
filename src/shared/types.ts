@@ -25,11 +25,26 @@ export type CamsTransactionType =
   | 'DIVIDEND'
   | 'STAMP_DUTY';
 
-export type DataSource = 'MANUAL' | 'CAMS_AI';
+export type DataSource = 'MANUAL' | 'CAMS_AI' | 'SIP_SCHEDULER';
+
+export type TransactionExecutionStatus = 'EXECUTED' | 'PENDING' | 'SKIPPED' | 'MISSED';
 
 export type HoldingStatus = 'ACTIVE' | 'REDEEMED';
 
 export type CurrencyFormat = 'COMPACT' | 'FULL';
+
+export type SipFrequency = 'MONTHLY' | 'QUARTERLY' | 'YEARLY';
+
+export type SipScheduleStatus = 'ACTIVE' | 'PAUSED' | 'COMPLETED' | 'CANCELLED';
+
+export type SipStrategyChoice = 'MAINTAIN_DATE' | 'EXTEND_DATE' | 'ADJUST_TARGET' | 'CUSTOM';
+
+export type PlanVersionStatus =
+  | 'ORIGINAL'
+  | 'REVISED'
+  | 'PAUSED'
+  | 'RESUMED'
+  | 'SKIPPED_MONTH';
 
 export interface StepUpTier {
   fromYear: number;
@@ -44,6 +59,7 @@ export interface GlidePathEntry {
   debtPercent: number;
   equityReturnPercent: number;
   debtReturnPercent: number;
+  plannedMonthlySipOverride?: number | null;
   actualMonthlySipOverride?: number | null;
   actualInvestedEquity?: number | null;
   actualInvestedDebt?: number | null;
@@ -57,8 +73,48 @@ export interface AllocationBlock {
   debtReturnPercent: number;
 }
 
+export interface OriginalGoalPlanSnapshot {
+  initialMonthlySip: number;
+  targetYear: number;
+  baseTargetNeed: number;
+  stepUpSchedule: StepUpTier[];
+  glidePath: GlidePathEntry[];
+  projectedCorpusAtTarget: number;
+  requiredCorpusAtTarget: number;
+  capturedAt: string;
+}
+
+export interface GoalSipControl {
+  status: 'ACTIVE' | 'PAUSED';
+  currentMonthlySip: number;
+  sipDayOfMonth: number; // 1..28
+  effectiveFromDate?: string; // YYYY-MM-DD
+  pausedFrom?: string | null; // YYYY-MM-DD
+  pausedUntil?: string | null; // YYYY-MM-DD
+  skippedMonths: string[]; // YYYY-MM[]
+}
+
+export interface PlanVersionEntry {
+  versionId: string;
+  financialYear: string; // e.g. FY 2026-27
+  status: PlanVersionStatus;
+  previousMonthlySip: number;
+  newMonthlySip: number;
+  modificationDate: string; // ISO
+  effectiveDate: string; // YYYY-MM-DD
+  reason?: string;
+  strategyChosen?: SipStrategyChoice;
+  previousProjectedCorpus: number;
+  revisedProjectedCorpus: number;
+  previousTargetYear: number;
+  revisedTargetYear: number;
+  previousTargetCorpus: number;
+  revisedTargetCorpus: number;
+}
+
 export interface GoalDoc {
   _id: string;
+  ownerId?: string;
   name: string;
   type: GoalType;
   startYear: number;
@@ -77,12 +133,22 @@ export interface GoalDoc {
   debtReturnAssumption: number;
   rebalanceDriftThreshold: number;
   glidePath: GlidePathEntry[];
+  originalPlan?: OriginalGoalPlanSnapshot | null;
+  sipControl?: GoalSipControl | null;
+  planVersions?: PlanVersionEntry[];
   createdAt: string;
   updatedAt: string;
 }
 
+export interface TransactionAuditEntry {
+  timestamp: string;
+  action: string;
+  note?: string;
+}
+
 export interface InvestmentDoc {
   _id: string;
+  ownerId?: string;
   date: string; // YYYY-MM-DD
   goalId: string;
   fundHouse: string;
@@ -98,11 +164,17 @@ export interface InvestmentDoc {
   accountHolder: string;
   notes: string;
   source: DataSource;
+  executionStatus?: TransactionExecutionStatus; // defaults to 'EXECUTED' for backward compatibility
+  sipScheduleId?: string;
+  scheduledDate?: string; // YYYY-MM-DD (idempotency key component with sipScheduleId)
+  portfolioName?: string;
+  auditTrail?: TransactionAuditEntry[];
   importBatchId?: string;
 }
 
 export interface RedemptionDoc {
   _id: string;
+  ownerId?: string;
   date: string; // YYYY-MM-DD
   goalId: string;
   fundHouse: string;
@@ -123,6 +195,7 @@ export interface RedemptionDoc {
 
 export interface HoldingDoc {
   _id: string;
+  ownerId?: string;
   goalId: string;
   fundHouse: string;
   fundType: FundType;
@@ -139,11 +212,125 @@ export interface HoldingDoc {
 
 export interface FolioGoalMappingDoc {
   _id: string;
+  ownerId?: string;
   folioNumber: string;
   isin: string;
   schemeName: string;
   defaultGoalId: string;
   accountHolder: string;
+}
+
+export interface SipScheduleDoc {
+  _id: string;
+  ownerId: string;
+  goalId: string;
+  portfolioName: string;
+  fundHouse: string;
+  schemeName: string;
+  folioNumber: string;
+  assetAllocation: 'EQUITY' | 'DEBT';
+  fundType: FundType;
+  amount: number;
+  dayOfMonth: number; // 1..28
+  startDate: string; // YYYY-MM-DD
+  endDate?: string | null; // YYYY-MM-DD optional
+  frequency: SipFrequency;
+  status: SipScheduleStatus;
+  skippedDates: string[]; // YYYY-MM-DD[]
+  pausedAt?: string | null;
+  lastGeneratedDate?: string | null;
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UpcomingSipOccurrence {
+  scheduleId: string;
+  goalId: string;
+  goalName: string;
+  portfolioName: string;
+  schemeName: string;
+  assetAllocation: 'EQUITY' | 'DEBT';
+  amount: number;
+  date: string; // YYYY-MM-DD
+  frequency: SipFrequency;
+  status: 'UPCOMING' | 'PENDING' | 'EXECUTED' | 'SKIPPED' | 'MISSED';
+  investmentId?: string;
+}
+
+export interface SipRunResult {
+  asOfDate: string;
+  generatedCount: number;
+  completedSchedulesCount: number;
+  generatedEntries: InvestmentDoc[];
+}
+
+export interface SipModificationSimulationInput {
+  newMonthlySip: number;
+  effectiveDate: string; // YYYY-MM-DD
+  action: 'MODIFY' | 'PAUSE' | 'RESUME' | 'SKIP_MONTHS';
+  applyForwardYears?: boolean; // default true
+  sipDayOfMonth?: number;
+  pausedUntil?: string | null;
+  skippedMonths?: string[];
+  reason?: string;
+  strategyChosen?: SipStrategyChoice;
+  customTargetYear?: number;
+  customBaseTargetNeed?: number;
+}
+
+export interface SipModificationImpact {
+  effectiveYear: number;
+  financialYear: string;
+  previousMonthlySip: number;
+  proposedMonthlySip: number;
+  remainingInvestmentRequired: number;
+  revisedMonthlySipRequired: number;
+  projectedCorpusAtMaturity: number;
+  originalProjectedCorpusAtMaturity: number;
+  requiredTargetCorpus: number;
+  expectedShortfallOrSurplus: number; // negative = shortfall, positive = surplus
+  hasShortfall: boolean;
+  requiredStepUpPercent: number;
+  currentGlideEquityPercent: number;
+  currentGlideDebtPercent: number;
+  revisedEquityMonthlySip: number;
+  revisedDebtMonthlySip: number;
+  estimatedGoalAchievementYear: number;
+  timelineDelayYears: number;
+  outcomes: {
+    maintainGoalDate: {
+      requiredFutureMonthlySip: number;
+      additionalMonthlySip: number;
+      requiredStepUpPercent: number;
+      projectedCorpus: number;
+      targetYear: number;
+    };
+    extendGoalDate: {
+      newTargetYear: number;
+      extensionYears: number;
+      monthlySip: number;
+      projectedCorpusAtNewDate: number;
+      requiredCorpusAtNewDate: number;
+    };
+    adjustGoalTarget: {
+      revisedBaseTargetNeed: number;
+      revisedInflatedTarget: number;
+      targetReductionPercent: number;
+      monthlySip: number;
+      targetYear: number;
+    };
+  };
+  comparisonSeries: Array<{
+    year: number;
+    originalCorpus: number;
+    revisedCorpus: number;
+    originalMonthlySip: number;
+    revisedMonthlySip: number;
+    targetEquityPercent: number;
+  }>;
+  revisedProjection: GoalProjectionResult;
+  originalProjection: GoalProjectionResult;
 }
 
 export interface SnapshotHoldingEntry {
@@ -160,6 +347,7 @@ export interface SnapshotHoldingEntry {
 
 export interface PortfolioSnapshotDoc {
   _id: string;
+  ownerId?: string;
   year: number;
   label: string;
   snapshotDate: string;
@@ -177,6 +365,7 @@ export interface PortfolioSnapshotDoc {
 
 export interface UserSettingsDoc {
   _id: string;
+  ownerId?: string;
   currencyFormat: CurrencyFormat;
   defaultDriftThreshold: number;
   preferredModel: string;
@@ -251,6 +440,8 @@ export interface DashboardSummary {
   debtPercent: number;
   goalsCount: number;
   driftAlertCount: number;
+  pendingScheduledSipCount?: number;
+  activeMonthlySipCommitments?: number;
   goalSummaries: GoalHealthSummary[];
   fundHouseExposure: Array<{
     fundHouse: string;
@@ -297,6 +488,9 @@ export interface GoalProjectionRow {
   debtCorpusDiff: number | null;
   targetEquityMonthlySip: number;
   targetDebtMonthlySip: number;
+  skippedMonthsCount?: number;
+  isPausedYear?: boolean;
+  hasPlannedSipOverride?: boolean;
   isDepleted: boolean;
   isCurrentYear: boolean;
 }

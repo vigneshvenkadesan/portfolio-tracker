@@ -3,11 +3,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 import mongoose from 'mongoose';
 import {
+  applySipModificationToGoal,
   buildDefaultGlidePath,
+  buildOriginalPlanSnapshot,
   calculateFifoHoldings,
   calculateGoalProjection,
+  computeScheduleDatesInRange,
+  getFinancialYearLabel,
+  getMonthlyEquivalentSipAmount,
+  getNextScheduledSipDate,
   isEquityFundType,
+  isExecutedInvestment,
   makeHoldingKey,
+  simulateSipModification,
 } from '../../shared/financeEngine.ts';
 import type {
   DashboardSummary,
@@ -18,8 +26,14 @@ import type {
   GoalProjectionResult,
   HoldingDoc,
   InvestmentDoc,
+  PlanVersionEntry,
   PortfolioSnapshotDoc,
   RedemptionDoc,
+  SipModificationImpact,
+  SipModificationSimulationInput,
+  SipRunResult,
+  SipScheduleDoc,
+  TransactionExecutionStatus,
   UserSettingsDoc,
 } from '../../shared/types.ts';
 import { connectMongoDB, isMongoConnected } from '../lib/mongodb.ts';
@@ -30,9 +44,12 @@ import {
   InvestmentModel,
   PortfolioSnapshotModel,
   RedemptionModel,
+  SipScheduleModel,
   UserSettingsModel,
 } from '../models/schemas.ts';
 import { createEmptyState, type FullStoreState } from './seedData.ts';
+
+export const DEFAULT_OWNER_ID = 'primary-owner';
 
 const DATA_DIR = path.resolve(process.cwd(), '.data');
 const STORE_PATH = path.resolve(DATA_DIR, 'glidepath-db.json');
@@ -56,7 +73,20 @@ function readLocalStore(): FullStoreState {
   }
   try {
     const raw = fs.readFileSync(filePath, 'utf8');
-    return JSON.parse(raw) as FullStoreState;
+    const parsed = JSON.parse(raw) as Partial<FullStoreState>;
+    const empty = createEmptyState();
+    return {
+      ...empty,
+      ...parsed,
+      goals: Array.isArray(parsed.goals) ? parsed.goals : [],
+      investments: Array.isArray(parsed.investments) ? parsed.investments : [],
+      redemptions: Array.isArray(parsed.redemptions) ? parsed.redemptions : [],
+      holdings: Array.isArray(parsed.holdings) ? parsed.holdings : [],
+      folioGoalMappings: Array.isArray(parsed.folioGoalMappings) ? parsed.folioGoalMappings : [],
+      portfolioSnapshots: Array.isArray(parsed.portfolioSnapshots) ? parsed.portfolioSnapshots : [],
+      sipSchedules: Array.isArray(parsed.sipSchedules) ? parsed.sipSchedules : [],
+      userSettings: parsed.userSettings ?? empty.userSettings,
+    };
   } catch {
     const empty = createEmptyState();
     fs.writeFileSync(filePath, JSON.stringify(empty, null, 2), 'utf8');
@@ -85,6 +115,7 @@ function toIsoDate(d: unknown): string {
 function serializeGoal(doc: any): GoalDoc {
   return {
     _id: String(doc._id),
+    ownerId: String(doc.ownerId ?? DEFAULT_OWNER_ID),
     name: String(doc.name),
     type: doc.type,
     startYear: Number(doc.startYear),
@@ -107,6 +138,9 @@ function serializeGoal(doc: any): GoalDoc {
     debtReturnAssumption: Number(doc.debtReturnAssumption ?? 6.5),
     rebalanceDriftThreshold: Number(doc.rebalanceDriftThreshold ?? 5),
     glidePath: Array.isArray(doc.glidePath) ? doc.glidePath : [],
+    originalPlan: doc.originalPlan ?? null,
+    sipControl: doc.sipControl ?? null,
+    planVersions: Array.isArray(doc.planVersions) ? doc.planVersions : [],
     createdAt: doc.createdAt ? new Date(doc.createdAt).toISOString() : new Date().toISOString(),
     updatedAt: doc.updatedAt ? new Date(doc.updatedAt).toISOString() : new Date().toISOString(),
   };
@@ -116,6 +150,7 @@ function serializeGoal(doc: any): GoalDoc {
 function serializeInvestment(doc: any): InvestmentDoc {
   return {
     _id: String(doc._id),
+    ownerId: String(doc.ownerId ?? DEFAULT_OWNER_ID),
     date: toIsoDate(doc.date),
     goalId: String(doc.goalId),
     fundHouse: String(doc.fundHouse ?? ''),
@@ -131,7 +166,43 @@ function serializeInvestment(doc: any): InvestmentDoc {
     accountHolder: String(doc.accountHolder ?? 'Primary'),
     notes: String(doc.notes ?? ''),
     source: doc.source ?? 'MANUAL',
+    executionStatus: (doc.executionStatus as TransactionExecutionStatus) ?? 'EXECUTED',
+    sipScheduleId: doc.sipScheduleId ? String(doc.sipScheduleId) : undefined,
+    scheduledDate: doc.scheduledDate ? toIsoDate(doc.scheduledDate) : undefined,
+    portfolioName: doc.portfolioName ? String(doc.portfolioName) : undefined,
+    auditTrail: Array.isArray(doc.auditTrail) ? doc.auditTrail : [],
     importBatchId: doc.importBatchId ? String(doc.importBatchId) : undefined,
+  };
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function serializeSipSchedule(doc: any): SipScheduleDoc {
+  return {
+    _id: String(doc._id),
+    ownerId: String(doc.ownerId ?? DEFAULT_OWNER_ID),
+    goalId: String(doc.goalId),
+    portfolioName: String(doc.portfolioName ?? ''),
+    fundHouse: String(doc.fundHouse ?? 'Scheduled Portfolio'),
+    schemeName: String(doc.schemeName ?? ''),
+    folioNumber: String(doc.folioNumber ?? 'AUTO-SIP'),
+    assetAllocation: doc.assetAllocation === 'DEBT' ? 'DEBT' : 'EQUITY',
+    fundType: (doc.fundType as FundType) ?? (doc.assetAllocation === 'DEBT' ? 'DEBT' : 'EQUITY'),
+    amount: Math.max(0, Number(doc.amount ?? 0)),
+    dayOfMonth: Math.max(1, Math.min(28, Number(doc.dayOfMonth ?? 5))),
+    startDate: toIsoDate(doc.startDate),
+    endDate: doc.endDate ? toIsoDate(doc.endDate) : null,
+    frequency:
+      doc.frequency === 'QUARTERLY' || doc.frequency === 'YEARLY' ? doc.frequency : 'MONTHLY',
+    status:
+      doc.status === 'PAUSED' || doc.status === 'COMPLETED' || doc.status === 'CANCELLED'
+        ? doc.status
+        : 'ACTIVE',
+    skippedDates: Array.isArray(doc.skippedDates) ? doc.skippedDates.map(toIsoDate) : [],
+    pausedAt: doc.pausedAt ? String(doc.pausedAt) : null,
+    lastGeneratedDate: doc.lastGeneratedDate ? toIsoDate(doc.lastGeneratedDate) : null,
+    notes: String(doc.notes ?? ''),
+    createdAt: doc.createdAt ? new Date(doc.createdAt).toISOString() : new Date().toISOString(),
+    updatedAt: doc.updatedAt ? new Date(doc.updatedAt).toISOString() : new Date().toISOString(),
   };
 }
 
@@ -267,7 +338,16 @@ export const repository = {
             debtReturnAssumption: dtRet,
           });
 
-    const payload = {
+    const now = new Date().toISOString();
+    const initialMonthlySip = Math.max(0, Number(input.initialMonthlySip ?? 10000));
+    const stepUpSchedule =
+      Array.isArray(input.stepUpSchedule) && input.stepUpSchedule.length > 0
+        ? input.stepUpSchedule
+        : [{ fromYear: startYear, toYear: targetYear, stepUpPercent: 8 }];
+
+    const baseDraft: GoalDoc = {
+      _id: 'temp',
+      ownerId: String(input.ownerId ?? DEFAULT_OWNER_ID),
       name: String(input.name ?? 'New Financial Goal').trim(),
       type,
       startYear,
@@ -276,7 +356,7 @@ export const repository = {
       retirementAge: input.retirementAge,
       lifeExpectancy: input.lifeExpectancy,
       startingCorpus: Math.max(0, Number(input.startingCorpus ?? 0)),
-      initialMonthlySip: Math.max(0, Number(input.initialMonthlySip ?? 10000)),
+      initialMonthlySip,
       baseTargetNeed: Math.max(1000, Number(input.baseTargetNeed ?? 1000000)),
       inflationRate: Number(input.inflationRate ?? 6),
       postRetirementInflationRate:
@@ -284,14 +364,65 @@ export const repository = {
           ? Number(input.postRetirementInflationRate)
           : undefined,
       payoutDurationYears,
-      stepUpSchedule:
-        Array.isArray(input.stepUpSchedule) && input.stepUpSchedule.length > 0
-          ? input.stepUpSchedule
-          : [{ fromYear: startYear, toYear: targetYear, stepUpPercent: 8 }],
+      stepUpSchedule,
       equityReturnAssumption: eqRet,
       debtReturnAssumption: dtRet,
       rebalanceDriftThreshold: Number(input.rebalanceDriftThreshold ?? 5),
       glidePath,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    const originalPlan = buildOriginalPlanSnapshot(baseDraft);
+    const initialVersion: PlanVersionEntry = {
+      versionId: crypto.randomUUID(),
+      financialYear: getFinancialYearLabel(startYear),
+      status: 'ORIGINAL',
+      previousMonthlySip: initialMonthlySip,
+      newMonthlySip: initialMonthlySip,
+      modificationDate: now,
+      effectiveDate: `${startYear}-04-01`,
+      reason: 'Initial goal investment plan',
+      strategyChosen: 'CUSTOM',
+      previousProjectedCorpus: originalPlan.projectedCorpusAtTarget,
+      revisedProjectedCorpus: originalPlan.projectedCorpusAtTarget,
+      previousTargetYear: targetYear,
+      revisedTargetYear: targetYear,
+      previousTargetCorpus: originalPlan.requiredCorpusAtTarget,
+      revisedTargetCorpus: originalPlan.requiredCorpusAtTarget,
+    };
+
+    const payload = {
+      ownerId: baseDraft.ownerId,
+      name: baseDraft.name,
+      type: baseDraft.type,
+      startYear: baseDraft.startYear,
+      targetYear: baseDraft.targetYear,
+      currentAge: baseDraft.currentAge,
+      retirementAge: baseDraft.retirementAge,
+      lifeExpectancy: baseDraft.lifeExpectancy,
+      startingCorpus: baseDraft.startingCorpus,
+      initialMonthlySip: baseDraft.initialMonthlySip,
+      baseTargetNeed: baseDraft.baseTargetNeed,
+      inflationRate: baseDraft.inflationRate,
+      postRetirementInflationRate: baseDraft.postRetirementInflationRate,
+      payoutDurationYears: baseDraft.payoutDurationYears,
+      stepUpSchedule: baseDraft.stepUpSchedule,
+      equityReturnAssumption: baseDraft.equityReturnAssumption,
+      debtReturnAssumption: baseDraft.debtReturnAssumption,
+      rebalanceDriftThreshold: baseDraft.rebalanceDriftThreshold,
+      glidePath: baseDraft.glidePath,
+      originalPlan,
+      sipControl: {
+        status: 'ACTIVE' as const,
+        currentMonthlySip: initialMonthlySip,
+        sipDayOfMonth: 5,
+        effectiveFromDate: `${startYear}-04-01`,
+        pausedFrom: null,
+        pausedUntil: null,
+        skippedMonths: [],
+      },
+      planVersions: [initialVersion],
     };
 
     if (isMongoConnected()) {
@@ -300,7 +431,6 @@ export const repository = {
     }
 
     const store = readLocalStore();
-    const now = new Date().toISOString();
     const doc: GoalDoc = { _id: newId(), ...payload, createdAt: now, updatedAt: now };
     store.goals.push(doc);
     writeLocalStore(store);
@@ -333,6 +463,9 @@ export const repository = {
     if (patch.rebalanceDriftThreshold !== undefined)
       safePatch.rebalanceDriftThreshold = Number(patch.rebalanceDriftThreshold);
     if (patch.glidePath !== undefined) safePatch.glidePath = patch.glidePath;
+    if (patch.originalPlan !== undefined) safePatch.originalPlan = patch.originalPlan;
+    if (patch.sipControl !== undefined) safePatch.sipControl = patch.sipControl;
+    if (patch.planVersions !== undefined) safePatch.planVersions = patch.planVersions;
 
     if (isMongoConnected()) {
       if (!mongoose.Types.ObjectId.isValid(id)) return null;
@@ -392,26 +525,33 @@ export const repository = {
     const nav = Math.max(0, Number(input.nav) || 0);
     const units =
       Number(input.units) > 0 ? Number(input.units) : nav > 0 ? Number((amount / nav).toFixed(4)) : 0;
+    const executionStatus: TransactionExecutionStatus = input.executionStatus ?? 'EXECUTED';
+    const isExecuted = executionStatus === 'EXECUTED';
 
     if (isMongoConnected()) {
       const created = await InvestmentModel.create({
         ...input,
+        ownerId: input.ownerId ?? DEFAULT_OWNER_ID,
         date: new Date(input.date),
         goalId: new mongoose.Types.ObjectId(input.goalId),
         amount,
         units,
         nav,
+        executionStatus,
+        auditTrail: Array.isArray(input.auditTrail) ? input.auditTrail : [],
       });
-      await this.upsertHoldingFromTx({
-        goalId: input.goalId,
-        fundHouse: input.fundHouse,
-        fundType: input.fundType,
-        category: input.category,
-        schemeName: input.schemeName,
-        folioNumber: input.folioNumber,
-        isin: input.isin,
-        nav,
-      });
+      if (isExecuted) {
+        await this.upsertHoldingFromTx({
+          goalId: input.goalId,
+          fundHouse: input.fundHouse,
+          fundType: input.fundType,
+          category: input.category,
+          schemeName: input.schemeName,
+          folioNumber: input.folioNumber,
+          isin: input.isin,
+          nav,
+        });
+      }
       return serializeInvestment(created.toObject());
     }
 
@@ -419,22 +559,27 @@ export const repository = {
     const doc: InvestmentDoc = {
       ...input,
       _id: newId(),
+      ownerId: input.ownerId ?? DEFAULT_OWNER_ID,
       date: toIsoDate(input.date),
       amount,
       units,
       nav,
+      executionStatus,
+      auditTrail: Array.isArray(input.auditTrail) ? input.auditTrail : [],
     };
     store.investments.push(doc);
-    this.upsertHoldingInStore(store, {
-      goalId: doc.goalId,
-      fundHouse: doc.fundHouse,
-      fundType: doc.fundType,
-      category: doc.category,
-      schemeName: doc.schemeName,
-      folioNumber: doc.folioNumber,
-      isin: doc.isin,
-      nav: doc.nav,
-    });
+    if (isExecuted) {
+      this.upsertHoldingInStore(store, {
+        goalId: doc.goalId,
+        fundHouse: doc.fundHouse,
+        fundType: doc.fundType,
+        category: doc.category,
+        schemeName: doc.schemeName,
+        folioNumber: doc.folioNumber,
+        isin: doc.isin,
+        nav: doc.nav,
+      });
+    }
     writeLocalStore(store);
     return doc;
   },
@@ -819,7 +964,8 @@ export const repository = {
     const investments = await this.listInvestments();
     const yearStr = String(params.year);
 
-    const currentYearInvestment = investments
+    const executedInvestments = investments.filter(isExecutedInvestment);
+    const currentYearInvestment = executedInvestments
       .filter((i) => i.date.startsWith(yearStr))
       .reduce((sum, i) => sum + i.amount, 0);
 
@@ -839,7 +985,7 @@ export const repository = {
     const snapshotHoldings = dashboard.holdings
       .filter((h) => h.status === 'ACTIVE')
       .map((h) => {
-        const yearInvested = investments
+        const yearInvested = executedInvestments
           .filter(
             (i) =>
               i.date.startsWith(yearStr) &&
@@ -969,12 +1115,20 @@ export const repository = {
     return store.userSettings;
   },
 
-  // --- ANNUAL INFLOW AGGREGATION (MongoDB Aggregation Pipeline when connected) ---
+  // --- ANNUAL INFLOW AGGREGATION (Executed transactions only; never counts PENDING/MISSED/SKIPPED) ---
   async getActualAnnualInflowsByGoal(): Promise<Record<string, Record<number, number>>> {
     const map: Record<string, Record<number, number>> = {};
 
     if (isMongoConnected()) {
       const pipeline = [
+        {
+          $match: {
+            $or: [
+              { executionStatus: { $exists: false } },
+              { executionStatus: 'EXECUTED' },
+            ],
+          },
+        },
         {
           $group: {
             _id: {
@@ -997,6 +1151,7 @@ export const repository = {
 
     const investments = readLocalStore().investments;
     for (const inv of investments) {
+      if (!isExecutedInvestment(inv)) continue;
       const yr = Number(inv.date.slice(0, 4));
       if (!Number.isFinite(yr)) continue;
       if (!map[inv.goalId]) map[inv.goalId] = {};
@@ -1007,13 +1162,15 @@ export const repository = {
 
   // --- DASHBOARD AGGREGATION ---
   async getDashboardSummary(): Promise<DashboardSummary> {
-    const [goals, investments, redemptions, holdingsValuations, inflowsByGoal] = await Promise.all([
-      this.listGoals(),
-      this.listInvestments(),
-      this.listRedemptions(),
-      this.listHoldings(),
-      this.getActualAnnualInflowsByGoal(),
-    ]);
+    const [goals, investments, redemptions, holdingsValuations, inflowsByGoal, sipSchedules] =
+      await Promise.all([
+        this.listGoals(),
+        this.listInvestments(),
+        this.listRedemptions(),
+        this.listHoldings(),
+        this.getActualAnnualInflowsByGoal(),
+        this.listSipSchedules(DEFAULT_OWNER_ID),
+      ]);
 
     const computedHoldings = calculateFifoHoldings({
       goals,
@@ -1120,6 +1277,13 @@ export const repository = {
       }))
       .sort((a, b) => b.currentValue - a.currentValue);
 
+    const pendingScheduledSipCount = investments.filter(
+      (inv) => inv.executionStatus === 'PENDING'
+    ).length;
+    const activeMonthlySipCommitments = sipSchedules
+      .filter((s) => s.status === 'ACTIVE')
+      .reduce((sum, s) => sum + getMonthlyEquivalentSipAmount(s.amount, s.frequency), 0);
+
     return {
       storageMode: this.storageMode(),
       totalNetInvested: Math.round(totalNetInvested),
@@ -1135,6 +1299,8 @@ export const repository = {
       debtPercent,
       goalsCount: goals.length,
       driftAlertCount: goalSummaries.filter((g) => g.driftAlert).length,
+      pendingScheduledSipCount,
+      activeMonthlySipCommitments,
       goalSummaries,
       fundHouseExposure,
       holdings: computedHoldings,
@@ -1492,7 +1658,654 @@ export const repository = {
     };
   },
 
-  // --- EXPORT & SEED RESET ---
+  // --- FLEXIBLE SIP MODIFICATION & HISTORICAL PLAN VERSIONING ---
+  async modifyGoalSip(
+    goalId: string,
+    ownerId: string,
+    input: SipModificationSimulationInput
+  ): Promise<{ goal: GoalDoc; impact: SipModificationImpact } | null> {
+    const existing = await this.getGoal(goalId);
+    if (!existing) return null;
+    if ((existing.ownerId ?? DEFAULT_OWNER_ID) !== ownerId) {
+      throw new Error('Forbidden: you do not have access to modify this goal');
+    }
+
+    const [investments, redemptions, holdingsValuations, inflowsByGoal] = await Promise.all([
+      this.listInvestments(goalId),
+      this.listRedemptions(goalId),
+      this.listHoldings(),
+      this.getActualAnnualInflowsByGoal(),
+    ]);
+
+    const computedHoldings = calculateFifoHoldings({
+      goals: [existing],
+      investments,
+      redemptions,
+      holdingsValuations: holdingsValuations.filter((h) => h.goalId === goalId),
+    });
+    const actualEquityValue = computedHoldings
+      .filter((h) => h.status === 'ACTIVE' && h.assetClass === 'EQUITY')
+      .reduce((s, h) => s + h.currentValue, 0);
+    const actualDebtValue = computedHoldings
+      .filter((h) => h.status === 'ACTIVE' && h.assetClass === 'DEBT')
+      .reduce((s, h) => s + h.currentValue, 0);
+
+    // Freeze original plan before first modification so original strategy is never overwritten
+    const originalPlan = existing.originalPlan ?? buildOriginalPlanSnapshot(existing);
+    const goalWithOriginal: GoalDoc = { ...existing, originalPlan };
+
+    // Calculate live impact first
+    const baseImpact = simulateSipModification({
+      goal: goalWithOriginal,
+      input,
+      actualAnnualInflowsByYear: inflowsByGoal[goalId] ?? {},
+      actualEquityValue,
+      actualDebtValue,
+    });
+
+    // Apply chosen strategy (Maintain Date / Extend Date / Adjust Target / Custom)
+    const effectiveInput: SipModificationSimulationInput = { ...input };
+    if (input.strategyChosen === 'MAINTAIN_DATE') {
+      effectiveInput.action = 'MODIFY';
+      effectiveInput.newMonthlySip = baseImpact.outcomes.maintainGoalDate.requiredFutureMonthlySip;
+      effectiveInput.applyForwardYears = true;
+    } else if (input.strategyChosen === 'EXTEND_DATE') {
+      effectiveInput.customTargetYear = baseImpact.outcomes.extendGoalDate.newTargetYear;
+    } else if (input.strategyChosen === 'ADJUST_TARGET') {
+      effectiveInput.customBaseTargetNeed = baseImpact.outcomes.adjustGoalTarget.revisedBaseTargetNeed;
+    }
+
+    const finalImpact = simulateSipModification({
+      goal: goalWithOriginal,
+      input: effectiveInput,
+      actualAnnualInflowsByYear: inflowsByGoal[goalId] ?? {},
+      actualEquityValue,
+      actualDebtValue,
+    });
+
+    const modifiedGoal = applySipModificationToGoal(goalWithOriginal, effectiveInput);
+
+    const existingVersions = Array.isArray(existing.planVersions) ? [...existing.planVersions] : [];
+    if (existingVersions.length === 0) {
+      existingVersions.push({
+        versionId: crypto.randomUUID(),
+        financialYear: getFinancialYearLabel(existing.startYear),
+        status: 'ORIGINAL',
+        previousMonthlySip: originalPlan.initialMonthlySip,
+        newMonthlySip: originalPlan.initialMonthlySip,
+        modificationDate: existing.createdAt,
+        effectiveDate: `${existing.startYear}-04-01`,
+        reason: 'Original investment plan',
+        strategyChosen: 'CUSTOM',
+        previousProjectedCorpus: originalPlan.projectedCorpusAtTarget,
+        revisedProjectedCorpus: originalPlan.projectedCorpusAtTarget,
+        previousTargetYear: originalPlan.targetYear,
+        revisedTargetYear: originalPlan.targetYear,
+        previousTargetCorpus: originalPlan.requiredCorpusAtTarget,
+        revisedTargetCorpus: originalPlan.requiredCorpusAtTarget,
+      });
+    }
+
+    const versionStatus =
+      effectiveInput.action === 'PAUSE'
+        ? 'PAUSED'
+        : effectiveInput.action === 'RESUME'
+          ? 'RESUMED'
+          : effectiveInput.action === 'SKIP_MONTHS'
+            ? 'SKIPPED_MONTH'
+            : 'REVISED';
+
+    const newVersion: PlanVersionEntry = {
+      versionId: crypto.randomUUID(),
+      financialYear: getFinancialYearLabel(effectiveInput.effectiveDate),
+      status: versionStatus,
+      previousMonthlySip: finalImpact.previousMonthlySip,
+      newMonthlySip:
+        effectiveInput.action === 'PAUSE'
+          ? 0
+          : effectiveInput.action === 'SKIP_MONTHS'
+            ? finalImpact.previousMonthlySip
+            : finalImpact.proposedMonthlySip,
+      modificationDate: new Date().toISOString(),
+      effectiveDate: toIsoDate(effectiveInput.effectiveDate),
+      reason: String(effectiveInput.reason ?? '').trim(),
+      strategyChosen: effectiveInput.strategyChosen ?? 'CUSTOM',
+      previousProjectedCorpus: baseImpact.originalProjectedCorpusAtMaturity,
+      revisedProjectedCorpus: finalImpact.projectedCorpusAtMaturity,
+      previousTargetYear: existing.targetYear,
+      revisedTargetYear: modifiedGoal.targetYear,
+      previousTargetCorpus: baseImpact.requiredTargetCorpus,
+      revisedTargetCorpus: finalImpact.requiredTargetCorpus,
+    };
+
+    const updated = await this.updateGoal(goalId, {
+      targetYear: modifiedGoal.targetYear,
+      retirementAge: modifiedGoal.retirementAge,
+      baseTargetNeed: modifiedGoal.baseTargetNeed,
+      glidePath: modifiedGoal.glidePath,
+      originalPlan,
+      sipControl: modifiedGoal.sipControl,
+      planVersions: [...existingVersions, newVersion],
+    });
+
+    if (!updated) return null;
+    return { goal: updated, impact: finalImpact };
+  },
+
+  // --- AUTOMATED SIP SCHEDULES (Owner-Scoped CRUD + Idempotent Runner) ---
+  async listSipSchedules(ownerId: string = DEFAULT_OWNER_ID): Promise<SipScheduleDoc[]> {
+    if (isMongoConnected()) {
+      const docs = await SipScheduleModel.find({ ownerId }).sort({ createdAt: -1 }).lean();
+      return docs.map(serializeSipSchedule);
+    }
+    return readLocalStore()
+      .sipSchedules.filter((s) => (s.ownerId ?? DEFAULT_OWNER_ID) === ownerId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  },
+
+  async getSipSchedule(id: string, ownerId: string = DEFAULT_OWNER_ID): Promise<SipScheduleDoc | null> {
+    if (isMongoConnected()) {
+      if (!mongoose.Types.ObjectId.isValid(id)) return null;
+      const doc = await SipScheduleModel.findOne({ _id: id, ownerId }).lean();
+      return doc ? serializeSipSchedule(doc) : null;
+    }
+    const found = readLocalStore().sipSchedules.find((s) => s._id === id);
+    if (!found || (found.ownerId ?? DEFAULT_OWNER_ID) !== ownerId) return null;
+    return found;
+  },
+
+  async createSipSchedule(
+    ownerId: string,
+    input: Partial<SipScheduleDoc>
+  ): Promise<SipScheduleDoc> {
+    const goalId = String(input.goalId ?? '');
+    const goal = await this.getGoal(goalId);
+    if (!goal || (goal.ownerId ?? DEFAULT_OWNER_ID) !== ownerId) {
+      throw new Error('Selected goal not found or access denied');
+    }
+
+    const assetAllocation = input.assetAllocation === 'DEBT' ? 'DEBT' : 'EQUITY';
+    const fundType: FundType =
+      input.fundType && ['EQUITY', 'DEBT', 'LIQUID', 'FD', 'EPF', 'PPF'].includes(input.fundType)
+        ? input.fundType
+        : assetAllocation === 'DEBT'
+          ? 'DEBT'
+          : 'EQUITY';
+    const frequency =
+      input.frequency === 'QUARTERLY' || input.frequency === 'YEARLY' ? input.frequency : 'MONTHLY';
+    const amount = Math.max(0, Math.round(Number(input.amount) || 0));
+    if (amount <= 0) {
+      throw new Error('SIP installment amount must be greater than zero');
+    }
+    const dayOfMonth = Math.max(1, Math.min(28, Math.round(Number(input.dayOfMonth) || 5)));
+    const startDate = toIsoDate(input.startDate || new Date().toISOString().slice(0, 10));
+    const endDate = input.endDate ? toIsoDate(input.endDate) : null;
+    if (endDate && endDate < startDate) {
+      throw new Error('End date cannot be earlier than start date');
+    }
+
+    const portfolioName =
+      String(input.portfolioName ?? '').trim() ||
+      `${goal.name} ${assetAllocation === 'EQUITY' ? 'Equity' : 'Debt'} Portfolio`;
+    const schemeName = String(input.schemeName ?? '').trim() || portfolioName;
+    const fundHouse = String(input.fundHouse ?? '').trim() || 'Goal Portfolio';
+    const folioNumber = String(input.folioNumber ?? '').trim() || 'AUTO-SIP';
+
+    const payload = {
+      ownerId,
+      goalId,
+      portfolioName,
+      fundHouse,
+      schemeName,
+      folioNumber,
+      assetAllocation: (assetAllocation === 'DEBT' ? 'DEBT' : 'EQUITY') as 'EQUITY' | 'DEBT',
+      fundType,
+      amount,
+      dayOfMonth,
+      startDate,
+      endDate,
+      frequency: (['MONTHLY', 'QUARTERLY', 'YEARLY'].includes(frequency)
+        ? frequency
+        : 'MONTHLY') as SipScheduleDoc['frequency'],
+      status: 'ACTIVE' as const,
+      skippedDates: [],
+      pausedAt: null,
+      lastGeneratedDate: null,
+      notes: String(input.notes ?? '').trim(),
+    };
+
+    let createdDoc: SipScheduleDoc;
+    if (isMongoConnected()) {
+      const created = await SipScheduleModel.create({
+        ...payload,
+        goalId: new mongoose.Types.ObjectId(goalId),
+      });
+      createdDoc = serializeSipSchedule(created.toObject());
+    } else {
+      const store = readLocalStore();
+      const now = new Date().toISOString();
+      createdDoc = { _id: newId(), ...payload, createdAt: now, updatedAt: now };
+      store.sipSchedules.unshift(createdDoc);
+      writeLocalStore(store);
+    }
+
+    // Immediately run idempotent catch-up for any due dates <= today
+    await this.runDueSipSchedules(new Date().toISOString().slice(0, 10), ownerId);
+    return (await this.getSipSchedule(createdDoc._id, ownerId)) ?? createdDoc;
+  },
+
+  async updateSipSchedule(
+    id: string,
+    ownerId: string,
+    patch: Partial<SipScheduleDoc>
+  ): Promise<SipScheduleDoc | null> {
+    const existing = await this.getSipSchedule(id, ownerId);
+    if (!existing) return null;
+
+    const safePatch: Partial<SipScheduleDoc> = {};
+    if (patch.portfolioName !== undefined) safePatch.portfolioName = String(patch.portfolioName).trim();
+    if (patch.fundHouse !== undefined) safePatch.fundHouse = String(patch.fundHouse).trim();
+    if (patch.schemeName !== undefined) safePatch.schemeName = String(patch.schemeName).trim();
+    if (patch.folioNumber !== undefined) safePatch.folioNumber = String(patch.folioNumber).trim();
+    if (patch.assetAllocation === 'EQUITY' || patch.assetAllocation === 'DEBT') {
+      safePatch.assetAllocation = patch.assetAllocation;
+      if (!patch.fundType) {
+        safePatch.fundType = patch.assetAllocation === 'DEBT' ? 'DEBT' : 'EQUITY';
+      }
+    }
+    if (patch.fundType && ['EQUITY', 'DEBT', 'LIQUID', 'FD', 'EPF', 'PPF'].includes(patch.fundType)) {
+      safePatch.fundType = patch.fundType;
+    }
+    if (patch.amount !== undefined) {
+      const amt = Math.round(Number(patch.amount));
+      if (!Number.isFinite(amt) || amt <= 0) throw new Error('SIP amount must be positive');
+      safePatch.amount = amt;
+    }
+    if (patch.dayOfMonth !== undefined) {
+      safePatch.dayOfMonth = Math.max(1, Math.min(28, Math.round(Number(patch.dayOfMonth) || 5)));
+    }
+    if (patch.startDate !== undefined) safePatch.startDate = toIsoDate(patch.startDate);
+    if (patch.endDate !== undefined) safePatch.endDate = patch.endDate ? toIsoDate(patch.endDate) : null;
+    if (patch.frequency === 'MONTHLY' || patch.frequency === 'QUARTERLY' || patch.frequency === 'YEARLY') {
+      safePatch.frequency = patch.frequency;
+    }
+    if (
+      patch.status === 'ACTIVE' ||
+      patch.status === 'PAUSED' ||
+      patch.status === 'COMPLETED' ||
+      patch.status === 'CANCELLED'
+    ) {
+      safePatch.status = patch.status;
+      safePatch.pausedAt = patch.status === 'PAUSED' ? new Date().toISOString() : null;
+    }
+    if (Array.isArray(patch.skippedDates)) {
+      safePatch.skippedDates = Array.from(new Set(patch.skippedDates.map(toIsoDate))).sort();
+    }
+    if (patch.notes !== undefined) safePatch.notes = String(patch.notes).trim();
+
+    if (isMongoConnected()) {
+      const updated = await SipScheduleModel.findOneAndUpdate(
+        { _id: id, ownerId },
+        { $set: safePatch },
+        { new: true }
+      ).lean();
+      return updated ? serializeSipSchedule(updated) : null;
+    }
+
+    const store = readLocalStore();
+    const idx = store.sipSchedules.findIndex((s) => s._id === id && (s.ownerId ?? DEFAULT_OWNER_ID) === ownerId);
+    if (idx === -1) return null;
+    store.sipSchedules[idx] = {
+      ...store.sipSchedules[idx],
+      ...safePatch,
+      updatedAt: new Date().toISOString(),
+    };
+    writeLocalStore(store);
+    return store.sipSchedules[idx];
+  },
+
+  async skipNextSipInstallment(id: string, ownerId: string): Promise<{ schedule: SipScheduleDoc; skippedDate: string } | null> {
+    const existing = await this.getSipSchedule(id, ownerId);
+    if (!existing || existing.status !== 'ACTIVE') return null;
+
+    const today = new Date().toISOString().slice(0, 10);
+    const nextDate = getNextScheduledSipDate(existing, today);
+    if (!nextDate) return null;
+
+    const nextSkipped = Array.from(new Set([...(existing.skippedDates ?? []), nextDate])).sort();
+    const updated = await this.updateSipSchedule(id, ownerId, { skippedDates: nextSkipped });
+    if (!updated) return null;
+
+    // If a PENDING entry was already generated for that exact date, mark it SKIPPED cleanly
+    const allInv = await this.listInvestments(existing.goalId);
+    const matchingPending = allInv.find(
+      (i) => i.sipScheduleId === id && i.scheduledDate === nextDate && i.executionStatus === 'PENDING'
+    );
+    if (matchingPending) {
+      await this.updateScheduledInvestmentStatus(matchingPending._id, ownerId, 'SKIPPED', {
+        note: 'Installment skipped by user',
+      });
+    }
+
+    return { schedule: updated, skippedDate: nextDate };
+  },
+
+  async deleteSipSchedule(id: string, ownerId: string): Promise<boolean> {
+    if (isMongoConnected()) {
+      if (!mongoose.Types.ObjectId.isValid(id)) return false;
+      const res = await SipScheduleModel.findOneAndDelete({ _id: id, ownerId });
+      return Boolean(res);
+    }
+    const store = readLocalStore();
+    const before = store.sipSchedules.length;
+    store.sipSchedules = store.sipSchedules.filter(
+      (s) => !(s._id === id && (s.ownerId ?? DEFAULT_OWNER_ID) === ownerId)
+    );
+    if (store.sipSchedules.length !== before) {
+      writeLocalStore(store);
+      return true;
+    }
+    return false;
+  },
+
+  /**
+   * Idempotent Automated SIP Scheduler Runner (Requirement 4 & 8).
+   * - Safely handles missed execution dates & application downtime catch-up.
+   * - Generates strictly PENDING scheduled entries (never falsely marks money as invested).
+   * - Deduplicates via unique (sipScheduleId, scheduledDate) key so retries never create duplicates.
+   * - Automatically transitions schedules past endDate to COMPLETED.
+   */
+  async runDueSipSchedules(asOfDateInput?: string, ownerId?: string): Promise<SipRunResult> {
+    const asOfDate = toIsoDate(asOfDateInput || new Date().toISOString().slice(0, 10));
+    const nowIso = new Date().toISOString();
+    const generatedEntries: InvestmentDoc[] = [];
+    let completedSchedulesCount = 0;
+
+    if (isMongoConnected()) {
+      const filter: Record<string, unknown> = { status: 'ACTIVE' };
+      if (ownerId) filter.ownerId = ownerId;
+      const schedules = (await SipScheduleModel.find(filter).lean()).map(serializeSipSchedule);
+
+      for (const sched of schedules) {
+        if (sched.startDate > asOfDate) continue;
+        const dueDates = computeScheduleDatesInRange(sched, sched.startDate, asOfDate, false);
+        let latestGenerated = sched.lastGeneratedDate ?? null;
+
+        for (const dueDate of dueDates) {
+          const exists = await InvestmentModel.findOne({
+            sipScheduleId: sched._id,
+            scheduledDate: dueDate,
+          }).lean();
+          if (exists) {
+            if (!latestGenerated || dueDate > latestGenerated) latestGenerated = dueDate;
+            continue;
+          }
+
+          try {
+            const created = await InvestmentModel.create({
+              ownerId: sched.ownerId,
+              date: new Date(dueDate),
+              goalId: new mongoose.Types.ObjectId(sched.goalId),
+              fundHouse: sched.fundHouse,
+              fundType: sched.fundType,
+              category: sched.assetAllocation === 'EQUITY' ? 'Scheduled Equity SIP' : 'Scheduled Debt SIP',
+              schemeName: sched.schemeName,
+              folioNumber: sched.folioNumber,
+              isin: '',
+              transactionType: 'SIP',
+              amount: sched.amount,
+              units: 0,
+              nav: 0,
+              accountHolder: 'Primary',
+              notes: `Auto-scheduled ${sched.frequency.toLowerCase()} SIP (${sched.portfolioName}) — pending execution confirmation`,
+              source: 'SIP_SCHEDULER',
+              executionStatus: 'PENDING',
+              sipScheduleId: sched._id,
+              scheduledDate: dueDate,
+              portfolioName: sched.portfolioName,
+              auditTrail: [
+                {
+                  timestamp: nowIso,
+                  action: 'AUTO_GENERATED_PENDING',
+                  note: `Generated by SIP Scheduler for ${dueDate} (as of ${asOfDate})`,
+                },
+              ],
+            });
+            generatedEntries.push(serializeInvestment(created.toObject()));
+            if (!latestGenerated || dueDate > latestGenerated) latestGenerated = dueDate;
+          } catch (err: unknown) {
+            // Ignore duplicate-key race conditions (E11000) for strict idempotency
+            if (typeof err === 'object' && err && 'code' in err && (err as { code?: number }).code === 11000) {
+              continue;
+            }
+            throw err;
+          }
+        }
+
+        const shouldComplete = Boolean(sched.endDate && sched.endDate <= asOfDate);
+        if (shouldComplete || latestGenerated !== sched.lastGeneratedDate) {
+          await SipScheduleModel.updateOne(
+            { _id: sched._id },
+            {
+              $set: {
+                lastGeneratedDate: latestGenerated,
+                ...(shouldComplete ? { status: 'COMPLETED' } : {}),
+              },
+            }
+          );
+          if (shouldComplete) completedSchedulesCount += 1;
+        }
+      }
+
+      return {
+        asOfDate,
+        generatedCount: generatedEntries.length,
+        completedSchedulesCount,
+        generatedEntries,
+      };
+    }
+
+    // Atomic local JSON store runner
+    const store = readLocalStore();
+    const existingKeys = new Set(
+      store.investments
+        .filter((i) => i.sipScheduleId && i.scheduledDate)
+        .map((i) => `${i.sipScheduleId}::${i.scheduledDate}`)
+    );
+
+    let storeDirty = false;
+
+    for (const sched of store.sipSchedules) {
+      if (sched.status !== 'ACTIVE') continue;
+      if (ownerId && (sched.ownerId ?? DEFAULT_OWNER_ID) !== ownerId) continue;
+      if (sched.startDate > asOfDate) continue;
+
+      const dueDates = computeScheduleDatesInRange(sched, sched.startDate, asOfDate, false);
+      let latestGenerated = sched.lastGeneratedDate ?? null;
+
+      for (const dueDate of dueDates) {
+        const key = `${sched._id}::${dueDate}`;
+        if (existingKeys.has(key)) {
+          if (!latestGenerated || dueDate > latestGenerated) latestGenerated = dueDate;
+          continue;
+        }
+
+        const entry: InvestmentDoc = {
+          _id: newId(),
+          ownerId: sched.ownerId ?? DEFAULT_OWNER_ID,
+          date: dueDate,
+          goalId: sched.goalId,
+          fundHouse: sched.fundHouse,
+          fundType: sched.fundType,
+          category: sched.assetAllocation === 'EQUITY' ? 'Scheduled Equity SIP' : 'Scheduled Debt SIP',
+          schemeName: sched.schemeName,
+          folioNumber: sched.folioNumber,
+          isin: '',
+          transactionType: 'SIP',
+          amount: sched.amount,
+          units: 0,
+          nav: 0,
+          accountHolder: 'Primary',
+          notes: `Auto-scheduled ${sched.frequency.toLowerCase()} SIP (${sched.portfolioName}) — pending execution confirmation`,
+          source: 'SIP_SCHEDULER',
+          executionStatus: 'PENDING',
+          sipScheduleId: sched._id,
+          scheduledDate: dueDate,
+          portfolioName: sched.portfolioName,
+          auditTrail: [
+            {
+              timestamp: nowIso,
+              action: 'AUTO_GENERATED_PENDING',
+              note: `Generated by SIP Scheduler for ${dueDate} (as of ${asOfDate})`,
+            },
+          ],
+        };
+        store.investments.push(entry);
+        existingKeys.add(key);
+        generatedEntries.push(entry);
+        storeDirty = true;
+        if (!latestGenerated || dueDate > latestGenerated) latestGenerated = dueDate;
+      }
+
+      const shouldComplete = Boolean(sched.endDate && sched.endDate <= asOfDate);
+      if (shouldComplete || latestGenerated !== sched.lastGeneratedDate) {
+        sched.lastGeneratedDate = latestGenerated;
+        if (shouldComplete) {
+          sched.status = 'COMPLETED';
+          completedSchedulesCount += 1;
+        }
+        sched.updatedAt = nowIso;
+        storeDirty = true;
+      }
+    }
+
+    if (storeDirty) {
+      writeLocalStore(store);
+    }
+
+    return {
+      asOfDate,
+      generatedCount: generatedEntries.length,
+      completedSchedulesCount,
+      generatedEntries,
+    };
+  },
+
+  /**
+   * Transitions a scheduled SIP entry to EXECUTED, SKIPPED, MISSED, or PENDING.
+   * Only EXECUTED entries update portfolio holdings and invested totals.
+   */
+  async updateScheduledInvestmentStatus(
+    id: string,
+    ownerId: string,
+    status: TransactionExecutionStatus,
+    details?: { amount?: number; nav?: number; units?: number; date?: string; note?: string }
+  ): Promise<InvestmentDoc | null> {
+    const nowIso = new Date().toISOString();
+    const auditEntry = {
+      timestamp: nowIso,
+      action: `STATUS_${status}`,
+      note: details?.note || `Marked ${status} by user`,
+    };
+
+    if (isMongoConnected()) {
+      if (!mongoose.Types.ObjectId.isValid(id)) return null;
+      const existing = await InvestmentModel.findOne({ _id: id, ownerId }).lean();
+      if (!existing) return null;
+
+      const amount = details?.amount != null ? Math.max(0, Number(details.amount)) : Number(existing.amount);
+      const nav = details?.nav != null ? Math.max(0, Number(details.nav)) : Number(existing.nav);
+      const units =
+        details?.units != null && Number(details.units) > 0
+          ? Number(details.units)
+          : nav > 0
+            ? Number((amount / nav).toFixed(4))
+            : Number(existing.units || 0);
+
+      const updated = await InvestmentModel.findOneAndUpdate(
+        { _id: id, ownerId },
+        {
+          $set: {
+            executionStatus: status,
+            amount,
+            nav,
+            units,
+            ...(details?.date ? { date: new Date(details.date) } : {}),
+            ...(status === 'EXECUTED' && String(existing.notes || '').includes('pending execution')
+              ? { notes: `Confirmed SIP execution (${existing.portfolioName || existing.schemeName})` }
+              : {}),
+          },
+          $push: { auditTrail: auditEntry },
+        },
+        { new: true }
+      ).lean();
+
+      if (!updated) return null;
+      const serialized = serializeInvestment(updated);
+
+      if (status === 'EXECUTED') {
+        await this.upsertHoldingFromTx({
+          goalId: serialized.goalId,
+          fundHouse: serialized.fundHouse,
+          fundType: serialized.fundType,
+          category: serialized.category,
+          schemeName: serialized.schemeName,
+          folioNumber: serialized.folioNumber,
+          isin: serialized.isin,
+          nav: serialized.nav,
+        });
+      }
+      return serialized;
+    }
+
+    const store = readLocalStore();
+    const idx = store.investments.findIndex(
+      (i) => i._id === id && (i.ownerId ?? DEFAULT_OWNER_ID) === ownerId
+    );
+    if (idx === -1) return null;
+
+    const existing = store.investments[idx];
+    const amount = details?.amount != null ? Math.max(0, Number(details.amount)) : existing.amount;
+    const nav = details?.nav != null ? Math.max(0, Number(details.nav)) : existing.nav;
+    const units =
+      details?.units != null && Number(details.units) > 0
+        ? Number(details.units)
+        : nav > 0
+          ? Number((amount / nav).toFixed(4))
+          : existing.units;
+
+    const updated: InvestmentDoc = {
+      ...existing,
+      executionStatus: status,
+      amount,
+      nav,
+      units,
+      date: details?.date ? toIsoDate(details.date) : existing.date,
+      notes:
+        status === 'EXECUTED' && existing.notes.includes('pending execution')
+          ? `Confirmed SIP execution (${existing.portfolioName || existing.schemeName})`
+          : existing.notes,
+      auditTrail: [...(existing.auditTrail ?? []), auditEntry],
+    };
+
+    store.investments[idx] = updated;
+    if (status === 'EXECUTED') {
+      this.upsertHoldingInStore(store, {
+        goalId: updated.goalId,
+        fundHouse: updated.fundHouse,
+        fundType: updated.fundType,
+        category: updated.category,
+        schemeName: updated.schemeName,
+        folioNumber: updated.folioNumber,
+        isin: updated.isin,
+        nav: updated.nav,
+      });
+    }
+    writeLocalStore(store);
+    return updated;
+  },
+
+  // --- EXPORT & WORKSPACE RESET ---
   async exportAllCollections(): Promise<FullStoreState> {
     const [
       goals,
@@ -1501,6 +2314,7 @@ export const repository = {
       holdings,
       folioGoalMappings,
       portfolioSnapshots,
+      sipSchedules,
       userSettings,
     ] = await Promise.all([
       this.listGoals(),
@@ -1509,6 +2323,7 @@ export const repository = {
       this.listHoldings(),
       this.listFolioMappings(),
       this.listSnapshots(),
+      this.listSipSchedules(DEFAULT_OWNER_ID),
       this.getSettings(),
     ]);
 
@@ -1519,6 +2334,7 @@ export const repository = {
       holdings,
       folioGoalMappings,
       portfolioSnapshots,
+      sipSchedules,
       userSettings,
     };
   },
@@ -1532,6 +2348,7 @@ export const repository = {
         HoldingModel.deleteMany({}),
         FolioGoalMappingModel.deleteMany({}),
         PortfolioSnapshotModel.deleteMany({}),
+        SipScheduleModel.deleteMany({}),
         UserSettingsModel.deleteMany({}),
       ]);
       await ensureDefaultSettingsMongo();

@@ -1,12 +1,17 @@
 import { Router, type Request, type Response } from 'express';
 import multer from 'multer';
-import { repository } from '../db/repository.ts';
+import { DEFAULT_OWNER_ID, repository } from '../db/repository.ts';
 import {
   extractTextFromPdfBuffer,
   runCamsAiExtraction,
   SAMPLE_CAMS_STATEMENT_TEXT,
 } from '../services/camsExtractor.ts';
 import { buildMultiSheetXlsxBuffer } from '../services/xlsxBuilder.ts';
+
+function resolveOwnerId(_req: Request): string {
+  // Server-derived workspace owner boundary — never trust ownerId from untrusted client body
+  return DEFAULT_OWNER_ID;
+}
 
 const router = Router();
 
@@ -138,6 +143,64 @@ router.get('/goals/:id/projection', async (req: Request, res: Response) => {
   }
 });
 
+router.post('/goals/:id/sip-modify', async (req: Request, res: Response) => {
+  try {
+    const ownerId = resolveOwnerId(req);
+    const body = req.body ?? {};
+    const action =
+      body.action === 'PAUSE' || body.action === 'RESUME' || body.action === 'SKIP_MONTHS'
+        ? body.action
+        : 'MODIFY';
+    const effectiveDate =
+      typeof body.effectiveDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.effectiveDate)
+        ? body.effectiveDate
+        : new Date().toISOString().slice(0, 10);
+    const newMonthlySip = Number(body.newMonthlySip ?? 0);
+    if (!Number.isFinite(newMonthlySip) || newMonthlySip < 0) {
+      res.status(400).json({ error: 'Monthly SIP must be a non-negative number' });
+      return;
+    }
+
+    const result = await repository.modifyGoalSip(String(req.params.id), ownerId, {
+      action,
+      newMonthlySip,
+      effectiveDate,
+      applyForwardYears: body.applyForwardYears !== false,
+      sipDayOfMonth:
+        body.sipDayOfMonth !== undefined
+          ? Math.max(1, Math.min(28, Math.round(Number(body.sipDayOfMonth) || 5)))
+          : undefined,
+      pausedUntil:
+        typeof body.pausedUntil === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.pausedUntil)
+          ? body.pausedUntil
+          : null,
+      skippedMonths: Array.isArray(body.skippedMonths)
+        ? body.skippedMonths.filter((m: unknown) => typeof m === 'string' && /^\d{4}-\d{2}$/.test(m))
+        : undefined,
+      reason: typeof body.reason === 'string' ? body.reason.slice(0, 240) : '',
+      strategyChosen:
+        body.strategyChosen === 'MAINTAIN_DATE' ||
+        body.strategyChosen === 'EXTEND_DATE' ||
+        body.strategyChosen === 'ADJUST_TARGET'
+          ? body.strategyChosen
+          : 'CUSTOM',
+      customTargetYear:
+        body.customTargetYear !== undefined ? Number(body.customTargetYear) : undefined,
+      customBaseTargetNeed:
+        body.customBaseTargetNeed !== undefined ? Number(body.customBaseTargetNeed) : undefined,
+    });
+
+    if (!result) {
+      res.status(404).json({ error: 'Goal not found' });
+      return;
+    }
+    res.json(result);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Failed to modify goal SIP';
+    res.status(msg.startsWith('Forbidden') ? 403 : 400).json({ error: msg });
+  }
+});
+
 // --- INVESTMENTS ---
 router.get('/investments', async (req: Request, res: Response) => {
   try {
@@ -197,6 +260,47 @@ router.patch('/investments/:id', async (req: Request, res: Response) => {
   }
 });
 
+router.patch('/investments/:id/status', async (req: Request, res: Response) => {
+  try {
+    const ownerId = resolveOwnerId(req);
+    const status = req.body?.status;
+    if (
+      status !== 'EXECUTED' &&
+      status !== 'PENDING' &&
+      status !== 'SKIPPED' &&
+      status !== 'MISSED'
+    ) {
+      res.status(400).json({ error: 'Valid execution status (EXECUTED, PENDING, SKIPPED, MISSED) is required' });
+      return;
+    }
+
+    const updated = await repository.updateScheduledInvestmentStatus(
+      String(req.params.id),
+      ownerId,
+      status,
+      {
+        amount: req.body?.amount !== undefined ? Number(req.body.amount) : undefined,
+        nav: req.body?.nav !== undefined ? Number(req.body.nav) : undefined,
+        units: req.body?.units !== undefined ? Number(req.body.units) : undefined,
+        date:
+          typeof req.body?.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.body.date)
+            ? req.body.date
+            : undefined,
+        note: typeof req.body?.note === 'string' ? req.body.note.slice(0, 240) : undefined,
+      }
+    );
+    if (!updated) {
+      res.status(404).json({ error: 'Investment not found' });
+      return;
+    }
+    res.json(updated);
+  } catch (err) {
+    res
+      .status(400)
+      .json({ error: err instanceof Error ? err.message : 'Failed to update investment status' });
+  }
+});
+
 router.delete('/investments/:id', async (req: Request, res: Response) => {
   try {
     const ok = await repository.deleteInvestment(String(req.params.id));
@@ -209,6 +313,99 @@ router.delete('/investments/:id', async (req: Request, res: Response) => {
     res
       .status(500)
       .json({ error: err instanceof Error ? err.message : 'Failed to delete investment' });
+  }
+});
+
+// --- AUTOMATED SIP SCHEDULES (Owner-Scoped + Idempotent Execution Runner) ---
+router.get('/sip-schedules', async (req: Request, res: Response) => {
+  try {
+    const ownerId = resolveOwnerId(req);
+    const schedules = await repository.listSipSchedules(ownerId);
+    res.json(schedules);
+  } catch (err) {
+    res
+      .status(500)
+      .json({ error: err instanceof Error ? err.message : 'Failed to load SIP schedules' });
+  }
+});
+
+router.post('/sip-schedules', async (req: Request, res: Response) => {
+  try {
+    const ownerId = resolveOwnerId(req);
+    const created = await repository.createSipSchedule(ownerId, req.body ?? {});
+    res.status(201).json(created);
+  } catch (err) {
+    res
+      .status(400)
+      .json({ error: err instanceof Error ? err.message : 'Failed to create SIP schedule' });
+  }
+});
+
+router.post('/sip-schedules/run', async (req: Request, res: Response) => {
+  try {
+    const ownerId = resolveOwnerId(req);
+    const asOfDate =
+      typeof req.body?.asOfDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.body.asOfDate)
+        ? req.body.asOfDate
+        : new Date().toISOString().slice(0, 10);
+    const result = await repository.runDueSipSchedules(asOfDate, ownerId);
+    res.json(result);
+  } catch (err) {
+    res
+      .status(500)
+      .json({ error: err instanceof Error ? err.message : 'Failed to run SIP scheduler' });
+  }
+});
+
+router.patch('/sip-schedules/:id', async (req: Request, res: Response) => {
+  try {
+    const ownerId = resolveOwnerId(req);
+    const updated = await repository.updateSipSchedule(
+      String(req.params.id),
+      ownerId,
+      req.body ?? {}
+    );
+    if (!updated) {
+      res.status(404).json({ error: 'SIP schedule not found' });
+      return;
+    }
+    res.json(updated);
+  } catch (err) {
+    res
+      .status(400)
+      .json({ error: err instanceof Error ? err.message : 'Failed to update SIP schedule' });
+  }
+});
+
+router.post('/sip-schedules/:id/skip-next', async (req: Request, res: Response) => {
+  try {
+    const ownerId = resolveOwnerId(req);
+    const result = await repository.skipNextSipInstallment(String(req.params.id), ownerId);
+    if (!result) {
+      res.status(404).json({ error: 'Active SIP schedule or upcoming installment not found' });
+      return;
+    }
+    res.json(result);
+  } catch (err) {
+    res
+      .status(400)
+      .json({ error: err instanceof Error ? err.message : 'Failed to skip next installment' });
+  }
+});
+
+router.delete('/sip-schedules/:id', async (req: Request, res: Response) => {
+  try {
+    const ownerId = resolveOwnerId(req);
+    const ok = await repository.deleteSipSchedule(String(req.params.id), ownerId);
+    if (!ok) {
+      res.status(404).json({ error: 'SIP schedule not found' });
+      return;
+    }
+    res.json({ deleted: true });
+  } catch (err) {
+    res
+      .status(500)
+      .json({ error: err instanceof Error ? err.message : 'Failed to delete SIP schedule' });
   }
 });
 
@@ -622,6 +819,22 @@ router.get('/export/xlsx', async (_req: Request, res: Response) => {
           Scheme: m.schemeName,
           GoalId: m.defaultGoalId,
           Holder: m.accountHolder,
+        })),
+      },
+      {
+        name: 'SIP Schedules',
+        rows: (backup.sipSchedules ?? []).map((s) => ({
+          GoalId: s.goalId,
+          Portfolio: s.portfolioName,
+          Scheme: s.schemeName,
+          Asset: s.assetAllocation,
+          'Amount (INR)': s.amount,
+          Day: s.dayOfMonth,
+          Frequency: s.frequency,
+          StartDate: s.startDate,
+          EndDate: s.endDate ?? '',
+          Status: s.status,
+          LastGenerated: s.lastGeneratedDate ?? '',
         })),
       },
     ]);

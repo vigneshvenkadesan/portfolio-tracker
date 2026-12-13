@@ -8,6 +8,11 @@ import type {
   InvestmentDoc,
   PortfolioSnapshotDoc,
   RedemptionDoc,
+  SipModificationImpact,
+  SipModificationSimulationInput,
+  SipRunResult,
+  SipScheduleDoc,
+  TransactionExecutionStatus,
   UserSettingsDoc,
 } from '../shared/types.ts';
 
@@ -52,6 +57,14 @@ export const api = {
     request<{ deleted: boolean }>(`/api/goals/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   getGoalProjection: (id: string) =>
     request<GoalProjectionResult>(`/api/goals/${encodeURIComponent(id)}/projection`),
+  modifyGoalSip: (id: string, payload: SipModificationSimulationInput) =>
+    request<{ goal: GoalDoc; impact: SipModificationImpact }>(
+      `/api/goals/${encodeURIComponent(id)}/sip-modify`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
 
   listInvestments: (goalId?: string) =>
     request<InvestmentDoc[]>(
@@ -64,9 +77,50 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify(payload),
     }),
+  updateInvestmentStatus: (
+    id: string,
+    payload: {
+      status: TransactionExecutionStatus;
+      amount?: number;
+      nav?: number;
+      units?: number;
+      date?: string;
+      note?: string;
+    }
+  ) =>
+    request<InvestmentDoc>(`/api/investments/${encodeURIComponent(id)}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
   deleteInvestment: (id: string) =>
     request<{ deleted: boolean }>(`/api/investments/${encodeURIComponent(id)}`, {
       method: 'DELETE',
+    }),
+
+  listSipSchedules: () => request<SipScheduleDoc[]>('/api/sip-schedules'),
+  createSipSchedule: (payload: Partial<SipScheduleDoc>) =>
+    request<SipScheduleDoc>('/api/sip-schedules', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateSipSchedule: (id: string, payload: Partial<SipScheduleDoc>) =>
+    request<SipScheduleDoc>(`/api/sip-schedules/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  skipNextSipInstallment: (id: string) =>
+    request<{ schedule: SipScheduleDoc; skippedDate: string }>(
+      `/api/sip-schedules/${encodeURIComponent(id)}/skip-next`,
+      { method: 'POST' }
+    ),
+  deleteSipSchedule: (id: string) =>
+    request<{ deleted: boolean }>(`/api/sip-schedules/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+  runDueSipSchedules: (asOfDate?: string) =>
+    request<SipRunResult>('/api/sip-schedules/run', {
+      method: 'POST',
+      body: JSON.stringify(asOfDate ? { asOfDate } : {}),
     }),
 
   listRedemptions: (goalId?: string) =>

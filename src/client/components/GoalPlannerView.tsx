@@ -3,12 +3,14 @@ import {
   ArrowLeft,
   ChevronDown,
   ChevronUp,
+  History,
   Layers,
   Plus,
   RefreshCw,
   RotateCcw,
   Save,
   Sliders,
+  SlidersHorizontal,
   Table2,
   Trash2,
 } from 'lucide-react';
@@ -34,8 +36,10 @@ import {
   computeBlendedReturn,
   extractAllocationBlocks,
   getStepUpForYear,
+  isExecutedInvestment,
+  reconstructOriginalGoal,
 } from '../../shared/financeEngine.ts';
-import { formatINR } from '../../shared/formatters.ts';
+import { formatDateShort, formatINR } from '../../shared/formatters.ts';
 import type {
   AllocationBlock,
   CurrencyFormat,
@@ -52,6 +56,7 @@ import {
   GoalIllustration,
   type GoalStatusKey,
 } from './GoalVisuals.tsx';
+import { SipModifyModal } from './SipModifyModal.tsx';
 
 interface GoalPlannerViewProps {
   goals: GoalDoc[];
@@ -90,6 +95,8 @@ export function GoalPlannerView({
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
 
   const [chartMode, setChartMode] = useState<JourneyChartMode>('TARGET_VS_PROJECTED');
+  const [showOriginalOverlay, setShowOriginalOverlay] = useState(true);
+  const [sipModalOpen, setSipModalOpen] = useState(false);
   const [showSimulator, setShowSimulator] = useState(true);
   const [showGlideEditor, setShowGlideEditor] = useState(false);
   const [glideEditMode, setGlideEditMode] = useState<'BLOCKS' | 'YEARLY'>('BLOCKS');
@@ -113,6 +120,7 @@ export function GoalPlannerView({
     if (!draftGoal) return map;
     for (const inv of investments) {
       if (inv.goalId !== draftGoal._id) continue;
+      if (!isExecutedInvestment(inv)) continue;
       const y = Number(inv.date.slice(0, 4));
       if (Number.isFinite(y)) {
         map[y] = (map[y] ?? 0) + inv.amount;
@@ -125,6 +133,17 @@ export function GoalPlannerView({
     if (!draftGoal) return null;
     return calculateGoalProjection({
       goal: draftGoal,
+      actualAnnualInflowsByYear: actualInflowsByYear,
+      actualEquityValue: goalSummary?.equityValue ?? 0,
+      actualDebtValue: goalSummary?.debtValue ?? 0,
+    });
+  }, [draftGoal, actualInflowsByYear, goalSummary]);
+
+  const originalProjection = useMemo(() => {
+    if (!draftGoal?.originalPlan) return null;
+    const origGoal = reconstructOriginalGoal(draftGoal);
+    return calculateGoalProjection({
+      goal: origGoal,
       actualAnnualInflowsByYear: actualInflowsByYear,
       actualEquityValue: goalSummary?.equityValue ?? 0,
       actualDebtValue: goalSummary?.debtValue ?? 0,
@@ -359,9 +378,15 @@ export function GoalPlannerView({
 
   const glideEntryByYear = new Map(draftGoal.glidePath.map((e) => [e.year, e]));
 
+  const originalCorpusByYear = new Map(
+    (originalProjection?.rows ?? []).map((r) => [r.year, r.actualOrAnchoredCorpus])
+  );
+  const hasPlanRevisions = (draftGoal.planVersions?.length ?? 0) > 1;
+
   const journeyChartData = projection.rows.map((r) => ({
     year: String(r.year),
     projectedCorpus: r.actualOrAnchoredCorpus,
+    originalCorpus: originalCorpusByYear.get(r.year) ?? null,
     targetTrajectory: r.minimumCorpusRequired,
     equityCorpus: r.expectedEquityCorpus,
     debtCorpus: r.expectedDebtCorpus,
@@ -415,6 +440,14 @@ export function GoalPlannerView({
                 RESET
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => setSipModalOpen(true)}
+              className="poster-btn-secondary inline-flex items-center gap-1.5 px-3.5 text-xs uppercase whitespace-nowrap"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              MODIFY SIP
+            </button>
             <button
               type="button"
               disabled={!hasUnsavedChanges || saving}
@@ -548,24 +581,43 @@ export function GoalPlannerView({
 
           <div className="border-t-[3px] border-[var(--ink)] pt-3">
             <div className="flex items-baseline justify-between gap-2">
-              <span className="font-mono text-xs uppercase">MONTHLY SIP</span>
+              <span className="font-mono text-xs uppercase">
+                MONTHLY SIP
+                {draftGoal.sipControl?.status === 'PAUSED' ? ' (PAUSED)' : ''}
+              </span>
               <span className="poster-stat-value">{formatINR(currentMonthlySip, currencyFormat)}</span>
             </div>
-            <div className="mt-1 flex items-center justify-between gap-2">
+            <div className="mt-1 flex items-center justify-between gap-2 flex-wrap">
               <span className="font-mono text-xs tabular-nums">
-                MIN {formatINR(currentRow?.minMonthlySipRequired ?? projection.minStartingMonthlySipRequired, 'FULL')}
+                DAY {draftGoal.sipControl?.sipDayOfMonth ?? 5} · MIN{' '}
+                {formatINR(
+                  currentRow?.minMonthlySipRequired ?? projection.minStartingMonthlySipRequired,
+                  'FULL'
+                )}
+                {(draftGoal.sipControl?.skippedMonths?.length ?? 0) > 0
+                  ? ` · ${draftGoal.sipControl!.skippedMonths.length} SKIPPED`
+                  : ''}
               </span>
-              {draftGoal.initialMonthlySip < projection.minStartingMonthlySipRequired && (
+              <div className="flex items-center gap-1.5">
+                {draftGoal.initialMonthlySip < projection.minStartingMonthlySipRequired && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      patchDraft({ initialMonthlySip: projection.minStartingMonthlySipRequired })
+                    }
+                    className="px-2.5 py-1 bg-[var(--lime)] border-2 border-[var(--ink)] text-[11px] font-extrabold uppercase whitespace-nowrap"
+                  >
+                    APPLY MIN
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={() =>
-                    patchDraft({ initialMonthlySip: projection.minStartingMonthlySipRequired })
-                  }
-                  className="px-2.5 py-1 bg-[var(--lime)] border-2 border-[var(--ink)] text-[11px] font-extrabold uppercase whitespace-nowrap"
+                  onClick={() => setSipModalOpen(true)}
+                  className="px-2.5 py-1 bg-[var(--paper)] hover:bg-[var(--lime)] border-2 border-[var(--ink)] text-[11px] font-extrabold uppercase whitespace-nowrap"
                 >
-                  APPLY MIN
+                  EDIT SIP
                 </button>
-              )}
+              </div>
             </div>
           </div>
         </div>
@@ -597,6 +649,21 @@ export function GoalPlannerView({
                 {mode.label}
               </button>
             ))}
+
+            {originalProjection && (
+              <button
+                type="button"
+                onClick={() => setShowOriginalOverlay((v) => !v)}
+                className={`min-h-[44px] inline-flex items-center gap-1.5 px-3.5 text-xs font-extrabold uppercase border-2 transition-colors whitespace-nowrap ${
+                  showOriginalOverlay
+                    ? 'bg-[var(--lilac)] text-[var(--ink)] border-[var(--lilac)]'
+                    : 'bg-[var(--ink)] text-[var(--paper)] border-[var(--paper)] hover:border-[var(--lime)]'
+                }`}
+              >
+                <History className="w-3.5 h-3.5" />
+                VS ORIGINAL
+              </button>
+            )}
 
             <button
               type="button"
@@ -701,11 +768,22 @@ export function GoalPlannerView({
                 <Line
                   type="monotone"
                   dataKey="projectedCorpus"
-                  name="Projected Corpus"
+                  name="Current Projected Corpus"
                   stroke="#D7FF3E"
                   strokeWidth={4}
                   dot={false}
                 />
+                {showOriginalOverlay && originalProjection && (
+                  <Line
+                    type="monotone"
+                    dataKey="originalCorpus"
+                    name="Original Baseline Plan"
+                    stroke="#C9B6FF"
+                    strokeWidth={2.5}
+                    strokeDasharray="4 4"
+                    dot={false}
+                  />
+                )}
                 <Line
                   type="monotone"
                   dataKey="targetTrajectory"
@@ -1815,6 +1893,179 @@ export function GoalPlannerView({
           </div>
         )}
       </section>
+
+      {/* BAND 6: HISTORICAL PLAN VERSIONS & ORIGINAL VS CURRENT COMPARISON (LILAC) */}
+      <section className="poster-band bg-[var(--lilac)] text-[var(--ink)]">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-5">
+          <div>
+            <h2 className="poster-section-title">PLAN VERSION HISTORY</h2>
+            <p className="mt-1 font-mono text-xs uppercase tabular-nums">
+              ORIGINAL PLAN PRESERVED · {(draftGoal.planVersions ?? []).length} RECORDED{' '}
+              {(draftGoal.planVersions ?? []).length === 1 ? 'VERSION' : 'VERSIONS'}
+              {hasPlanRevisions ? ' · REVISED PLAN ACTIVE' : ' · ON ORIGINAL BASELINE'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSipModalOpen(true)}
+            className="poster-btn-primary inline-flex items-center gap-1.5 px-4 text-xs uppercase whitespace-nowrap shrink-0"
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            MODIFY SIP &amp; LOG VERSION
+          </button>
+        </div>
+
+        {/* Original vs Current Comparison Strip */}
+        {draftGoal.originalPlan && (
+          <div className="mb-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-6 gap-y-4">
+            <div className="border-t-[3px] border-[var(--ink)] pt-3">
+              <div className="font-mono text-[11px] uppercase">STARTING MONTHLY SIP</div>
+              <div className="mt-1 font-mono text-sm tabular-nums">
+                <span className="opacity-70">
+                  ORIG {formatINR(draftGoal.originalPlan.initialMonthlySip, 'FULL')}
+                </span>
+                {' → '}
+                <strong className="font-extrabold">
+                  NOW {formatINR(currentMonthlySip, 'FULL')}
+                </strong>
+              </div>
+            </div>
+
+            <div className="border-t-[3px] border-[var(--ink)] pt-3">
+              <div className="font-mono text-[11px] uppercase">TARGET GOAL YEAR</div>
+              <div className="mt-1 font-mono text-sm tabular-nums">
+                <span className="opacity-70">ORIG {draftGoal.originalPlan.targetYear}</span>
+                {' → '}
+                <strong className="font-extrabold">NOW {draftGoal.targetYear}</strong>
+              </div>
+            </div>
+
+            <div className="border-t-[3px] border-[var(--ink)] pt-3">
+              <div className="font-mono text-[11px] uppercase">PROJECTED AT MATURITY</div>
+              <div className="mt-1 font-mono text-sm tabular-nums">
+                <span className="opacity-70">
+                  ORIG{' '}
+                  {formatINR(
+                    originalProjection?.projectedCorpusAtTarget ??
+                      projection.projectedCorpusAtTarget,
+                    currencyFormat
+                  )}
+                </span>
+                {' → '}
+                <strong className="font-extrabold">
+                  NOW {formatINR(projection.projectedCorpusAtTarget, currencyFormat)}
+                </strong>
+              </div>
+            </div>
+
+            <div className="border-t-[3px] border-[var(--ink)] pt-3">
+              <div className="font-mono text-[11px] uppercase">SIP CONTROL STATUS</div>
+              <div className="mt-1 font-mono text-sm font-extrabold uppercase tabular-nums">
+                {draftGoal.sipControl?.status === 'PAUSED'
+                  ? `▼ PAUSED${draftGoal.sipControl.pausedUntil ? ` UNTIL ${draftGoal.sipControl.pausedUntil}` : ''}`
+                  : `● ACTIVE · DAY ${draftGoal.sipControl?.sipDayOfMonth ?? 5}`}
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div className="overflow-x-auto border-t-[3px] border-[var(--ink)]">
+          <table className="w-full text-left border-collapse text-xs min-w-[820px]">
+            <thead>
+              <tr className="border-b-[3px] border-[var(--ink)] font-mono uppercase">
+                <th className="py-3 pr-3">FINANCIAL YEAR</th>
+                <th className="py-3 px-3">EFFECTIVE</th>
+                <th className="py-3 px-3">STATUS</th>
+                <th className="py-3 px-3 text-right">MONTHLY SIP</th>
+                <th className="py-3 px-3">STRATEGY</th>
+                <th className="py-3 px-3 text-right">MATURITY IMPACT</th>
+                <th className="py-3 pl-3">REASON / NOTES</th>
+              </tr>
+            </thead>
+            <tbody className="font-mono tabular-nums">
+              {(draftGoal.planVersions ?? []).length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-6 text-center uppercase">
+                    ORIGINAL BASELINE PLAN ACTIVE · NO SIP MODIFICATIONS RECORDED YET.
+                  </td>
+                </tr>
+              ) : (
+                [...(draftGoal.planVersions ?? [])].reverse().map((v) => {
+                  const delta = v.revisedProjectedCorpus - v.previousProjectedCorpus;
+                  return (
+                    <tr key={v.versionId} className="border-b-2 border-[var(--ink)]">
+                      <td className="py-3 pr-3 font-extrabold whitespace-nowrap">
+                        {v.financialYear}
+                      </td>
+                      <td className="py-3 px-3 whitespace-nowrap">
+                        {formatDateShort(v.effectiveDate)}
+                      </td>
+                      <td className="py-3 px-3 font-extrabold uppercase whitespace-nowrap">
+                        {v.status === 'PAUSED'
+                          ? '▼ PAUSED'
+                          : v.status === 'SKIPPED_MONTH'
+                            ? '○ SKIPPED MO'
+                            : v.status === 'RESUMED'
+                              ? '▲ RESUMED'
+                              : v.status === 'REVISED'
+                                ? v.newMonthlySip < v.previousMonthlySip
+                                  ? '▼ REVISED'
+                                  : '▲ REVISED'
+                                : '● ORIGINAL'}
+                      </td>
+                      <td className="py-3 px-3 text-right whitespace-nowrap">
+                        {v.previousMonthlySip !== v.newMonthlySip ? (
+                          <>
+                            <span className="opacity-70">
+                              {formatINR(v.previousMonthlySip, 'FULL')}
+                            </span>
+                            {' → '}
+                            <strong>{formatINR(v.newMonthlySip, 'FULL')}</strong>
+                          </>
+                        ) : (
+                          <strong>{formatINR(v.newMonthlySip, 'FULL')}</strong>
+                        )}
+                      </td>
+                      <td className="py-3 px-3 uppercase whitespace-nowrap">
+                        {v.strategyChosen ? v.strategyChosen.replace(/_/g, ' ') : 'BASELINE'}
+                      </td>
+                      <td className="py-3 px-3 text-right whitespace-nowrap">
+                        <div>{formatINR(v.revisedProjectedCorpus, currencyFormat)}</div>
+                        {delta !== 0 && (
+                          <div
+                            className={`text-[11px] font-extrabold ${
+                              delta >= 0 ? 'text-[var(--gain)]' : 'text-[var(--loss)]'
+                            }`}
+                          >
+                            {delta >= 0 ? '▲' : '▼'}{' '}
+                            {formatINR(delta, currencyFormat, { signed: true })}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-3 pl-3 font-sans max-w-xs">
+                        {v.reason || '—'}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <SipModifyModal
+        open={sipModalOpen}
+        goal={draftGoal}
+        goalSummary={goalSummary}
+        investments={investments}
+        currencyFormat={currencyFormat}
+        onClose={() => setSipModalOpen(false)}
+        onSaved={async () => {
+          await onRefresh();
+          setSaveMessage('SIP plan updated & version logged');
+        }}
+      />
     </div>
   );
 }
