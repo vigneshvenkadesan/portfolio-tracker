@@ -1,9 +1,11 @@
 import mongoose from 'mongoose';
+import { loadServerEnv } from './loadEnv.ts';
 
 interface MongooseCache {
   conn: typeof mongoose | null;
   promise: Promise<typeof mongoose> | null;
   failed: boolean;
+  lastUri: string | null;
 }
 
 declare global {
@@ -15,18 +17,28 @@ const cached: MongooseCache = globalThis.__glidepathMongoose ?? {
   conn: null,
   promise: null,
   failed: false,
+  lastUri: null,
 };
 globalThis.__glidepathMongoose = cached;
 
 /**
  * Connects to MongoDB via Mongoose with global connection caching.
+ * Reads MONGODB_URI from server environment (prioritizing .env.local).
  * Returns null if MONGODB_URI is not configured or unreachable so the server
  * can transparently operate with its persistent local JSON data store.
  */
 export async function connectMongoDB(): Promise<typeof mongoose | null> {
+  loadServerEnv(!process.env.MONGODB_URI);
+
   const uri = process.env.MONGODB_URI?.trim();
   if (!uri) {
     return null;
+  }
+
+  if (cached.lastUri && cached.lastUri !== uri) {
+    cached.conn = null;
+    cached.promise = null;
+    cached.failed = false;
   }
 
   if (cached.conn && mongoose.connection.readyState === 1) {
@@ -36,6 +48,8 @@ export async function connectMongoDB(): Promise<typeof mongoose | null> {
   if (cached.failed) {
     return null;
   }
+
+  cached.lastUri = uri;
 
   if (!cached.promise) {
     cached.promise = mongoose

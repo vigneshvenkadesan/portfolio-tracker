@@ -1,4 +1,7 @@
+'use client';
+
 import React, { useCallback, useEffect, useState } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
 import {
   ArrowLeftRight,
   CalendarCheck,
@@ -18,18 +21,39 @@ import type {
   PortfolioSnapshotDoc,
   RedemptionDoc,
   SipScheduleDoc,
-} from './shared/types.ts';
-import { api, type SettingsResponse } from './client/api.ts';
-import { AddGoalWizard } from './client/components/AddGoalWizard.tsx';
-import { AnnualReviewView } from './client/components/AnnualReviewView.tsx';
-import { CamsImportView } from './client/components/CamsImportView.tsx';
-import { DashboardView } from './client/components/DashboardView.tsx';
-import { GoalPlannerView } from './client/components/GoalPlannerView.tsx';
-import { SettingsView } from './client/components/SettingsView.tsx';
-import { SipManagementView } from './client/components/SipManagementView.tsx';
-import { TransactionsView } from './client/components/TransactionsView.tsx';
+} from '../../shared/types.ts';
+import { api, type SettingsResponse } from '../api.ts';
+import { AddGoalWizard } from './AddGoalWizard.tsx';
+import { AnnualReviewView } from './AnnualReviewView.tsx';
+import { CamsImportView } from './CamsImportView.tsx';
+import { DashboardView } from './DashboardView.tsx';
+import { GoalPlannerView } from './GoalPlannerView.tsx';
+import { SettingsView } from './SettingsView.tsx';
+import { SipManagementView } from './SipManagementView.tsx';
+import { TransactionsView } from './TransactionsView.tsx';
 
 type NavTab = 'overview' | 'goals' | 'sips' | 'transactions' | 'cams' | 'review' | 'settings';
+
+const TAB_TO_PATH: Record<NavTab, string> = {
+  overview: '/',
+  goals: '/goals',
+  sips: '/sips',
+  cams: '/import',
+  transactions: '/ledger',
+  review: '/review',
+  settings: '/settings',
+};
+
+function pathnameToTab(pathname: string | null): NavTab {
+  if (!pathname || pathname === '/') return 'overview';
+  if (pathname.startsWith('/goals')) return 'goals';
+  if (pathname.startsWith('/sips')) return 'sips';
+  if (pathname.startsWith('/import') || pathname.startsWith('/cams')) return 'cams';
+  if (pathname.startsWith('/ledger') || pathname.startsWith('/transactions')) return 'transactions';
+  if (pathname.startsWith('/review')) return 'review';
+  if (pathname.startsWith('/settings')) return 'settings';
+  return 'overview';
+}
 
 const NAV_ITEMS: Array<{
   id: NavTab;
@@ -48,8 +72,11 @@ const NAV_ITEMS: Array<{
 
 const MOBILE_TABS: NavTab[] = ['overview', 'goals', 'sips', 'cams', 'transactions', 'review'];
 
-export default function App() {
-  const [activeTab, setActiveTab] = useState<NavTab>('overview');
+export function GlidePathShell() {
+  const pathname = usePathname();
+  const router = useRouter();
+  const activeTab: NavTab = pathnameToTab(pathname);
+
   const [selectedGoalId, setSelectedGoalId] = useState<string | null>(null);
   const [wizardOpen, setWizardOpen] = useState(false);
 
@@ -65,18 +92,32 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const navigateTab = useCallback(
+    (tab: NavTab) => {
+      const targetPath = TAB_TO_PATH[tab];
+      if (pathname !== targetPath) {
+        router.push(targetPath);
+      }
+      if (typeof window !== 'undefined') {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    },
+    [pathname, router]
+  );
+
   const fetchAll = useCallback(async () => {
     try {
-      const [dashRes, goalsRes, invRes, redRes, snapRes, mapRes, sipRes, setRes] = await Promise.all([
-        api.getDashboard(),
-        api.listGoals(),
-        api.listInvestments(),
-        api.listRedemptions(),
-        api.listSnapshots(),
-        api.listFolioMappings(),
-        api.listSipSchedules(),
-        api.getSettings(),
-      ]);
+      const [dashRes, goalsRes, invRes, redRes, snapRes, mapRes, sipRes, setRes] =
+        await Promise.all([
+          api.getDashboard(),
+          api.listGoals(),
+          api.listInvestments(),
+          api.listRedemptions(),
+          api.listSnapshots(),
+          api.listFolioMappings(),
+          api.listSipSchedules(),
+          api.getSettings(),
+        ]);
       setDashboard(dashRes);
       setGoals(goalsRes);
       setInvestments(invRes);
@@ -113,14 +154,13 @@ export default function App() {
 
   const handleOpenGoal = (goalId: string) => {
     setSelectedGoalId(goalId);
-    setActiveTab('goals');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    navigateTab('goals');
   };
 
   const handleGoalCreated = async (goal: GoalDoc) => {
     await fetchAll();
     setSelectedGoalId(goal._id);
-    setActiveTab('goals');
+    navigateTab('goals');
   };
 
   const currencyFormat: CurrencyFormat = settings?.currencyFormat ?? 'COMPACT';
@@ -133,10 +173,7 @@ export default function App() {
           {/* Zone 1: Wordmark */}
           <button
             type="button"
-            onClick={() => {
-              setActiveTab('overview');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
+            onClick={() => navigateTab('overview')}
             className="poster-display text-2xl sm:text-[28px] uppercase tracking-tight text-[var(--paper)] hover:text-[var(--lime)] transition-colors whitespace-nowrap shrink-0 min-h-[44px] inline-flex items-center"
           >
             GLIDEPATH
@@ -153,10 +190,7 @@ export default function App() {
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => {
-                    setActiveTab(item.id);
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
-                  }}
+                  onClick={() => navigateTab(item.id)}
                   aria-current={active ? 'page' : undefined}
                   className={`min-h-[44px] inline-flex items-center text-sm uppercase tracking-wider font-extrabold whitespace-nowrap shrink-0 transition-colors border-b-[3px] ${
                     active
@@ -187,10 +221,7 @@ export default function App() {
             </button>
             <button
               type="button"
-              onClick={() => {
-                setActiveTab('settings');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
+              onClick={() => navigateTab('settings')}
               aria-label="Settings"
               className={`md:hidden min-h-[44px] min-w-[44px] inline-flex items-center justify-center border-2 transition-colors ${
                 activeTab === 'settings'
@@ -252,9 +283,9 @@ export default function App() {
                 currencyFormat={currencyFormat}
                 onSelectGoal={handleOpenGoal}
                 onOpenNewGoal={() => setWizardOpen(true)}
-                onNavigateCams={() => setActiveTab('cams')}
-                onNavigateReview={() => setActiveTab('review')}
-                onNavigateSips={() => setActiveTab('sips')}
+                onNavigateCams={() => navigateTab('cams')}
+                onNavigateReview={() => navigateTab('review')}
+                onNavigateSips={() => navigateTab('sips')}
                 onRefresh={fetchAll}
               />
             )}
@@ -267,7 +298,7 @@ export default function App() {
                 selectedGoalId={selectedGoalId}
                 currencyFormat={currencyFormat}
                 onSelectGoal={(id) => setSelectedGoalId(id)}
-                onBackToOverview={() => setActiveTab('overview')}
+                onBackToOverview={() => navigateTab('overview')}
                 onOpenNewGoal={() => setWizardOpen(true)}
                 onRefresh={fetchAll}
               />
@@ -343,10 +374,7 @@ export default function App() {
               <button
                 key={item.id}
                 type="button"
-                onClick={() => {
-                  setActiveTab(item.id);
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
-                }}
+                onClick={() => navigateTab(item.id)}
                 aria-current={active ? 'page' : undefined}
                 className={`min-h-[44px] flex flex-col items-center justify-center gap-1 border-t-[3px] transition-colors ${
                   active

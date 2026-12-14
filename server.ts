@@ -1,10 +1,12 @@
-import 'dotenv/config';
 import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
-import { createServer as createViteServer } from 'vite';
+import next from 'next';
+import { loadServerEnv } from './src/server/lib/loadEnv.ts';
 import { repository } from './src/server/db/repository.ts';
 import apiRouter from './src/server/routes/api.ts';
+
+loadServerEnv();
 
 function resolvePort(): number {
   const portFlagIndex = process.argv.indexOf('--port');
@@ -16,40 +18,36 @@ function resolvePort(): number {
 }
 
 async function startServer(): Promise<void> {
+  const port = resolvePort();
+  const hasProdBuild = fs.existsSync(path.resolve(process.cwd(), 'dist', 'BUILD_ID'));
+  const dev =
+    process.env.NODE_ENV === 'development' ||
+    (process.env.NODE_ENV !== 'production' && !hasProdBuild);
+
+  const nextApp = next({ dev, hostname: '0.0.0.0', port });
+  const handle = nextApp.getRequestHandler();
+
+  const [storageMode] = await Promise.all([repository.init(), nextApp.prepare()]);
+
   const app = express();
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '5mb' }));
   app.use(express.urlencoded({ extended: true, limit: '5mb' }));
 
-  let storageMode: 'mongodb' | 'local' = 'local';
   app.get('/api/health', (_req, res) => {
-    res.json({ status: 'ok', storageMode });
+    res.json({ status: 'ok', storageMode, framework: 'nextjs' });
   });
 
   app.use('/api', apiRouter);
 
-  const isProd = process.env.NODE_ENV === 'production';
-  const distDir = path.resolve(process.cwd(), 'dist');
+  // Delegate all non-API requests (pages, App Router RSC payloads, /_next/*, public assets) to Next.js
+  app.use((req, res) => {
+    void handle(req, res);
+  });
 
-  if (isProd && fs.existsSync(distDir)) {
-    storageMode = await repository.init();
-    app.use(express.static(distDir));
-    app.get('/{*splat}', (_req, res) => {
-      res.sendFile(path.join(distDir, 'index.html'));
-    });
-  } else {
-    const [mode, vite] = await Promise.all([
-      repository.init(),
-      createViteServer({
-        server: { middlewareMode: true },
-        appType: 'spa',
-      }),
-    ]);
-    storageMode = mode;
-    app.use(vite.middlewares);
-  }
-
-  console.log(`[GlidePath] Data layer ready (${storageMode === 'mongodb' ? 'MongoDB' : 'Local JSON Store'})`);
+  console.log(
+    `[GlidePath] Data layer ready (${storageMode === 'mongodb' ? 'MongoDB' : 'Local JSON Store'}) | Next.js (${dev ? 'dev' : 'prod'})`
+  );
 
   // Run idempotent SIP schedule catch-up on startup and hourly thereafter
   const runSipCatchUp = async () => {
@@ -70,7 +68,6 @@ async function startServer(): Promise<void> {
   }, 60 * 60 * 1000);
   sipTimer.unref?.();
 
-  const port = resolvePort();
   app.listen(port, '0.0.0.0', () => {
     console.log(`[GlidePath] Listening on http://0.0.0.0:${port}`);
   });
