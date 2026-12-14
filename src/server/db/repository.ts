@@ -51,7 +51,9 @@ import { createEmptyState, type FullStoreState } from './seedData.ts';
 
 export const DEFAULT_OWNER_ID = 'primary-owner';
 
-const DATA_DIR = path.resolve(process.cwd(), '.data');
+const DATA_DIR = process.env.VERCEL
+  ? path.join('/tmp', 'glidepath-data')
+  : path.resolve(process.cwd(), '.data');
 const STORE_PATH = path.resolve(DATA_DIR, 'glidepath-db.json');
 
 function ensureSafeStorePath(): string {
@@ -267,9 +269,15 @@ export function buildDedupFingerprint(item: {
   ].join('|');
 }
 
+let mongoSettingsEnsured = false;
+
 async function ensureDefaultSettingsMongo(): Promise<void> {
+  if (mongoSettingsEnsured) return;
   const existing = await UserSettingsModel.findOne().lean();
-  if (existing) return;
+  if (existing) {
+    mongoSettingsEnsured = true;
+    return;
+  }
 
   const { userSettings } = createEmptyState();
   await UserSettingsModel.create({
@@ -278,10 +286,14 @@ async function ensureDefaultSettingsMongo(): Promise<void> {
     preferredModel: userSettings.preferredModel,
     theme: userSettings.theme,
   });
+  mongoSettingsEnsured = true;
 }
 
 export const repository = {
   async init(): Promise<'mongodb' | 'local'> {
+    if (isMongoConnected() && mongoSettingsEnsured) {
+      return 'mongodb';
+    }
     const conn = await connectMongoDB();
     if (conn) {
       await ensureDefaultSettingsMongo();

@@ -4,7 +4,6 @@ import express from 'express';
 import next from 'next';
 import { loadServerEnv } from './src/server/lib/loadEnv.ts';
 import { repository } from './src/server/db/repository.ts';
-import apiRouter from './src/server/routes/api.ts';
 
 loadServerEnv();
 
@@ -31,16 +30,8 @@ async function startServer(): Promise<void> {
 
   const app = express();
   app.set('trust proxy', 1);
-  app.use(express.json({ limit: '5mb' }));
-  app.use(express.urlencoded({ extended: true, limit: '5mb' }));
 
-  app.get('/api/health', (_req, res) => {
-    res.json({ status: 'ok', storageMode, framework: 'nextjs' });
-  });
-
-  app.use('/api', apiRouter);
-
-  // Delegate all non-API requests (pages, App Router RSC payloads, /_next/*, public assets) to Next.js
+  // Delegate all requests (/api/* Route Handlers, pages, RSC payloads, /_next/*, public assets) to Next.js
   app.use((req, res) => {
     void handle(req, res);
   });

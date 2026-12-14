@@ -1,0 +1,36 @@
+import { NextResponse } from 'next/server';
+import { repository } from '../../../server/db/repository.ts';
+import {
+  apiError,
+  ensureRepositoryReady,
+  readSanitizedJson,
+} from '../../../server/lib/apiHelpers.ts';
+
+export const dynamic = 'force-dynamic';
+
+export async function GET() {
+  try {
+    await ensureRepositoryReady();
+    const rows = await repository.listSnapshots();
+    return NextResponse.json(rows);
+  } catch (err) {
+    return apiError(err, 'Failed to list snapshots', 500);
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    await ensureRepositoryReady();
+    const body = await readSanitizedJson<Record<string, unknown>>(request);
+    const year = Number(body?.year) || new Date().getFullYear();
+    const created = await repository.createSnapshotFromCurrentPortfolio({
+      year,
+      label: String(body?.label || `FY ${year} Annual Audit`),
+      benchmarkReturnPercent: Number(body?.benchmarkReturnPercent ?? 11),
+      notes: String(body?.notes || ''),
+    });
+    return NextResponse.json(created, { status: 201 });
+  } catch (err) {
+    return apiError(err, 'Failed to capture snapshot', 400);
+  }
+}

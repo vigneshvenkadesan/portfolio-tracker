@@ -22,8 +22,8 @@ export function loadServerEnv(forceReload = false): void {
     dotenv.config({ path: envPath, override: false });
   }
 
-  // Load .env.local with override so latest local secrets (e.g. MONGODB_URI) take precedence
-  if (fs.existsSync(envLocalPath)) {
+  // Load .env.local with override locally so latest local secrets (e.g. MONGODB_URI) take precedence
+  if (!process.env.VERCEL && fs.existsSync(envLocalPath)) {
     dotenv.config({ path: envLocalPath, override: true });
   }
 

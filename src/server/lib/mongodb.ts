@@ -4,7 +4,7 @@ import { loadServerEnv } from './loadEnv.ts';
 interface MongooseCache {
   conn: typeof mongoose | null;
   promise: Promise<typeof mongoose> | null;
-  failed: boolean;
+  failedAt: number | null;
   lastUri: string | null;
 }
 
@@ -16,16 +16,18 @@ declare global {
 const cached: MongooseCache = globalThis.__glidepathMongoose ?? {
   conn: null,
   promise: null,
-  failed: false,
+  failedAt: null,
   lastUri: null,
 };
 globalThis.__glidepathMongoose = cached;
 
+const RETRY_BACKOFF_MS = 10_000;
+
 /**
  * Connects to MongoDB via Mongoose with global connection caching.
- * Reads MONGODB_URI from server environment (prioritizing .env.local).
+ * Reads MONGODB_URI from server environment (prioritizing .env.local locally).
  * Returns null if MONGODB_URI is not configured or unreachable so the server
- * can transparently operate with its persistent local JSON data store.
+ * can transparently operate with its fallback JSON store.
  */
 export async function connectMongoDB(): Promise<typeof mongoose | null> {
   loadServerEnv(!process.env.MONGODB_URI);
@@ -38,14 +40,14 @@ export async function connectMongoDB(): Promise<typeof mongoose | null> {
   if (cached.lastUri && cached.lastUri !== uri) {
     cached.conn = null;
     cached.promise = null;
-    cached.failed = false;
+    cached.failedAt = null;
   }
 
   if (cached.conn && mongoose.connection.readyState === 1) {
     return cached.conn;
   }
 
-  if (cached.failed) {
+  if (cached.failedAt !== null && Date.now() - cached.failedAt < RETRY_BACKOFF_MS) {
     return null;
   }
 
@@ -57,7 +59,10 @@ export async function connectMongoDB(): Promise<typeof mongoose | null> {
         bufferCommands: false,
         serverSelectionTimeoutMS: 5000,
       })
-      .then((m) => m);
+      .then((m) => {
+        cached.failedAt = null;
+        return m;
+      });
   }
 
   try {
@@ -69,7 +74,7 @@ export async function connectMongoDB(): Promise<typeof mongoose | null> {
       err instanceof Error ? err.message : String(err)
     );
     cached.promise = null;
-    cached.failed = true;
+    cached.failedAt = Date.now();
     return null;
   }
 }
