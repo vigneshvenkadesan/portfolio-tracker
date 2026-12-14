@@ -295,9 +295,12 @@ export const repository = {
       return 'mongodb';
     }
     const conn = await connectMongoDB();
-    if (conn) {
+    if (conn && isMongoConnected()) {
       await ensureDefaultSettingsMongo();
       return 'mongodb';
+    }
+    if (process.env.VERCEL && process.env.MONGODB_URI?.trim()) {
+      throw new Error('Database connection unavailable on Vercel. Please retry in a moment.');
     }
     readLocalStore();
     return 'local';
