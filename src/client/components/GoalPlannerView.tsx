@@ -30,14 +30,19 @@ import {
   YAxis,
 } from 'recharts';
 import {
+  aggregateGoalAnnualInflows,
   applyAllocationBlocksToGlidePath,
   buildDefaultGlidePath,
+  buildDefaultStepUpSchedule,
+  buildGoalMonthlySchedule,
+  calculateDurationMonthsFromDates,
+  calculateGoalEndDate,
   calculateGoalProjection,
   computeBlendedReturn,
   extractAllocationBlocks,
   getStepUpForYear,
-  isExecutedInvestment,
   reconstructOriginalGoal,
+  resolveGoalTimeline,
 } from '../../shared/financeEngine.ts';
 import { formatDateShort, formatINR } from '../../shared/formatters.ts';
 import type {
@@ -71,7 +76,7 @@ interface GoalPlannerViewProps {
 }
 
 type JourneyChartMode = 'PORTFOLIO' | 'TARGET_VS_PROJECTED' | 'EQUITY_VS_DEBT';
-type SheetTab = 'CALCULATOR' | 'ALLOCATION';
+type SheetTab = 'CALCULATOR' | 'ALLOCATION' | 'SCHEDULE';
 
 export function GoalPlannerView({
   goals,
@@ -116,18 +121,29 @@ export function GoalPlannerView({
   );
 
   const actualInflowsByYear = useMemo(() => {
-    const map: Record<number, number> = {};
-    if (!draftGoal) return map;
-    for (const inv of investments) {
-      if (inv.goalId !== draftGoal._id) continue;
-      if (!isExecutedInvestment(inv)) continue;
-      const y = Number(inv.date.slice(0, 4));
-      if (Number.isFinite(y)) {
-        map[y] = (map[y] ?? 0) + inv.amount;
-      }
-    }
-    return map;
-  }, [investments, draftGoal?._id]);
+    if (!draftGoal) return {};
+    return aggregateGoalAnnualInflows(draftGoal, investments, draftGoal._id);
+  }, [investments, draftGoal]);
+
+  const resolvedTimeline = useMemo(
+    () =>
+      draftGoal
+        ? resolveGoalTimeline({
+            type: draftGoal.type,
+            startDate: draftGoal.startDate,
+            endDate: draftGoal.endDate,
+            durationMonths: draftGoal.durationMonths,
+            durationYears: draftGoal.durationYears,
+            startYear: draftGoal.startYear,
+            targetYear: draftGoal.targetYear,
+            currentAge: draftGoal.currentAge,
+            lifeExpectancy: draftGoal.lifeExpectancy,
+            payoutDurationYears: draftGoal.payoutDurationYears ?? 1,
+            sipControl: draftGoal.sipControl,
+          })
+        : null,
+    [draftGoal]
+  );
 
   const projection = useMemo(() => {
     if (!draftGoal) return null;
@@ -138,6 +154,11 @@ export function GoalPlannerView({
       actualDebtValue: goalSummary?.debtValue ?? 0,
     });
   }, [draftGoal, actualInflowsByYear, goalSummary]);
+
+  const monthlySchedule = useMemo(() => {
+    if (!draftGoal || !projection) return [];
+    return buildGoalMonthlySchedule(draftGoal, projection);
+  }, [draftGoal, projection]);
 
   const originalProjection = useMemo(() => {
     if (!draftGoal?.originalPlan) return null;
@@ -194,8 +215,123 @@ export function GoalPlannerView({
     });
   };
 
+  const handleTimelineChange = (params: {
+    nextStartDate: string;
+    nextDurationMonths: number;
+    explicitEndDate?: string;
+    nextSipDay?: number;
+  }) => {
+    if (!draftGoal) return;
+    const { nextStartDate, nextDurationMonths, explicitEndDate, nextSipDay } = params;
+    const safeMonths = Math.max(1, Math.round(nextDurationMonths));
+    const safeEndDate =
+      explicitEndDate && explicitEndDate >= nextStartDate
+        ? explicitEndDate
+        : calculateGoalEndDate(nextStartDate, safeMonths);
+    const nextStartYear = Number(nextStartDate.slice(0, 4)) || draftGoal.startYear;
+    const nextTargetYear = Number(safeEndDate.slice(0, 4)) || nextStartYear;
+    const nextTimeline = resolveGoalTimeline({
+      type: draftGoal.type,
+      startDate: nextStartDate,
+      endDate: safeEndDate,
+      durationMonths: safeMonths,
+      durationYears: Number((safeMonths / 12).toFixed(2)),
+      startYear: nextStartYear,
+      targetYear: nextTargetYear,
+      currentAge: draftGoal.currentAge,
+      lifeExpectancy: draftGoal.lifeExpectancy,
+      payoutDurationYears: draftGoal.payoutDurationYears ?? 1,
+      sipControl: draftGoal.sipControl,
+    });
+
+    const existingByYear = new Map(draftGoal.glidePath.map((g) => [g.year, g]));
+    const updatedGlide = buildDefaultGlidePath({
+      type: draftGoal.type,
+      startYear: nextStartYear,
+      targetYear: nextTargetYear,
+      startDate: nextTimeline.startDate,
+      endDate: nextTimeline.endDate,
+      durationMonths: nextTimeline.durationMonths,
+      durationYears: nextTimeline.durationYears,
+      currentAge: draftGoal.currentAge,
+      retirementAge: draftGoal.currentAge
+        ? draftGoal.currentAge + Math.max(1, nextTimeline.periods.length)
+        : draftGoal.retirementAge,
+      lifeExpectancy: draftGoal.lifeExpectancy,
+      payoutDurationYears: draftGoal.payoutDurationYears ?? 1,
+      equityReturnAssumption: draftGoal.equityReturnAssumption,
+      debtReturnAssumption: draftGoal.debtReturnAssumption,
+    }).map((entry) => {
+      const prev = existingByYear.get(entry.year);
+      if (!prev) return entry;
+      return {
+        ...entry,
+        actualMonthlySipOverride: prev.actualMonthlySipOverride ?? null,
+        actualInvestedEquity: prev.actualInvestedEquity ?? null,
+        actualInvestedDebt: prev.actualInvestedDebt ?? null,
+      };
+    });
+
+    const accumLastYear =
+      nextTimeline.periods[nextTimeline.periods.length - 1]?.year ?? nextTargetYear;
+    const updatedStepUps =
+      draftGoal.stepUpSchedule.length === 1
+        ? [{ ...draftGoal.stepUpSchedule[0], fromYear: nextStartYear, toYear: accumLastYear }]
+        : buildDefaultStepUpSchedule(
+            draftGoal.type,
+            nextStartYear,
+            accumLastYear,
+            draftGoal.stepUpSchedule[0]?.stepUpPercent
+          );
+
+    const parsedDay = Math.max(1, Math.min(28, Number(nextStartDate.slice(8, 10)) || 5));
+    const currentDay = draftGoal.sipControl?.sipDayOfMonth;
+    const oldStartDay = draftGoal.startDate
+      ? Math.max(1, Math.min(28, Number(draftGoal.startDate.slice(8, 10)) || 5))
+      : null;
+    const effectiveSipDay =
+      nextSipDay !== undefined
+        ? Math.max(1, Math.min(28, Math.round(nextSipDay) || parsedDay))
+        : oldStartDay !== null && currentDay === oldStartDay
+          ? parsedDay
+          : Math.max(1, Math.min(28, Number(currentDay ?? parsedDay)));
+
+    patchDraft({
+      startDate: nextTimeline.startDate,
+      endDate: nextTimeline.endDate,
+      durationMonths: nextTimeline.durationMonths,
+      durationYears: nextTimeline.durationYears,
+      startYear: nextStartYear,
+      targetYear: nextTargetYear,
+      retirementAge: draftGoal.currentAge
+        ? draftGoal.currentAge + Math.max(1, nextTimeline.periods.length)
+        : draftGoal.retirementAge,
+      glidePath: updatedGlide,
+      stepUpSchedule: updatedStepUps,
+      sipControl: {
+        status: draftGoal.sipControl?.status ?? 'ACTIVE',
+        currentMonthlySip: draftGoal.sipControl?.currentMonthlySip ?? draftGoal.initialMonthlySip,
+        sipDayOfMonth: effectiveSipDay,
+        effectiveFromDate: nextTimeline.startDate,
+        pausedFrom: draftGoal.sipControl?.pausedFrom ?? null,
+        pausedUntil: draftGoal.sipControl?.pausedUntil ?? null,
+        skippedMonths: draftGoal.sipControl?.skippedMonths ?? [],
+      },
+    });
+  };
+
   const handleTargetYearSlider = (newTargetYear: number) => {
     if (!draftGoal) return;
+    if (draftGoal.startDate && resolvedTimeline?.isTimelineAnchored) {
+      const startYr = Number(draftGoal.startDate.slice(0, 4)) || draftGoal.startYear;
+      const yearsCount = Math.max(1, newTargetYear - startYr + 1);
+      handleTimelineChange({
+        nextStartDate: draftGoal.startDate,
+        nextDurationMonths: yearsCount * 12,
+      });
+      return;
+    }
+
     const safeTarget = Math.max(draftGoal.startYear + 1, newTargetYear);
     const updatedGlide = buildDefaultGlidePath({
       type: draftGoal.type,
@@ -226,6 +362,10 @@ export function GoalPlannerView({
       type: draftGoal.type,
       startYear: draftGoal.startYear,
       targetYear: draftGoal.targetYear,
+      startDate: draftGoal.startDate,
+      endDate: draftGoal.endDate,
+      durationMonths: draftGoal.durationMonths,
+      durationYears: draftGoal.durationYears,
       payoutDurationYears: safeYrs,
       equityReturnAssumption: draftGoal.equityReturnAssumption,
       debtReturnAssumption: draftGoal.debtReturnAssumption,
@@ -275,6 +415,10 @@ export function GoalPlannerView({
       type: draftGoal.type,
       startYear: draftGoal.startYear,
       targetYear: draftGoal.targetYear,
+      startDate: draftGoal.startDate,
+      endDate: draftGoal.endDate,
+      durationMonths: draftGoal.durationMonths,
+      durationYears: draftGoal.durationYears,
       currentAge: draftGoal.currentAge,
       retirementAge: draftGoal.retirementAge,
       lifeExpectancy: draftGoal.lifeExpectancy,
@@ -331,6 +475,7 @@ export function GoalPlannerView({
   }
 
   const currentYear = new Date().getFullYear();
+  const todayIso = new Date().toISOString().slice(0, 10);
   const targetCorpus =
     draftGoal.type === 'RETIREMENT'
       ? projection.requiredRetirementCorpus
@@ -362,13 +507,27 @@ export function GoalPlannerView({
   const primaryStepUp = draftGoal.stepUpSchedule[0]?.stepUpPercent ?? 0;
 
   const currentRow =
-    projection.rows.find((r) => r.year === currentYear) ??
-    projection.rows.find((r) => r.year > currentYear) ??
+    projection.rows.find((r) =>
+      r.periodStartDate && r.periodEndDate
+        ? todayIso >= r.periodStartDate && todayIso <= r.periodEndDate
+        : r.year === currentYear
+    ) ??
+    projection.rows.find((r) =>
+      r.periodStartDate ? r.periodStartDate >= todayIso : r.year >= currentYear
+    ) ??
     projection.rows[0];
-  const nextRow = projection.rows.find((r) => r.year === currentYear + 1);
+  const currentRowIdx = currentRow
+    ? projection.rows.findIndex((r) => r.year === currentRow.year)
+    : -1;
+  const nextRow =
+    currentRowIdx >= 0 && currentRowIdx + 1 < projection.rows.length
+      ? projection.rows[currentRowIdx + 1]
+      : undefined;
   const currentMonthlySip = currentRow?.plannedMonthlySip ?? draftGoal.initialMonthlySip;
   const nextYearMonthlySip = nextRow?.plannedMonthlySip ?? currentMonthlySip;
-  const nextYearStepUpPct = getStepUpForYear(draftGoal.stepUpSchedule, currentYear + 1);
+  const nextYearStepUpPct = nextRow
+    ? getStepUpForYear(draftGoal.stepUpSchedule, nextRow.year)
+    : getStepUpForYear(draftGoal.stepUpSchedule, (currentRow?.year ?? currentYear) + 1);
 
   const accumulationRows = projection.rows.filter((r) => r.phase === 'ACCUMULATION');
   const totalPlannedInvestment = accumulationRows.reduce(
@@ -500,9 +659,12 @@ export function GoalPlannerView({
           <div className="flex items-start gap-4 min-w-0">
             <GoalIllustration motif={motif} size={56} />
             <div className="min-w-0">
-              <p className="font-mono text-xs uppercase tracking-wider">
-                {getGoalCategoryLabel(motif)} · {draftGoal.targetYear} · {yearsRemaining}Y ·{' '}
-                {draftGoal.inflationRate}% INF
+              <p className="font-mono text-xs uppercase tracking-wider tabular-nums">
+                {getGoalCategoryLabel(motif)} ·{' '}
+                {resolvedTimeline
+                  ? `${formatDateShort(resolvedTimeline.startDate)} → ${formatDateShort(resolvedTimeline.endDate)} · ${resolvedTimeline.durationLabel} (${resolvedTimeline.investmentMonths}M)`
+                  : `${draftGoal.targetYear} · ${yearsRemaining}Y`}{' '}
+                · {draftGoal.inflationRate}% INF
                 {draftGoal.type === 'RETIREMENT'
                   ? ` / ${draftGoal.postRetirementInflationRate ?? draftGoal.inflationRate}% POST`
                   : (draftGoal.payoutDurationYears ?? 1) > 1
@@ -958,12 +1120,16 @@ export function GoalPlannerView({
 
             <div>
               <div className="flex justify-between font-mono text-xs uppercase mb-2">
-                <span>TARGET YR</span>
-                <strong className="tabular-nums">{draftGoal.targetYear}</strong>
+                <span>{resolvedTimeline?.isTimelineAnchored ? 'END YEAR' : 'TARGET YR'}</span>
+                <strong className="tabular-nums">
+                  {resolvedTimeline
+                    ? `${draftGoal.targetYear} (${resolvedTimeline.durationLabel})`
+                    : draftGoal.targetYear}
+                </strong>
               </div>
               <input
                 type="range"
-                min={draftGoal.startYear + 1}
+                min={resolvedTimeline?.isTimelineAnchored ? draftGoal.startYear : draftGoal.startYear + 1}
                 max={draftGoal.startYear + 35}
                 step={1}
                 value={Math.min(draftGoal.startYear + 35, draftGoal.targetYear)}
@@ -1297,7 +1463,7 @@ export function GoalPlannerView({
             </div>
             <div className="border-t-[3px] border-[var(--ink)] pt-2.5">
               <span className="block font-mono text-[11px] uppercase">
-                NEXT YR ({currentYear + 1}) +{nextYearStepUpPct}%
+                {nextRow ? `NEXT (${nextRow.periodLabel ?? nextRow.year}) +${nextYearStepUpPct}%` : 'FINAL PERIOD'}
               </span>
               <span className="poster-stat-value block mt-1">
                 {formatINR(nextYearMonthlySip, currencyFormat)}
@@ -1310,6 +1476,29 @@ export function GoalPlannerView({
               </span>
             </div>
           </div>
+
+          {resolvedTimeline && (
+            <div className="p-3 bg-[var(--paper)] border-2 border-[var(--ink)] grid grid-cols-2 sm:grid-cols-4 gap-3 font-mono text-[11px] uppercase tabular-nums">
+              <div>
+                <span className="block text-[var(--ink)]/70">START DATE</span>
+                <strong>{formatDateShort(resolvedTimeline.startDate)}</strong>
+              </div>
+              <div>
+                <span className="block text-[var(--ink)]/70">END DATE</span>
+                <strong>{formatDateShort(resolvedTimeline.endDate)}</strong>
+              </div>
+              <div>
+                <span className="block text-[var(--ink)]/70">DURATION / SIPs</span>
+                <strong>
+                  {resolvedTimeline.durationLabel} · {resolvedTimeline.investmentMonths}M
+                </strong>
+              </div>
+              <div>
+                <span className="block text-[var(--ink)]/70">FIRST SIP DATE</span>
+                <strong>{formatDateShort(resolvedTimeline.firstSipDate)}</strong>
+              </div>
+            </div>
+          )}
 
           {/* Stacked SIP Bar Chart on Ink Frame */}
           <div className="on-ink bg-[var(--ink)] border-[3px] border-[var(--ink)] p-4">
@@ -1363,6 +1552,116 @@ export function GoalPlannerView({
                     className="poster-input w-full px-3 py-1.5 text-sm"
                   />
                 </div>
+                {resolvedTimeline && (
+                  <div className="sm:col-span-2 p-3 border-2 border-[var(--ink)] bg-[var(--yellow)]/35 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-mono font-extrabold uppercase">
+                        TIMELINE EDITOR (PRESERVES PAST TXNS)
+                      </span>
+                      <span className="font-mono text-[11px] uppercase tabular-nums">
+                        {resolvedTimeline.durationLabel} · {resolvedTimeline.investmentMonths}M
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+                      <div>
+                        <label className="block font-mono uppercase mb-1">START DATE</label>
+                        <input
+                          type="date"
+                          value={resolvedTimeline.startDate}
+                          onChange={(e) => {
+                            if (!/^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) return;
+                            handleTimelineChange({
+                              nextStartDate: e.target.value,
+                              nextDurationMonths: resolvedTimeline.durationMonths,
+                            });
+                          }}
+                          className="poster-input w-full px-2.5 py-1.5 text-xs font-mono tabular-nums"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-mono uppercase mb-1">DURATION (YRS / MOS)</label>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <input
+                            type="number"
+                            aria-label="Edit duration years"
+                            min={0}
+                            max={45}
+                            value={Math.floor(resolvedTimeline.durationMonths / 12)}
+                            onChange={(e) => {
+                              const yrs = Math.max(0, Math.min(45, Number(e.target.value) || 0));
+                              const mos = resolvedTimeline.durationMonths % 12;
+                              handleTimelineChange({
+                                nextStartDate: resolvedTimeline.startDate,
+                                nextDurationMonths: Math.max(1, yrs * 12 + mos),
+                              });
+                            }}
+                            className="poster-input w-full px-2 py-1.5 text-xs font-mono tabular-nums"
+                          />
+                          <input
+                            type="number"
+                            aria-label="Edit duration extra months"
+                            min={0}
+                            max={11}
+                            value={resolvedTimeline.durationMonths % 12}
+                            onChange={(e) => {
+                              const yrs = Math.floor(resolvedTimeline.durationMonths / 12);
+                              const mos = Math.max(0, Math.min(11, Number(e.target.value) || 0));
+                              handleTimelineChange({
+                                nextStartDate: resolvedTimeline.startDate,
+                                nextDurationMonths: Math.max(1, yrs * 12 + mos),
+                              });
+                            }}
+                            className="poster-input w-full px-2 py-1.5 text-xs font-mono tabular-nums"
+                          />
+                        </div>
+                      </div>
+                      <div>
+                        <label className="block font-mono uppercase mb-1">END DATE</label>
+                        <input
+                          type="date"
+                          min={resolvedTimeline.startDate}
+                          value={resolvedTimeline.endDate}
+                          onChange={(e) => {
+                            if (
+                              !/^\d{4}-\d{2}-\d{2}$/.test(e.target.value) ||
+                              e.target.value < resolvedTimeline.startDate
+                            ) {
+                              return;
+                            }
+                            const mos = calculateDurationMonthsFromDates(
+                              resolvedTimeline.startDate,
+                              e.target.value
+                            );
+                            handleTimelineChange({
+                              nextStartDate: resolvedTimeline.startDate,
+                              nextDurationMonths: mos,
+                              explicitEndDate: e.target.value,
+                            });
+                          }}
+                          className="poster-input w-full px-2.5 py-1.5 text-xs font-mono tabular-nums"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-mono uppercase mb-1">SIP DAY (1–28)</label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={28}
+                          value={draftGoal.sipControl?.sipDayOfMonth ?? 5}
+                          onChange={(e) =>
+                            handleTimelineChange({
+                              nextStartDate: resolvedTimeline.startDate,
+                              nextDurationMonths: resolvedTimeline.durationMonths,
+                              explicitEndDate: resolvedTimeline.endDate,
+                              nextSipDay: Number(e.target.value) || 5,
+                            })
+                          }
+                          className="poster-input w-full px-2.5 py-1.5 text-xs font-mono tabular-nums"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
                 <div>
                   <label className="block font-mono uppercase mb-1">
                     {draftGoal.type === 'RETIREMENT' ? 'BASE YEARLY EXPENSE (₹)' : 'BASE COST TODAY (₹)'}
@@ -1508,8 +1807,20 @@ export function GoalPlannerView({
         {/* Right: REBALANCE (YELLOW) */}
         <div className="bg-[var(--yellow)] text-[var(--ink)] px-4 py-5 sm:px-8 sm:py-6 border-t-[3px] xl:border-t-0 xl:border-l-[3px] border-[var(--ink)] flex flex-col justify-between gap-6">
           <div className="space-y-5">
-            <div className="flex items-baseline justify-between gap-3">
-              <h2 className="poster-section-title">REBALANCE ({reb.year})</h2>
+            <div className="flex flex-wrap items-baseline justify-between gap-3">
+              <div>
+                <h2 className="poster-section-title">REBALANCE ({reb.year})</h2>
+                {resolvedTimeline && (
+                  <p className="font-mono text-[11px] uppercase tabular-nums mt-0.5">
+                    {resolvedTimeline.rebalanceDates.length > 0
+                      ? `ANNUAL BOUNDARIES: ${resolvedTimeline.rebalanceDates
+                          .slice(0, 3)
+                          .map((d) => formatDateShort(d))
+                          .join(', ')}${resolvedTimeline.rebalanceDates.length > 3 ? '…' : ''}`
+                      : `GOAL END: ${formatDateShort(resolvedTimeline.endDate)}`}
+                  </p>
+                )}
+              </div>
               <span
                 className={`font-mono text-sm font-medium uppercase ${
                   reb.driftAlert ? 'text-[var(--loss)]' : 'text-[var(--gain)]'
@@ -1615,7 +1926,12 @@ export function GoalPlannerView({
           >
             <Table2 className="w-5 h-5 shrink-0" />
             <h2 className="poster-section-title">
-              YEARLY PLAN ({projection.rows[0]?.year}–{projection.rows[projection.rows.length - 1]?.year})
+              YEARLY PLAN (
+              {projection.rows[0]?.periodLabel ?? projection.rows[0]?.year} →{' '}
+              {projection.rows[projection.rows.length - 1]?.periodLabel ??
+                projection.rows[projection.rows.length - 1]?.year}
+              )
+              {resolvedTimeline ? ` · ${resolvedTimeline.investmentMonths}M` : ''}
             </h2>
           </button>
 
@@ -1643,6 +1959,17 @@ export function GoalPlannerView({
                   }`}
                 >
                   2 · ALLOCATION
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSheetTab('SCHEDULE')}
+                  className={`min-h-[44px] px-4 text-xs font-extrabold uppercase border-2 border-[var(--ink)] whitespace-nowrap ${
+                    sheetTab === 'SCHEDULE'
+                      ? 'bg-[var(--ink)] text-[var(--lime)]'
+                      : 'bg-[var(--paper)] text-[var(--ink)]'
+                  }`}
+                >
+                  3 · SIP SCHEDULE ({monthlySchedule.length}M)
                 </button>
 
                 {sheetTab === 'ALLOCATION' && (
@@ -1705,9 +2032,20 @@ export function GoalPlannerView({
                       >
                         <td className="py-2.5 pr-3 whitespace-nowrap font-extrabold">
                           {row.age !== undefined ? `${row.age} · ` : ''}
-                          {row.year}
+                          {row.periodLabel ?? row.year}
+                          {row.monthsInPeriod && row.monthsInPeriod < 12
+                            ? ` (${row.monthsInPeriod}m)`
+                            : ''}
                           {row.isCurrentYear && <span className="ml-2 uppercase">● NOW</span>}
                           {isRetStart && <span className="ml-2 uppercase">▲ RETIRE</span>}
+                          {row.rebalanceDate && (
+                            <span
+                              className="ml-1.5 text-[10px] font-normal uppercase text-[var(--ink)]/70"
+                              title={`Annual rebalance on ${formatDateShort(row.rebalanceDate)}`}
+                            >
+                              ↻
+                            </span>
+                          )}
                         </td>
                         <td className="py-2.5 px-3 text-right whitespace-nowrap">
                           {formatINR(row.inflatedTargetNeed, currencyFormat)}
@@ -1763,7 +2101,7 @@ export function GoalPlannerView({
                   })}
                 </tbody>
               </table>
-            ) : (
+            ) : sheetTab === 'ALLOCATION' ? (
               <table className="w-full text-left border-collapse text-xs min-w-[980px]">
                 <thead className="sticky top-0 z-10 bg-[var(--mint)]">
                   <tr className="border-b-[3px] border-[var(--ink)] font-mono uppercase">
@@ -1790,7 +2128,10 @@ export function GoalPlannerView({
                       <tr key={row.year} className="border-b-2 border-[var(--ink)]">
                         <td className="py-2 pr-3 whitespace-nowrap font-extrabold">
                           {row.age !== undefined ? `${row.age} · ` : ''}
-                          {row.year}
+                          {row.periodLabel ?? row.year}
+                          {row.monthsInPeriod && row.monthsInPeriod < 12
+                            ? ` (${row.monthsInPeriod}m)`
+                            : ''}
                         </td>
                         <td className="py-2 px-2.5 text-right whitespace-nowrap">
                           {formatINR(row.expectedTotalCorpus, currencyFormat)}
@@ -1883,6 +2224,65 @@ export function GoalPlannerView({
                         <td className="py-2 pl-2.5 text-right font-extrabold whitespace-nowrap">
                           {row.equityReturnPercent}% / {row.debtReturnPercent}% /{' '}
                           {row.blendedReturnPercent.toFixed(1)}%
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            ) : (
+              <table className="w-full text-left border-collapse text-xs min-w-[780px]">
+                <thead className="sticky top-0 z-10 bg-[var(--mint)]">
+                  <tr className="border-b-[3px] border-[var(--ink)] font-mono uppercase">
+                    <th className="py-3 pr-3 whitespace-nowrap"># · SIP DATE</th>
+                    <th className="py-3 px-3 whitespace-nowrap">PERIOD</th>
+                    <th className="py-3 px-3 text-right whitespace-nowrap">MONTHLY SIP</th>
+                    <th className="py-3 px-3 text-right whitespace-nowrap">STEP-UP</th>
+                    <th className="py-3 px-3 text-right whitespace-nowrap">EQUITY SIP</th>
+                    <th className="py-3 px-3 text-right whitespace-nowrap">DEBT SIP</th>
+                    <th className="py-3 pl-3 text-right whitespace-nowrap">MILESTONE</th>
+                  </tr>
+                </thead>
+                <tbody className="font-mono tabular-nums">
+                  {monthlySchedule.map((item) => {
+                    const rowMeta = projection.rows.find((r) => r.year === item.year);
+                    return (
+                      <tr
+                        key={item.monthIndex}
+                        className={`border-b-2 border-[var(--ink)] ${
+                          item.isRebalanceBoundary ? 'bg-[var(--yellow)]/60' : ''
+                        }`}
+                      >
+                        <td className="py-2 pr-3 whitespace-nowrap font-extrabold">
+                          #{item.monthIndex} · {formatDateShort(item.date)}
+                        </td>
+                        <td className="py-2 px-3 whitespace-nowrap">
+                          {rowMeta?.periodLabel ?? item.year} (Y{item.goalYearIndex})
+                        </td>
+                        <td className="py-2 px-3 text-right whitespace-nowrap font-extrabold">
+                          {formatINR(item.plannedMonthlySip, 'FULL')}
+                        </td>
+                        <td className="py-2 px-3 text-right whitespace-nowrap">
+                          {rowMeta && rowMeta.stepUpPercent > 0 ? `+${rowMeta.stepUpPercent}%` : '—'}
+                        </td>
+                        <td className="py-2 px-3 text-right whitespace-nowrap">
+                          {formatINR(item.equitySipAmount, 'FULL')} ({item.targetEquityPercent}%)
+                        </td>
+                        <td className="py-2 px-3 text-right whitespace-nowrap">
+                          {formatINR(item.debtSipAmount, 'FULL')} ({item.targetDebtPercent}%)
+                        </td>
+                        <td className="py-2 pl-3 text-right whitespace-nowrap uppercase">
+                          {item.isPaused
+                            ? 'PAUSED'
+                            : item.isSkipped
+                              ? 'SKIPPED'
+                              : item.monthIndex === 1
+                                ? '● FIRST SIP'
+                                : item.isRebalanceBoundary
+                                  ? '↻ ANNUAL REBALANCE'
+                                  : item.monthIndex === monthlySchedule.length
+                                    ? '▲ FINAL SIP'
+                                    : '—'}
                         </td>
                       </tr>
                     );

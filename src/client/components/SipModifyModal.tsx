@@ -20,8 +20,8 @@ import {
   YAxis,
 } from 'recharts';
 import {
+  aggregateGoalAnnualInflows,
   getFinancialYearLabel,
-  isExecutedInvestment,
   simulateSipModification,
 } from '../../shared/financeEngine.ts';
 import { formatINR } from '../../shared/formatters.ts';
@@ -127,17 +127,9 @@ export function SipModifyModal({
   }, [open, goal?._id, defaultEffectiveDate]);
 
   const actualInflowsByYear = useMemo(() => {
-    const map: Record<number, number> = {};
-    if (!goal) return map;
-    for (const inv of investments) {
-      if (inv.goalId !== goal._id || !isExecutedInvestment(inv)) continue;
-      const y = Number(inv.date.slice(0, 4));
-      if (Number.isFinite(y)) {
-        map[y] = (map[y] ?? 0) + inv.amount;
-      }
-    }
-    return map;
-  }, [investments, goal?._id]);
+    if (!goal) return {};
+    return aggregateGoalAnnualInflows(goal, investments, goal._id);
+  }, [investments, goal]);
 
   const simulationInput: SipModificationSimulationInput = useMemo(
     () => ({

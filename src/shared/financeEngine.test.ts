@@ -1,14 +1,20 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  aggregateGoalAnnualInflows,
+  applySipModificationToGoal,
   buildDefaultGlidePath,
+  buildGoalMonthlySchedule,
   buildOriginalPlanSnapshot,
+  calculateDurationMonthsFromDates,
   calculateFifoHoldings,
+  calculateGoalEndDate,
   calculateGoalProjection,
   computeBlendedReturn,
   computeScheduleDatesInRange,
   getNextScheduledSipDate,
   isExecutedInvestment,
+  resolveGoalTimeline,
   simulateSipModification,
 } from './financeEngine.ts';
 import type { GoalDoc, HoldingDoc, InvestmentDoc, RedemptionDoc, SipScheduleDoc } from './types.ts';
@@ -568,6 +574,184 @@ test('SIP schedule calendar computes deterministic monthly/quarterly/yearly date
   const qDates = computeScheduleDatesInRange(quarterly, '2026-01-01', '2026-12-31');
   assert.deepEqual(qDates, ['2026-01-10', '2026-04-10', '2026-07-10', '2026-10-10']);
 });
+
+test('Custom start date calculates exact 1-year and 2-year end dates without extra year', () => {
+  assert.equal(calculateGoalEndDate('2027-01-01', 12), '2027-12-31');
+  assert.equal(calculateGoalEndDate('2027-01-01', 24), '2028-12-31');
+  assert.equal(calculateGoalEndDate('2027-07-01', 12), '2028-06-30');
+  assert.equal(calculateDurationMonthsFromDates('2027-01-01', '2027-12-31'), 12);
+  assert.equal(calculateDurationMonthsFromDates('2027-01-01', '2028-12-31'), 24);
+
+  const oneYearGoal: GoalDoc = {
+    _id: 'g-1y',
+    name: 'Emergency 1Y',
+    type: 'CUSTOM',
+    startYear: 2027,
+    targetYear: 2027,
+    startDate: '2027-01-01',
+    endDate: '2027-12-31',
+    durationMonths: 12,
+    durationYears: 1,
+    startingCorpus: 0,
+    initialMonthlySip: 10000,
+    baseTargetNeed: 120000,
+    inflationRate: 6,
+    payoutDurationYears: 1,
+    stepUpSchedule: [{ fromYear: 2027, toYear: 2027, stepUpPercent: 0 }],
+    equityReturnAssumption: 0,
+    debtReturnAssumption: 6,
+    rebalanceDriftThreshold: 5,
+    glidePath: buildDefaultGlidePath({
+      type: 'CUSTOM',
+      startYear: 2027,
+      targetYear: 2027,
+      startDate: '2027-01-01',
+      endDate: '2027-12-31',
+      durationMonths: 12,
+      equityReturnAssumption: 0,
+      debtReturnAssumption: 6,
+    }),
+    sipControl: {
+      status: 'ACTIVE',
+      currentMonthlySip: 10000,
+      sipDayOfMonth: 1,
+      effectiveFromDate: '2027-01-01',
+      pausedFrom: null,
+      pausedUntil: null,
+      skippedMonths: [],
+    },
+    createdAt: '2026-12-15',
+    updatedAt: '2026-12-15',
+  };
+
+  const proj1y = calculateGoalProjection({
+    goal: oneYearGoal,
+    actualAnnualInflowsByYear: {},
+    actualEquityValue: 0,
+    actualDebtValue: 0,
+    currentYear: 2026,
+  });
+
+  assert.equal(proj1y.timeline?.startDate, '2027-01-01');
+  assert.equal(proj1y.timeline?.endDate, '2027-12-31');
+  assert.equal(proj1y.timeline?.investmentMonths, 12);
+  assert.equal(proj1y.timeline?.firstSipDate, '2027-01-01');
+  assert.equal(proj1y.rows.length, 1);
+  assert.equal(proj1y.rows[0].year, 2027);
+  assert.equal(proj1y.rows[0].plannedYearlySip, 120000);
+
+  const sched1y = buildGoalMonthlySchedule(oneYearGoal, proj1y);
+  assert.equal(sched1y.length, 12);
+  assert.equal(sched1y[0].date, '2027-01-01');
+  assert.equal(sched1y[11].date, '2027-12-01');
+
+  const twoYearTimeline = resolveGoalTimeline({
+    type: 'CUSTOM',
+    startDate: '2027-01-01',
+    durationYears: 2,
+    startYear: 2027,
+    targetYear: 2028,
+    sipControl: { sipDayOfMonth: 1 },
+  });
+  assert.equal(twoYearTimeline.endDate, '2028-12-31');
+  assert.equal(twoYearTimeline.investmentMonths, 24);
+  assert.equal(twoYearTimeline.periods.length, 2);
+  assert.deepEqual(twoYearTimeline.rebalanceDates, ['2028-01-01']);
+});
+
+test('Mid-year custom start date aligns step-ups, annual inflows, rebalancing boundaries, and fractional duration', () => {
+  const goal18m: GoalDoc = {
+    _id: 'g-18m',
+    name: 'Home Downpayment',
+    type: 'HOME',
+    startYear: 2027,
+    targetYear: 2028,
+    startDate: '2027-07-01',
+    endDate: '2028-12-31',
+    durationMonths: 18,
+    durationYears: 1.5,
+    startingCorpus: 0,
+    initialMonthlySip: 20000,
+    baseTargetNeed: 360000,
+    inflationRate: 6,
+    payoutDurationYears: 1,
+    stepUpSchedule: [{ fromYear: 2027, toYear: 2028, stepUpPercent: 10 }],
+    equityReturnAssumption: 12,
+    debtReturnAssumption: 6,
+    rebalanceDriftThreshold: 5,
+    glidePath: buildDefaultGlidePath({
+      type: 'HOME',
+      startYear: 2027,
+      targetYear: 2028,
+      startDate: '2027-07-01',
+      endDate: '2028-12-31',
+      durationMonths: 18,
+      equityReturnAssumption: 12,
+      debtReturnAssumption: 6,
+    }),
+    sipControl: {
+      status: 'ACTIVE',
+      currentMonthlySip: 20000,
+      sipDayOfMonth: 1,
+      effectiveFromDate: '2027-07-01',
+      pausedFrom: null,
+      pausedUntil: null,
+      skippedMonths: [],
+    },
+    createdAt: '2026-12-15',
+    updatedAt: '2026-12-15',
+  };
+
+  // Inflows in Jan 2028 fall inside Period 1 (Jul 2027 - Jun 2028), not Period 2
+  const inflows = aggregateGoalAnnualInflows(goal18m, [
+    { goalId: 'g-18m', date: '2027-09-01', amount: 20000, executionStatus: 'EXECUTED' },
+    { goalId: 'g-18m', date: '2028-02-01', amount: 20000, executionStatus: 'EXECUTED' },
+    { goalId: 'g-18m', date: '2028-09-01', amount: 22000, executionStatus: 'EXECUTED' },
+    { goalId: 'g-18m', date: '2028-10-01', amount: 99999, executionStatus: 'PENDING' },
+  ]);
+  assert.equal(inflows[2027], 40000);
+  assert.equal(inflows[2028], 22000);
+
+  const proj = calculateGoalProjection({
+    goal: goal18m,
+    actualAnnualInflowsByYear: inflows,
+    actualEquityValue: 0,
+    actualDebtValue: 0,
+    currentYear: 2026,
+  });
+
+  assert.equal(proj.timeline?.endDate, '2028-12-31');
+  assert.equal(proj.timeline?.investmentMonths, 18);
+  assert.equal(proj.rows.length, 2);
+  assert.equal(proj.rows[0].monthsInPeriod, 12);
+  assert.equal(proj.rows[0].plannedMonthlySip, 20000);
+  assert.equal(proj.rows[0].plannedYearlySip, 240000);
+  assert.equal(proj.rows[1].monthsInPeriod, 6);
+  assert.equal(proj.rows[1].rebalanceDate, '2028-07-01');
+  assert.equal(proj.rows[1].plannedMonthlySip, 22000); // 10% step-up applied on Goal Year 2
+  assert.equal(proj.rows[1].plannedYearlySip, 22000 * 6);
+
+  const monthly = buildGoalMonthlySchedule(goal18m, proj);
+  assert.equal(monthly.length, 18);
+  assert.equal(monthly[0].date, '2027-07-01');
+  assert.equal(monthly[12].date, '2028-07-01');
+  assert.equal(monthly[12].isRebalanceBoundary, true);
+  assert.equal(monthly[12].plannedMonthlySip, 22000);
+  assert.equal(monthly[17].date, '2028-12-01');
+
+  // Extending goal date via applySipModificationToGoal keeps endDate/durationMonths synchronized
+  const extended = applySipModificationToGoal(goal18m, {
+    action: 'MODIFY',
+    newMonthlySip: 20000,
+    effectiveDate: '2027-07-01',
+    applyForwardYears: true,
+    customTargetYear: 2029,
+  });
+  assert.equal(extended.targetYear, 2029);
+  assert.equal(extended.durationMonths, 30);
+  assert.equal(extended.endDate, '2029-12-31');
+});
+
 
 
 

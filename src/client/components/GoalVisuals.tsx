@@ -1,8 +1,9 @@
 import React from 'react';
 import {
+  aggregateGoalAnnualInflows,
   calculateGoalProjection,
   getStepUpForYear,
-  isExecutedInvestment,
+  resolveGoalTimeline,
 } from '../../shared/financeEngine.ts';
 import { formatINR } from '../../shared/formatters.ts';
 import type {
@@ -39,6 +40,10 @@ export interface EnrichedGoalMetrics {
   remainingAmount: number;
   completionPercent: number;
   yearsRemaining: number;
+  timelineStartDate: string;
+  timelineEndDate: string;
+  durationLabel: string;
+  investmentMonths: number;
   plannedMonthlySip: number;
   nextYearMonthlySip: number;
   currentStepUpPercent: number;
@@ -371,7 +376,8 @@ function solveAdditionalMonthlySip(
   targetCorpus: number,
   currentYear: number
 ): number {
-  if (goal.targetYear <= currentYear) return 0;
+  const todayIso = new Date().toISOString().slice(0, 10);
+  if (goal.endDate ? goal.endDate <= todayIso : goal.targetYear <= currentYear) return 0;
 
   let low = 0;
   let high = Math.max(25000, Math.round(targetCorpus / 12));
@@ -412,25 +418,27 @@ export function computeAllEnrichedGoals(
   currentYear = new Date().getFullYear()
 ): EnrichedGoalMetrics[] {
   const summaryMap = new Map(dashboard.goalSummaries.map((s) => [s.goalId, s]));
-
-  const inflowsByGoal = new Map<string, Record<number, number>>();
-  for (const inv of investments) {
-    if (!isExecutedInvestment(inv)) continue;
-    const y = Number(inv.date.slice(0, 4));
-    if (!Number.isFinite(y)) continue;
-    let map = inflowsByGoal.get(inv.goalId);
-    if (!map) {
-      map = {};
-      inflowsByGoal.set(inv.goalId, map);
-    }
-    map[y] = (map[y] ?? 0) + inv.amount;
-  }
+  const todayIso = new Date().toISOString().slice(0, 10);
 
   return goals.map((goal) => {
     const summary = summaryMap.get(goal._id);
     const actualEquityValue = summary?.equityValue ?? 0;
     const actualDebtValue = summary?.debtValue ?? 0;
-    const actualInflows = inflowsByGoal.get(goal._id) ?? {};
+    const actualInflows = aggregateGoalAnnualInflows(goal, investments, goal._id);
+
+    const timeline = resolveGoalTimeline({
+      type: goal.type,
+      startDate: goal.startDate,
+      endDate: goal.endDate,
+      durationMonths: goal.durationMonths,
+      durationYears: goal.durationYears,
+      startYear: goal.startYear,
+      targetYear: goal.targetYear,
+      currentAge: goal.currentAge,
+      lifeExpectancy: goal.lifeExpectancy,
+      payoutDurationYears: goal.payoutDurationYears ?? 1,
+      sipControl: goal.sipControl,
+    });
 
     const projection = calculateGoalProjection({
       goal,
@@ -453,14 +461,29 @@ export function computeAllEnrichedGoals(
     const yearsRemaining = Math.max(0, goal.targetYear - currentYear);
 
     const currentRow =
-      projection.rows.find((r) => r.year === currentYear) ??
-      projection.rows.find((r) => r.year > currentYear) ??
+      projection.rows.find((r) =>
+        r.periodStartDate && r.periodEndDate
+          ? todayIso >= r.periodStartDate && todayIso <= r.periodEndDate
+          : r.year === currentYear
+      ) ??
+      projection.rows.find((r) =>
+        r.periodStartDate ? r.periodStartDate >= todayIso : r.year >= currentYear
+      ) ??
       projection.rows[0];
-    const nextRow = projection.rows.find((r) => r.year === currentYear + 1);
+    const currentIdx = currentRow
+      ? projection.rows.findIndex((r) => r.year === currentRow.year)
+      : -1;
+    const nextRow =
+      currentIdx >= 0 && currentIdx + 1 < projection.rows.length
+        ? projection.rows[currentIdx + 1]
+        : undefined;
 
     const plannedMonthlySip = currentRow?.plannedMonthlySip ?? goal.initialMonthlySip;
     const nextYearMonthlySip = nextRow?.plannedMonthlySip ?? plannedMonthlySip;
-    const currentStepUpPercent = getStepUpForYear(goal.stepUpSchedule, currentYear + 1);
+    const currentStepUpPercent = getStepUpForYear(
+      goal.stepUpSchedule,
+      nextRow?.year ?? (currentRow?.year ?? currentYear) + 1
+    );
 
     const projectedCorpusAtTarget = projection.projectedCorpusAtTarget;
     const surplusOrShortfall = projectedCorpusAtTarget - targetCorpus;
@@ -514,6 +537,10 @@ export function computeAllEnrichedGoals(
       remainingAmount,
       completionPercent,
       yearsRemaining,
+      timelineStartDate: timeline.startDate,
+      timelineEndDate: timeline.endDate,
+      durationLabel: timeline.durationLabel,
+      investmentMonths: timeline.investmentMonths,
       plannedMonthlySip,
       nextYearMonthlySip,
       currentStepUpPercent,

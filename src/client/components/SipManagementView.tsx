@@ -336,9 +336,14 @@ export function SipManagementView({
     setFormFundHouse('');
     setFormFolioNumber('AUTO-SIP');
     setFormAmount(String(summaryMap.get(gid)?.plannedMonthlySip || goal?.initialMonthlySip || 10000));
-    setFormDayOfMonth(String(goal?.sipControl?.sipDayOfMonth ?? 5));
-    setFormStartDate(todayIso);
-    setFormEndDate(goal ? `${goal.targetYear}-03-31` : '');
+    setFormDayOfMonth(
+      String(
+        goal?.sipControl?.sipDayOfMonth ??
+          (goal?.startDate ? Math.max(1, Math.min(28, Number(goal.startDate.slice(8, 10)) || 5)) : 5)
+      )
+    );
+    setFormStartDate(goal?.startDate ?? todayIso);
+    setFormEndDate(goal ? (goal.endDate ?? `${goal.targetYear}-12-31`) : '');
     setFormFrequency('MONTHLY');
     setFormNotes('');
     setFormError(null);
@@ -1389,7 +1394,14 @@ export function SipManagementView({
                         setFormPortfolioName(
                           `${g.name} ${formAssetAllocation === 'EQUITY' ? 'Equity' : 'Debt'} Portfolio`
                         );
-                        setFormEndDate(`${g.targetYear}-03-31`);
+                        setFormStartDate(g.startDate ?? todayIso);
+                        setFormEndDate(g.endDate ?? `${g.targetYear}-12-31`);
+                        setFormDayOfMonth(
+                          String(
+                            g.sipControl?.sipDayOfMonth ??
+                              (g.startDate ? Math.max(1, Math.min(28, Number(g.startDate.slice(8, 10)) || 5)) : 5)
+                          )
+                        );
                       }
                     }}
                     className="poster-input w-full px-3 py-2 text-sm"

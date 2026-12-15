@@ -10,6 +10,7 @@ import {
   FileUp,
   Plus,
   Settings,
+  Sparkles,
   Target,
 } from 'lucide-react';
 import type {
@@ -24,6 +25,7 @@ import type {
 } from '../../shared/types.ts';
 import { api, type SettingsResponse } from '../api.ts';
 import { AddGoalWizard } from './AddGoalWizard.tsx';
+import { AdvisorView } from './AdvisorView.tsx';
 import { AnnualReviewView } from './AnnualReviewView.tsx';
 import { CamsImportView } from './CamsImportView.tsx';
 import { DashboardView } from './DashboardView.tsx';
@@ -32,12 +34,13 @@ import { SettingsView } from './SettingsView.tsx';
 import { SipManagementView } from './SipManagementView.tsx';
 import { TransactionsView } from './TransactionsView.tsx';
 
-type NavTab = 'overview' | 'goals' | 'sips' | 'transactions' | 'cams' | 'review' | 'settings';
+type NavTab = 'overview' | 'goals' | 'sips' | 'advisor' | 'transactions' | 'cams' | 'review' | 'settings';
 
 const TAB_TO_PATH: Record<NavTab, string> = {
   overview: '/',
   goals: '/goals',
   sips: '/sips',
+  advisor: '/advisor',
   cams: '/import',
   transactions: '/ledger',
   review: '/review',
@@ -48,6 +51,7 @@ function pathnameToTab(pathname: string | null): NavTab {
   if (!pathname || pathname === '/') return 'overview';
   if (pathname.startsWith('/goals')) return 'goals';
   if (pathname.startsWith('/sips')) return 'sips';
+  if (pathname.startsWith('/advisor')) return 'advisor';
   if (pathname.startsWith('/import') || pathname.startsWith('/cams')) return 'cams';
   if (pathname.startsWith('/ledger') || pathname.startsWith('/transactions')) return 'transactions';
   if (pathname.startsWith('/review')) return 'review';
@@ -64,13 +68,14 @@ const NAV_ITEMS: Array<{
   { id: 'overview', label: 'Overview', mobileLabel: 'Home', icon: Compass },
   { id: 'goals', label: 'Goals', mobileLabel: 'Goals', icon: Target },
   { id: 'sips', label: 'SIPs', mobileLabel: 'SIPs', icon: CalendarClock },
+  { id: 'advisor', label: 'Advisor', mobileLabel: 'AI', icon: Sparkles },
   { id: 'cams', label: 'Import', mobileLabel: 'Import', icon: FileUp },
   { id: 'transactions', label: 'Ledger', mobileLabel: 'Ledger', icon: ArrowLeftRight },
   { id: 'review', label: 'Review', mobileLabel: 'Review', icon: CalendarCheck },
   { id: 'settings', label: 'Settings', mobileLabel: 'Settings', icon: Settings },
 ];
 
-const MOBILE_TABS: NavTab[] = ['overview', 'goals', 'sips', 'cams', 'transactions', 'review'];
+const MOBILE_TABS: NavTab[] = ['overview', 'goals', 'sips', 'advisor', 'cams', 'transactions', 'review'];
 
 export function GlidePathShell() {
   const pathname = usePathname();
@@ -316,6 +321,19 @@ export function GlidePathShell() {
               />
             )}
 
+            {activeTab === 'advisor' && (
+              <AdvisorView
+                dashboard={dashboard}
+                goals={goals}
+                preferredModel={settings.preferredModel}
+                geminiConfigured={settings.geminiConfigured}
+                currencyFormat={currencyFormat}
+                selectedGoalId={selectedGoalId}
+                onRefresh={fetchAll}
+                onSelectGoal={handleOpenGoal}
+              />
+            )}
+
             {activeTab === 'transactions' && (
               <TransactionsView
                 goals={goals}
@@ -365,7 +383,7 @@ export function GlidePathShell() {
         aria-label="Mobile navigation"
         className="on-ink md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[var(--ink)] text-[var(--paper)] border-t-[3px] border-[var(--ink)] pb-safe"
       >
-        <div className="grid grid-cols-6 h-16 items-stretch">
+        <div className="grid grid-cols-7 h-16 items-stretch">
           {MOBILE_TABS.map((tabId) => {
             const item = NAV_ITEMS.find((n) => n.id === tabId)!;
             const Icon = item.icon;

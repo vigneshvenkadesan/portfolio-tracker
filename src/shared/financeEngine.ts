@@ -5,8 +5,11 @@ import type {
   FundType,
   GlidePathEntry,
   GoalDoc,
+  GoalMonthlyScheduleEntry,
   GoalProjectionResult,
   GoalProjectionRow,
+  GoalTimelinePeriod,
+  GoalTimelineSummary,
   GoalType,
   HoldingDoc,
   InvestmentDoc,
@@ -17,6 +20,363 @@ import type {
   SipScheduleDoc,
   StepUpTier,
 } from './types.ts';
+
+// =========================================================================
+// TIMEZONE-SAFE UTC ISO DATE & GOAL TIMELINE UTILITIES
+// =========================================================================
+
+function parseIsoDateParts(iso: string): { year: number; month: number; day: number } | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso).trim());
+  if (!m) return null;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  if (!Number.isFinite(year) || month < 1 || month > 12 || day < 1 || day > 31) return null;
+  return { year, month, day };
+}
+
+function daysInMonthUtc(year: number, month1To12: number): number {
+  return new Date(Date.UTC(year, month1To12, 0)).getUTCDate();
+}
+
+function formatUtcDateParts(year: number, month1To12: number, day: number): string {
+  const d = new Date(Date.UTC(year, month1To12 - 1, day));
+  return `${String(d.getUTCFullYear()).padStart(4, '0')}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+}
+
+function formatIsoDateParts(year: number, month1To12: number, day: number): string {
+  const safeDay = Math.max(1, Math.min(daysInMonthUtc(year, month1To12), day));
+  return `${String(year).padStart(4, '0')}-${String(month1To12).padStart(2, '0')}-${String(safeDay).padStart(2, '0')}`;
+}
+
+export function addMonthsIso(isoDate: string, months: number): string {
+  const parts = parseIsoDateParts(isoDate);
+  if (!parts) return isoDate;
+  const totalMonths = parts.year * 12 + (parts.month - 1) + Math.round(months);
+  const nextYear = Math.floor(totalMonths / 12);
+  const nextMonth = ((totalMonths % 12) + 12) % 12 + 1;
+  const safeDay = Math.min(parts.day, daysInMonthUtc(nextYear, nextMonth));
+  return formatUtcDateParts(nextYear, nextMonth, safeDay);
+}
+
+export function addDaysIso(isoDate: string, days: number): string {
+  const parts = parseIsoDateParts(isoDate);
+  if (!parts) return isoDate;
+  return formatUtcDateParts(parts.year, parts.month, parts.day + Math.round(days));
+}
+
+/**
+ * Calculates the exact inclusive goal end date from a start date and duration in months.
+ * Examples:
+ * - 2027-01-01 + 12 months => 2027-12-31
+ * - 2027-01-01 + 24 months => 2028-12-31
+ * - 2027-04-01 + 12 months => 2028-03-31
+ */
+export function calculateGoalEndDate(startDate: string, durationMonths: number): string {
+  const parts = parseIsoDateParts(startDate);
+  if (!parts) return startDate;
+  const safeMonths = Math.max(1, Math.round(durationMonths));
+  const totalMonths = parts.year * 12 + (parts.month - 1) + safeMonths;
+  const endYear = Math.floor(totalMonths / 12);
+  const endMonth = ((totalMonths % 12) + 12) % 12 + 1;
+  const maxDay = daysInMonthUtc(endYear, endMonth);
+  if (parts.day > maxDay) {
+    return formatUtcDateParts(endYear, endMonth, maxDay);
+  }
+  return formatUtcDateParts(endYear, endMonth, parts.day - 1);
+}
+
+/**
+ * Calculates total duration months between startDate and inclusive endDate.
+ * Examples:
+ * - 2027-01-01 .. 2027-12-31 => 12
+ * - 2027-01-01 .. 2028-12-31 => 24
+ */
+export function calculateDurationMonthsFromDates(startDate: string, endDate: string): number {
+  const start = parseIsoDateParts(startDate);
+  const end = parseIsoDateParts(endDate);
+  if (!start || !end) return 12;
+  if (endDate < startDate) return 1;
+
+  const endMaxDay = daysInMonthUtc(end.year, end.month);
+  if (end.day === endMaxDay && start.day > end.day) {
+    return Math.max(1, (end.year - start.year) * 12 + (end.month - start.month));
+  }
+
+  const nextDayIso = addDaysIso(endDate, 1);
+  const next = parseIsoDateParts(nextDayIso)!;
+  let months = (next.year - start.year) * 12 + (next.month - start.month);
+  if (next.day > start.day) {
+    months += 1;
+  }
+  return Math.max(1, months);
+}
+
+export function formatDurationLabel(durationMonths: number): string {
+  const safe = Math.max(1, Math.round(durationMonths));
+  const yrs = Math.floor(safe / 12);
+  const mos = safe % 12;
+  if (yrs > 0 && mos > 0) {
+    return `${yrs} ${yrs === 1 ? 'Yr' : 'Yrs'} ${mos} ${mos === 1 ? 'Mo' : 'Mos'}`;
+  }
+  if (yrs > 0) {
+    return `${yrs} ${yrs === 1 ? 'Year' : 'Years'}`;
+  }
+  return `${mos} ${mos === 1 ? 'Month' : 'Months'}`;
+}
+
+function formatPeriodLabel(periodStartDate: string, periodEndDate: string): string {
+  const start = parseIsoDateParts(periodStartDate);
+  const end = parseIsoDateParts(periodEndDate);
+  if (!start || !end) return periodStartDate;
+  if (start.year === end.year && start.month === 1 && start.day === 1 && end.month === 12 && end.day === 31) {
+    return String(start.year);
+  }
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return `${months[start.month - 1]} ${start.year} – ${months[end.month - 1]} ${end.year}`;
+}
+
+export function resolveGoalTimeline(params: {
+  type: GoalType;
+  startDate?: string;
+  endDate?: string;
+  durationMonths?: number;
+  durationYears?: number;
+  startYear: number;
+  targetYear: number;
+  currentAge?: number;
+  lifeExpectancy?: number;
+  payoutDurationYears?: number;
+  sipControl?: { sipDayOfMonth?: number } | null;
+}): GoalTimelineSummary {
+  const isRetirement = params.type === 'RETIREMENT';
+  const safePayoutYears = isRetirement
+    ? 1
+    : Math.max(1, Math.min(10, Math.round(params.payoutDurationYears ?? 1)));
+  const hasMultiYearDrawdown = isRetirement || safePayoutYears > 1;
+
+  const parsedStart = params.startDate ? parseIsoDateParts(params.startDate) : null;
+  const isTimelineAnchored = Boolean(
+    parsedStart && (params.endDate || params.durationMonths || params.durationYears)
+  );
+
+  if (isTimelineAnchored && parsedStart && params.startDate) {
+    const startDate = params.startDate.slice(0, 10);
+    let durationMonths = 12;
+    if (params.durationMonths !== undefined && Number.isFinite(params.durationMonths)) {
+      durationMonths = Math.max(1, Math.round(params.durationMonths));
+    } else if (params.durationYears !== undefined && Number.isFinite(params.durationYears)) {
+      durationMonths = Math.max(1, Math.round(params.durationYears * 12));
+    } else if (params.endDate) {
+      durationMonths = calculateDurationMonthsFromDates(startDate, params.endDate.slice(0, 10));
+    }
+
+    const endDate =
+      params.endDate &&
+      params.durationMonths === undefined &&
+      params.durationYears === undefined
+        ? params.endDate.slice(0, 10)
+        : calculateGoalEndDate(startDate, durationMonths);
+
+    const periods: GoalTimelinePeriod[] = [];
+    let offset = 0;
+    let idx = 1;
+    while (offset < durationMonths) {
+      const monthsCount = Math.min(12, durationMonths - offset);
+      const pStart = addMonthsIso(startDate, offset);
+      const pEnd =
+        offset + monthsCount >= durationMonths
+          ? endDate
+          : calculateGoalEndDate(pStart, monthsCount);
+      periods.push({
+        yearIndex: idx,
+        year: parsedStart.year + (idx - 1),
+        periodLabel: formatPeriodLabel(pStart, pEnd),
+        periodStartDate: pStart,
+        periodEndDate: pEnd,
+        monthsCount,
+        rebalanceDate: idx > 1 ? pStart : null,
+        phase: 'ACCUMULATION',
+      });
+      offset += monthsCount;
+      idx += 1;
+    }
+
+    const drawdownPeriods: GoalTimelinePeriod[] = [];
+    if (hasMultiYearDrawdown) {
+      const accumYearsCount = periods.length;
+      const drawdownCount = isRetirement
+        ? params.currentAge !== undefined && params.lifeExpectancy !== undefined
+          ? Math.max(1, params.lifeExpectancy - params.currentAge - accumYearsCount + 1)
+          : 25
+        : safePayoutYears;
+      const drawdownStart = addDaysIso(endDate, 1);
+      const baseNextYear = (periods[periods.length - 1]?.year ?? parsedStart.year) + 1;
+      for (let d = 0; d < drawdownCount; d++) {
+        const pStart = addMonthsIso(drawdownStart, d * 12);
+        const pEnd = calculateGoalEndDate(pStart, 12);
+        drawdownPeriods.push({
+          yearIndex: periods.length + d + 1,
+          year: baseNextYear + d,
+          periodLabel: formatPeriodLabel(pStart, pEnd),
+          periodStartDate: pStart,
+          periodEndDate: pEnd,
+          monthsCount: 12,
+          rebalanceDate: pStart,
+          phase: 'DRAWDOWN',
+        });
+      }
+    }
+
+    const sipDay = Math.max(
+      1,
+      Math.min(28, params.sipControl?.sipDayOfMonth ?? parsedStart.day ?? 5)
+    );
+    const firstCandidates = computeScheduleDatesInRange(
+      {
+        startDate,
+        endDate,
+        dayOfMonth: sipDay,
+        frequency: 'MONTHLY',
+        skippedDates: [],
+      },
+      startDate,
+      endDate,
+      true
+    );
+    const firstSipDate = firstCandidates[0] ?? startDate;
+
+    const rebalanceDates = [...periods, ...drawdownPeriods]
+      .map((p) => p.rebalanceDate)
+      .filter((d): d is string => Boolean(d));
+
+    return {
+      startDate,
+      endDate,
+      durationMonths,
+      durationYears: Number((durationMonths / 12).toFixed(2)),
+      durationLabel: formatDurationLabel(durationMonths),
+      investmentMonths: durationMonths,
+      firstSipDate,
+      rebalanceDates,
+      periods,
+      drawdownPeriods,
+      isTimelineAnchored: true,
+    };
+  }
+
+  // Legacy year-only fallback for existing goals without explicit startDate/durationMonths
+  const safeStartYear = Number(params.startYear) || new Date().getFullYear();
+  const safeTargetYear = Math.max(safeStartYear + 1, Number(params.targetYear) || safeStartYear + 1);
+  const accumEndYear = hasMultiYearDrawdown ? safeTargetYear - 1 : safeTargetYear;
+  const periods: GoalTimelinePeriod[] = [];
+  for (let y = safeStartYear; y <= accumEndYear; y++) {
+    const pStart = `${String(y).padStart(4, '0')}-01-01`;
+    const pEnd = `${String(y).padStart(4, '0')}-12-31`;
+    const idx = y - safeStartYear + 1;
+    periods.push({
+      yearIndex: idx,
+      year: y,
+      periodLabel: String(y),
+      periodStartDate: pStart,
+      periodEndDate: pEnd,
+      monthsCount: 12,
+      rebalanceDate: idx > 1 ? pStart : null,
+      phase: 'ACCUMULATION',
+    });
+  }
+
+  const drawdownPeriods: GoalTimelinePeriod[] = [];
+  if (hasMultiYearDrawdown) {
+    const finalEndYear =
+      isRetirement && params.currentAge !== undefined && params.lifeExpectancy !== undefined
+        ? safeStartYear + Math.max(safeTargetYear - safeStartYear, params.lifeExpectancy - params.currentAge)
+        : safeTargetYear + safePayoutYears - 1;
+    for (let y = safeTargetYear; y <= finalEndYear; y++) {
+      const pStart = `${String(y).padStart(4, '0')}-01-01`;
+      const pEnd = `${String(y).padStart(4, '0')}-12-31`;
+      drawdownPeriods.push({
+        yearIndex: y - safeStartYear + 1,
+        year: y,
+        periodLabel: String(y),
+        periodStartDate: pStart,
+        periodEndDate: pEnd,
+        monthsCount: 12,
+        rebalanceDate: pStart,
+        phase: 'DRAWDOWN',
+      });
+    }
+  }
+
+  const startDate = `${String(safeStartYear).padStart(4, '0')}-01-01`;
+  const endDate = periods[periods.length - 1]?.periodEndDate ?? `${String(safeTargetYear).padStart(4, '0')}-12-31`;
+  const durationMonths = periods.length * 12;
+  const sipDay = Math.max(1, Math.min(28, params.sipControl?.sipDayOfMonth ?? 5));
+  const rebalanceDates = [...periods, ...drawdownPeriods]
+    .map((p) => p.rebalanceDate)
+    .filter((d): d is string => Boolean(d));
+
+  return {
+    startDate,
+    endDate,
+    durationMonths,
+    durationYears: Number((durationMonths / 12).toFixed(2)),
+    durationLabel: formatDurationLabel(durationMonths),
+    investmentMonths: durationMonths,
+    firstSipDate: formatIsoDateParts(safeStartYear, 1, sipDay),
+    rebalanceDates,
+    periods,
+    drawdownPeriods,
+    isTimelineAnchored: false,
+  };
+}
+
+/**
+ * Aggregates executed investment amounts into Goal Period keys so mid-year goal start dates
+ * match their exact period window [periodStartDate, periodEndDate].
+ */
+export function aggregateGoalAnnualInflows(
+  goal: Pick<
+    GoalDoc,
+    | 'type'
+    | 'startDate'
+    | 'endDate'
+    | 'durationMonths'
+    | 'durationYears'
+    | 'startYear'
+    | 'targetYear'
+    | 'currentAge'
+    | 'lifeExpectancy'
+    | 'payoutDurationYears'
+    | 'sipControl'
+  >,
+  investments: Array<Pick<InvestmentDoc, 'goalId' | 'date' | 'amount' | 'executionStatus'>>,
+  filterGoalId?: string
+): Record<number, number> {
+  const map: Record<number, number> = {};
+  const timeline = resolveGoalTimeline(goal);
+  const allPeriods = [...timeline.periods, ...timeline.drawdownPeriods];
+
+  for (const inv of investments) {
+    if (filterGoalId && inv.goalId !== filterGoalId) continue;
+    if (!isExecutedInvestment(inv)) continue;
+    const iso = String(inv.date).slice(0, 10);
+    if (timeline.isTimelineAnchored) {
+      const matched = allPeriods.find(
+        (p) => iso >= p.periodStartDate && iso <= p.periodEndDate
+      );
+      if (matched) {
+        map[matched.year] = (map[matched.year] ?? 0) + inv.amount;
+        continue;
+      }
+    }
+    const y = Number(iso.slice(0, 4));
+    if (Number.isFinite(y)) {
+      map[y] = (map[y] ?? 0) + inv.amount;
+    }
+  }
+  return map;
+}
 
 export function isExecutedInvestment(inv: Pick<InvestmentDoc, 'executionStatus'>): boolean {
   return !inv.executionStatus || inv.executionStatus === 'EXECUTED';
@@ -82,6 +442,10 @@ export function buildDefaultGlidePath(params: {
   type: GoalType;
   startYear: number;
   targetYear: number;
+  startDate?: string;
+  endDate?: string;
+  durationMonths?: number;
+  durationYears?: number;
   currentAge?: number;
   retirementAge?: number;
   lifeExpectancy?: number;
@@ -93,6 +457,10 @@ export function buildDefaultGlidePath(params: {
     type,
     startYear,
     targetYear,
+    startDate,
+    endDate,
+    durationMonths,
+    durationYears,
     currentAge,
     retirementAge,
     lifeExpectancy,
@@ -100,6 +468,110 @@ export function buildDefaultGlidePath(params: {
     equityReturnAssumption,
     debtReturnAssumption,
   } = params;
+
+  const timeline = resolveGoalTimeline({
+    type,
+    startDate,
+    endDate,
+    durationMonths,
+    durationYears,
+    startYear,
+    targetYear,
+    currentAge,
+    lifeExpectancy,
+    payoutDurationYears,
+  });
+
+  if (timeline.isTimelineAnchored) {
+    const allPeriods = [...timeline.periods, ...timeline.drawdownPeriods];
+    const accumCount = timeline.periods.length;
+    const rows: GlidePathEntry[] = [];
+
+    for (let i = 0; i < allPeriods.length; i++) {
+      const period = allPeriods[i];
+      const isDrawdown = period.phase === 'DRAWDOWN';
+      const age = currentAge !== undefined ? currentAge + i : undefined;
+      let equityPercent = 0;
+      let eqRet = equityReturnAssumption;
+      let debtRet = debtReturnAssumption;
+
+      if (type === 'EMERGENCY' || type === 'INSURANCE') {
+        equityPercent = 0;
+      } else if (type === 'RETIREMENT') {
+        if (!isDrawdown) {
+          const yearsToRetire = accumCount - i;
+          if (yearsToRetire > 15) {
+            equityPercent = 70;
+          } else if (yearsToRetire > 10) {
+            equityPercent = 65;
+            eqRet = Math.max(8, Number((equityReturnAssumption - 1).toFixed(2)));
+          } else if (yearsToRetire > 5) {
+            equityPercent = 60;
+            eqRet = Math.max(8, Number((equityReturnAssumption - 1).toFixed(2)));
+          } else {
+            equityPercent = 50;
+            eqRet = Math.max(8, Number((equityReturnAssumption - 1).toFixed(2)));
+            if (yearsToRetire === 1) {
+              debtRet = Math.max(5, Number((debtReturnAssumption - 1).toFixed(2)));
+            }
+          }
+        } else {
+          const retireYears = i - accumCount;
+          eqRet = Math.max(8, Number((equityReturnAssumption - 1).toFixed(2)));
+          debtRet = Math.max(5, Number((debtReturnAssumption - 1).toFixed(2)));
+          if (retireYears < 10) {
+            equityPercent = 50;
+          } else if (retireYears < 15) {
+            equityPercent = 40;
+          } else if (retireYears < 20) {
+            equityPercent = 35;
+          } else if (retireYears < 25) {
+            equityPercent = 25;
+          } else {
+            equityPercent = 0;
+          }
+        }
+      } else {
+        if (isDrawdown) {
+          equityPercent = 0;
+          debtRet = Math.max(5, Number((debtReturnAssumption - 0.5).toFixed(2)));
+        } else {
+          const yearsLeft = accumCount - 1 - i;
+          if (accumCount <= 3) {
+            equityPercent = 0;
+          } else if (yearsLeft <= 1) {
+            equityPercent = 0;
+          } else if (yearsLeft === 2) {
+            equityPercent = 20;
+          } else if (yearsLeft === 3) {
+            equityPercent = 35;
+          } else if (yearsLeft <= 5) {
+            equityPercent = 50;
+          } else if (yearsLeft <= 9) {
+            equityPercent = 60;
+          } else {
+            equityPercent = 70;
+          }
+        }
+      }
+
+      equityPercent = Math.max(0, Math.min(100, equityPercent));
+      rows.push({
+        year: period.year,
+        age,
+        equityPercent,
+        debtPercent: 100 - equityPercent,
+        equityReturnPercent: eqRet,
+        debtReturnPercent: debtRet,
+        actualMonthlySipOverride: null,
+        actualInvestedEquity: null,
+        actualInvestedDebt: null,
+      });
+    }
+
+    void retirementAge;
+    return rows;
+  }
 
   const safePayoutYears = type === 'RETIREMENT' ? 1 : Math.max(1, Math.min(10, Math.round(payoutDurationYears)));
   const endYear =
@@ -285,18 +757,19 @@ export function buildDefaultStepUpSchedule(
   targetYear: number,
   primaryStepUp?: number
 ): StepUpTier[] {
-  const horizon = Math.max(1, targetYear - startYear);
+  const safeTarget = Math.max(startYear, targetYear);
+  const horizon = Math.max(1, safeTarget - startYear + 1);
   if (type === 'EMERGENCY' || type === 'INSURANCE') {
-    return [{ fromYear: startYear, toYear: targetYear, stepUpPercent: primaryStepUp ?? 0 }];
+    return [{ fromYear: startYear, toYear: safeTarget, stepUpPercent: primaryStepUp ?? 0 }];
   }
   if (horizon > 12) {
     const splitYear = startYear + Math.min(15, Math.floor(horizon * 0.6));
     return [
       { fromYear: startYear, toYear: splitYear, stepUpPercent: primaryStepUp ?? 10 },
-      { fromYear: splitYear + 1, toYear: targetYear, stepUpPercent: Math.max(5, (primaryStepUp ?? 10) - 3) },
+      { fromYear: splitYear + 1, toYear: safeTarget, stepUpPercent: Math.max(5, (primaryStepUp ?? 10) - 3) },
     ];
   }
-  return [{ fromYear: startYear, toYear: targetYear, stepUpPercent: primaryStepUp ?? 8 }];
+  return [{ fromYear: startYear, toYear: safeTarget, stepUpPercent: primaryStepUp ?? 8 }];
 }
 
 export function makeHoldingKey(goalId: string, schemeName: string, folioNumber: string): string {
@@ -580,39 +1053,88 @@ export function calculateGoalProjection(params: {
     : Math.max(1, Math.min(10, Math.round(goal.payoutDurationYears ?? 1)));
   const hasMultiYearDrawdown = isRetirement || payoutDurationYears > 1;
 
-  const baseGlidePath =
-    goal.glidePath && goal.glidePath.length > 0
-      ? [...goal.glidePath].sort((a, b) => a.year - b.year)
-      : buildDefaultGlidePath({
-          type: goal.type,
-          startYear: goal.startYear,
-          targetYear: goal.targetYear,
-          currentAge: goal.currentAge,
-          retirementAge: goal.retirementAge,
-          lifeExpectancy: goal.lifeExpectancy,
-          payoutDurationYears,
-          equityReturnAssumption: goal.equityReturnAssumption,
-          debtReturnAssumption: goal.debtReturnAssumption,
-        });
+  const timeline = resolveGoalTimeline({
+    type: goal.type,
+    startDate: goal.startDate,
+    endDate: goal.endDate,
+    durationMonths: goal.durationMonths,
+    durationYears: goal.durationYears,
+    startYear: goal.startYear,
+    targetYear: goal.targetYear,
+    currentAge: goal.currentAge,
+    lifeExpectancy: goal.lifeExpectancy,
+    payoutDurationYears,
+    sipControl: goal.sipControl,
+  });
 
-  // Ensure multi-year non-retirement payout goals always include all payout years (0% equity)
-  const glidePath = [...baseGlidePath];
-  if (!isRetirement && payoutDurationYears > 1) {
-    const requiredEndYear = goal.targetYear + payoutDurationYears - 1;
-    const lastEntry = glidePath[glidePath.length - 1];
-    const lastYear = lastEntry?.year ?? goal.targetYear;
-    for (let y = lastYear + 1; y <= requiredEndYear; y++) {
-      glidePath.push({
-        year: y,
-        age: lastEntry?.age !== undefined ? lastEntry.age + (y - lastYear) : undefined,
-        equityPercent: 0,
-        debtPercent: 100,
-        equityReturnPercent: goal.equityReturnAssumption,
-        debtReturnPercent: Math.max(5, Number((goal.debtReturnAssumption - 0.5).toFixed(2))),
-        actualMonthlySipOverride: null,
-        actualInvestedEquity: null,
-        actualInvestedDebt: null,
-      });
+  const allTimelinePeriods = [...timeline.periods, ...timeline.drawdownPeriods];
+  const defaultAlignedGlide = buildDefaultGlidePath({
+    type: goal.type,
+    startYear: goal.startYear,
+    targetYear: goal.targetYear,
+    startDate: goal.startDate,
+    endDate: goal.endDate,
+    durationMonths: goal.durationMonths,
+    durationYears: goal.durationYears,
+    currentAge: goal.currentAge,
+    retirementAge: goal.retirementAge,
+    lifeExpectancy: goal.lifeExpectancy,
+    payoutDurationYears,
+    equityReturnAssumption: goal.equityReturnAssumption,
+    debtReturnAssumption: goal.debtReturnAssumption,
+  });
+
+  let glidePath: GlidePathEntry[];
+  if (timeline.isTimelineAnchored) {
+    const existingByYear = new Map((goal.glidePath ?? []).map((g) => [g.year, g]));
+    glidePath = allTimelinePeriods.map((period, idx) => {
+      const existing = existingByYear.get(period.year);
+      const def = defaultAlignedGlide[idx];
+      if (existing) {
+        return {
+          ...existing,
+          year: period.year,
+          age: existing.age ?? def?.age,
+        };
+      }
+      return (
+        def ?? {
+          year: period.year,
+          age: goal.currentAge !== undefined ? goal.currentAge + idx : undefined,
+          equityPercent: period.phase === 'DRAWDOWN' ? 0 : 60,
+          debtPercent: period.phase === 'DRAWDOWN' ? 100 : 40,
+          equityReturnPercent: goal.equityReturnAssumption,
+          debtReturnPercent: goal.debtReturnAssumption,
+          actualMonthlySipOverride: null,
+          actualInvestedEquity: null,
+          actualInvestedDebt: null,
+        }
+      );
+    });
+  } else {
+    const baseGlidePath =
+      goal.glidePath && goal.glidePath.length > 0
+        ? [...goal.glidePath].sort((a, b) => a.year - b.year)
+        : defaultAlignedGlide;
+
+    glidePath = [...baseGlidePath];
+    if (!isRetirement && payoutDurationYears > 1) {
+      const requiredEndYear = goal.targetYear + payoutDurationYears - 1;
+      const lastEntry = glidePath[glidePath.length - 1];
+      const lastYear = lastEntry?.year ?? goal.targetYear;
+      for (let y = lastYear + 1; y <= requiredEndYear; y++) {
+        glidePath.push({
+          year: y,
+          age: lastEntry?.age !== undefined ? lastEntry.age + (y - lastYear) : undefined,
+          equityPercent: 0,
+          debtPercent: 100,
+          equityReturnPercent: goal.equityReturnAssumption,
+          debtReturnPercent: Math.max(5, Number((goal.debtReturnAssumption - 0.5).toFixed(2))),
+          actualMonthlySipOverride: null,
+          actualInvestedEquity: null,
+          actualInvestedDebt: null,
+        });
+      }
     }
   }
 
@@ -621,6 +1143,9 @@ export function calculateGoalProjection(params: {
     ? (goal.postRetirementInflationRate ?? goal.inflationRate ?? 6) / 100
     : preInflation;
   const totalActualCorpusToday = Math.max(0, actualEquityValue + actualDebtValue);
+
+  const periodMonthsAt = (idx: number): number =>
+    timeline.isTimelineAnchored ? (allTimelinePeriods[idx]?.monthsCount ?? 12) : 12;
 
   // 1. Pre-compute per-year blended returns & inflated target/expenses
   const blendedReturns = glidePath.map((entry) =>
@@ -632,32 +1157,50 @@ export function calculateGoalProjection(params: {
     )
   );
 
-  // 2. Compute required corpus at targetYear
-  //    - Retirement (Q_x7kNCMDTA): pre-retirement expenses inflate at preInflation up to targetYear,
-  //      post-retirement expenses inflate at postInflation; backward-solve exact corpus needed at start
-  //      of targetYear to fund every drawdown year through lifeExpectancy without depletion.
-  //    - Non-Retirement Multi-Year Payout (fBPMs7HxBg4, e.g., 4-yr Education / phased Home spend):
-  //      each annual tranche inflates by preInflation up to its payout year; backward-solve exact PV
-  //      needed at start of targetYear while unspent tranches earn safe post-tax debt returns.
-  //    - Non-Retirement One-Time Spend (payoutDurationYears === 1): inflated lump sum at targetYear.
-  const targetIdx = Math.max(
-    0,
-    glidePath.findIndex((g) => g.year === goal.targetYear)
-  );
+  const periodGrowthFactorAt = (idx: number): number => {
+    const r = blendedReturns[idx] / 100;
+    const months = periodMonthsAt(idx);
+    return months === 12 ? 1 + r : Math.pow(1 + r, months / 12);
+  };
 
-  const yearsToTarget = Math.max(0, goal.targetYear - goal.startYear);
+  // 2. Compute required corpus at target maturity
+  const targetIdx = timeline.isTimelineAnchored
+    ? hasMultiYearDrawdown
+      ? Math.min(glidePath.length - 1, timeline.periods.length)
+      : Math.max(0, timeline.periods.length - 1)
+    : Math.max(
+        0,
+        glidePath.findIndex((g) => g.year === goal.targetYear)
+      );
+
+  const yearsToTarget = timeline.isTimelineAnchored
+    ? timeline.durationMonths / 12
+    : Math.max(0, goal.targetYear - goal.startYear);
   const firstYearRetirementExpense = Math.round(
     goal.baseTargetNeed * Math.pow(1 + preInflation, yearsToTarget)
   );
 
-  const inflatedNeeds = glidePath.map((entry) => {
-    if (entry.year <= goal.targetYear) {
-      const yearsFromStart = Math.max(0, entry.year - goal.startYear);
-      return goal.baseTargetNeed * Math.pow(1 + preInflation, yearsFromStart);
-    }
-    const yearsAfterTarget = entry.year - goal.targetYear;
-    return firstYearRetirementExpense * Math.pow(1 + postInflation, yearsAfterTarget);
-  });
+  let inflatedNeeds: number[];
+  if (timeline.isTimelineAnchored) {
+    let cumMonths = 0;
+    inflatedNeeds = glidePath.map((_entry, idx) => {
+      if (idx < timeline.periods.length) {
+        cumMonths += periodMonthsAt(idx);
+        return goal.baseTargetNeed * Math.pow(1 + preInflation, cumMonths / 12);
+      }
+      const yearsAfterTarget = idx - timeline.periods.length;
+      return firstYearRetirementExpense * Math.pow(1 + postInflation, yearsAfterTarget);
+    });
+  } else {
+    inflatedNeeds = glidePath.map((entry) => {
+      if (entry.year <= goal.targetYear) {
+        const yearsFromStart = Math.max(0, entry.year - goal.startYear);
+        return goal.baseTargetNeed * Math.pow(1 + preInflation, yearsFromStart);
+      }
+      const yearsAfterTarget = entry.year - goal.targetYear;
+      return firstYearRetirementExpense * Math.pow(1 + postInflation, yearsAfterTarget);
+    });
+  }
 
   // Average post-target nominal & real return (Fisher equation: (1 + r) / (1 + i) - 1)
   const drawdownReturns = blendedReturns.slice(targetIdx);
@@ -669,43 +1212,40 @@ export function calculateGoalProjection(params: {
     (((1 + avgPostReturn / 100) / (1 + postInflation) - 1) * 100).toFixed(2)
   );
 
-  // Backward-solve Minimum Corpus Required for EVERY year
+  // Backward-solve Minimum Corpus Required for EVERY period
   const minCorpusRequiredByIdx = new Array<number>(glidePath.length).fill(0);
   let requiredRetirementCorpus = inflatedNeeds[targetIdx] ?? goal.baseTargetNeed;
 
   if (hasMultiYearDrawdown) {
-    // Drawdown / multi-year payout years (targetIdx .. end):
-    // endCorpus_i = (startCorpus_i - expense_i) * (1 + r_i) => startCorpus_i = expense_i + endCorpus_i / (1 + r_i)
     let neededEndOfYear = 0;
     for (let i = glidePath.length - 1; i >= targetIdx; i--) {
-      const r = blendedReturns[i] / 100;
-      const neededStartOfYear = inflatedNeeds[i] + neededEndOfYear / (1 + r);
+      const gf = periodGrowthFactorAt(i);
+      const neededStartOfYear = inflatedNeeds[i] + neededEndOfYear / gf;
       minCorpusRequiredByIdx[i] = neededStartOfYear;
       neededEndOfYear = neededStartOfYear;
     }
     requiredRetirementCorpus = minCorpusRequiredByIdx[targetIdx] ?? 0;
 
-    // Accumulation years prior to targetYear
     let runningMonthlySipForMin = goal.initialMonthlySip;
     const plannedYearlySips: number[] = [];
     for (let i = 0; i < glidePath.length; i++) {
       const entry = glidePath[i];
-      if (i > 0 && entry.year < goal.targetYear) {
+      const isAccum = i < targetIdx;
+      if (i > 0 && isAccum) {
         const stepUp = getStepUpForYear(goal.stepUpSchedule, entry.year);
         runningMonthlySipForMin = runningMonthlySipForMin * (1 + stepUp / 100);
       }
-      plannedYearlySips[i] = entry.year < goal.targetYear ? runningMonthlySipForMin * 12 : 0;
+      plannedYearlySips[i] = isAccum ? runningMonthlySipForMin * periodMonthsAt(i) : 0;
     }
 
     let neededAtEndOfPrevYear = requiredRetirementCorpus;
     for (let i = targetIdx - 1; i >= 0; i--) {
-      const r = blendedReturns[i] / 100;
+      const gf = periodGrowthFactorAt(i);
       minCorpusRequiredByIdx[i] = neededAtEndOfPrevYear;
-      const neededStart = Math.max(0, neededAtEndOfPrevYear / (1 + r) - plannedYearlySips[i]);
+      const neededStart = Math.max(0, neededAtEndOfPrevYear / gf - plannedYearlySips[i]);
       neededAtEndOfPrevYear = neededStart;
     }
   } else {
-    // One-time spend goal (payoutDurationYears === 1): target corpus at targetYear end = inflatedNeeds[targetIdx]
     const goalTargetAmount = inflatedNeeds[targetIdx] ?? goal.baseTargetNeed;
     requiredRetirementCorpus = goalTargetAmount;
 
@@ -713,23 +1253,25 @@ export function calculateGoalProjection(params: {
     const plannedYearlySips: number[] = [];
     for (let i = 0; i < glidePath.length; i++) {
       const entry = glidePath[i];
-      if (i > 0 && entry.year <= goal.targetYear) {
+      const isAccum = timeline.isTimelineAnchored
+        ? i <= targetIdx
+        : entry.year <= goal.targetYear;
+      if (i > 0 && isAccum) {
         const stepUp = getStepUpForYear(goal.stepUpSchedule, entry.year);
         runningMonthlySipForMin = runningMonthlySipForMin * (1 + stepUp / 100);
       }
-      plannedYearlySips[i] = entry.year <= goal.targetYear ? runningMonthlySipForMin * 12 : 0;
+      plannedYearlySips[i] = isAccum ? runningMonthlySipForMin * periodMonthsAt(i) : 0;
     }
 
     let neededEnd = goalTargetAmount;
     for (let i = glidePath.length - 1; i >= 0; i--) {
-      const r = blendedReturns[i] / 100;
+      const gf = periodGrowthFactorAt(i);
       minCorpusRequiredByIdx[i] = neededEnd;
-      neededEnd = Math.max(0, neededEnd / (1 + r) - plannedYearlySips[i]);
+      neededEnd = Math.max(0, neededEnd / gf - plannedYearlySips[i]);
     }
   }
 
-  // 2.5 Solve exact Minimum Starting Monthly SIP Required (with tiered step-ups & dynamic blended returns)
-  //     and compute Existing Corpus Future Value & Net Gap (Freefincal step 4 & 5)
+  // 2.5 Solve exact Minimum Starting Monthly SIP Required
   const accumEndIdx = hasMultiYearDrawdown ? Math.max(0, targetIdx - 1) : glidePath.length - 1;
   const simulateAccumEndWithStartingSip = (startSip: number): number => {
     let corpus = goal.startingCorpus;
@@ -740,8 +1282,8 @@ export function calculateGoalProjection(params: {
         const step = getStepUpForYear(goal.stepUpSchedule, entry.year);
         mSip = mSip * (1 + step / 100);
       }
-      const r = blendedReturns[i] / 100;
-      corpus = (corpus + mSip * 12) * (1 + r);
+      const gf = periodGrowthFactorAt(i);
+      corpus = (corpus + mSip * periodMonthsAt(i)) * gf;
     }
     return corpus;
   };
@@ -767,7 +1309,7 @@ export function calculateGoalProjection(params: {
     minStartingMonthlySipRequired = Math.ceil(hi);
   }
 
-  // 3. Forward year-by-year projection (Sheet 1 Calculator + Sheet 2 Asset Allocation)
+  // 3. Forward period-by-period projection
   const rows: GoalProjectionRow[] = [];
   let runningMonthlySip = goal.initialMonthlySip;
   let runningMinMonthlySip = minStartingMonthlySipRequired;
@@ -776,9 +1318,9 @@ export function calculateGoalProjection(params: {
   let minPlanCorpusPrev = goal.startingCorpus;
   let depletionYear: number | null = null;
 
-  // Pre-compute skipped months per calendar year & pause window from sipControl
+  const skippedMonthSet = new Set(goal.sipControl?.skippedMonths ?? []);
   const skippedByYear = new Map<number, number>();
-  for (const ym of goal.sipControl?.skippedMonths ?? []) {
+  for (const ym of skippedMonthSet) {
     const m = /^(\d{4})-(\d{2})$/.exec(ym);
     if (m) {
       const y = Number(m[1]);
@@ -786,22 +1328,25 @@ export function calculateGoalProjection(params: {
     }
   }
   const sipPaused = goal.sipControl?.status === 'PAUSED';
-  const pausedFromYear = goal.sipControl?.pausedFrom
-    ? Number(goal.sipControl.pausedFrom.slice(0, 4))
-    : currentYear;
-  const pausedFromMonth = goal.sipControl?.pausedFrom
-    ? Number(goal.sipControl.pausedFrom.slice(5, 7))
-    : 1;
-  const pausedUntilYear = goal.sipControl?.pausedUntil
-    ? Number(goal.sipControl.pausedUntil.slice(0, 4))
+  const pausedFromYm = goal.sipControl?.pausedFrom
+    ? goal.sipControl.pausedFrom.slice(0, 7)
+    : `${String(currentYear).padStart(4, '0')}-01`;
+  const pausedUntilYm = goal.sipControl?.pausedUntil
+    ? goal.sipControl.pausedUntil.slice(0, 7)
     : null;
-  const pausedUntilMonth = goal.sipControl?.pausedUntil
-    ? Number(goal.sipControl.pausedUntil.slice(5, 7))
-    : null;
+  const pausedFromYear = Number(pausedFromYm.slice(0, 4));
+  const pausedFromMonth = Number(pausedFromYm.slice(5, 7));
+  const pausedUntilYear = pausedUntilYm ? Number(pausedUntilYm.slice(0, 4)) : null;
+  const pausedUntilMonth = pausedUntilYm ? Number(pausedUntilYm.slice(5, 7)) : null;
+  const todayIso = `${String(currentYear).padStart(4, '0')}-${new Date().toISOString().slice(5, 10)}`;
 
   for (let i = 0; i < glidePath.length; i++) {
     const entry = glidePath[i];
-    const isDrawdown = hasMultiYearDrawdown && entry.year >= goal.targetYear;
+    const period = allTimelinePeriods[i];
+    const periodMonths = periodMonthsAt(i);
+    const isDrawdown = timeline.isTimelineAnchored
+      ? hasMultiYearDrawdown && i >= timeline.periods.length
+      : hasMultiYearDrawdown && entry.year >= goal.targetYear;
     const stepUpPercent =
       i === 0 || isDrawdown ? 0 : getStepUpForYear(goal.stepUpSchedule, entry.year);
 
@@ -810,7 +1355,6 @@ export function calculateGoalProjection(params: {
       runningMinMonthlySip = runningMinMonthlySip * (1 + stepUpPercent / 100);
     }
 
-    // Honor flexible per-year planned SIP override if user revised their plan
     const hasPlannedSipOverride =
       !isDrawdown &&
       entry.plannedMonthlySipOverride !== undefined &&
@@ -820,47 +1364,68 @@ export function calculateGoalProjection(params: {
       runningMonthlySip = Math.max(0, Number(entry.plannedMonthlySipOverride));
     }
 
-    // Compute active contributing months in this year after skips / pause window
-    let activeMonths = 12;
+    let activeMonths = periodMonths;
     let isPausedYear = false;
-    const skippedCount = Math.min(12, skippedByYear.get(entry.year) ?? 0);
+    let skippedCount = 0;
 
-    if (!isDrawdown && sipPaused && entry.year >= pausedFromYear) {
-      if (pausedUntilYear === null) {
-        // Indefinitely paused from pausedFrom onward
-        if (entry.year > pausedFromYear) {
-          activeMonths = 0;
-          isPausedYear = true;
-        } else {
-          activeMonths = Math.max(0, pausedFromMonth - 1);
-          isPausedYear = activeMonths < 12;
+    if (timeline.isTimelineAnchored && period) {
+      if (!isDrawdown) {
+        let activeCounter = 0;
+        let pausedCounter = 0;
+        for (let mOff = 0; mOff < periodMonths; mOff++) {
+          const ym = addMonthsIso(period.periodStartDate, mOff).slice(0, 7);
+          const inPauseWindow =
+            sipPaused &&
+            ym >= pausedFromYm &&
+            (pausedUntilYm === null || ym <= pausedUntilYm);
+          const isSkipped = skippedMonthSet.has(ym);
+          if (inPauseWindow) pausedCounter += 1;
+          if (isSkipped) skippedCount += 1;
+          if (!inPauseWindow && !isSkipped) activeCounter += 1;
         }
-      } else if (entry.year >= pausedFromYear && entry.year <= pausedUntilYear) {
-        const startM = entry.year === pausedFromYear ? pausedFromMonth : 1;
-        const endM = entry.year === pausedUntilYear ? (pausedUntilMonth ?? 12) : 12;
-        const pausedMonths = Math.max(0, endM - startM + 1);
-        activeMonths = Math.max(0, 12 - pausedMonths);
-        isPausedYear = pausedMonths > 0;
+        activeMonths = activeCounter;
+        isPausedYear = pausedCounter > 0;
+      } else {
+        activeMonths = 0;
       }
+    } else {
+      skippedCount = Math.min(12, skippedByYear.get(entry.year) ?? 0);
+      if (!isDrawdown && sipPaused && entry.year >= pausedFromYear) {
+        if (pausedUntilYear === null) {
+          if (entry.year > pausedFromYear) {
+            activeMonths = 0;
+            isPausedYear = true;
+          } else {
+            activeMonths = Math.max(0, pausedFromMonth - 1);
+            isPausedYear = activeMonths < 12;
+          }
+        } else if (entry.year >= pausedFromYear && entry.year <= pausedUntilYear) {
+          const startM = entry.year === pausedFromYear ? pausedFromMonth : 1;
+          const endM = entry.year === pausedUntilYear ? (pausedUntilMonth ?? 12) : 12;
+          const pausedMonths = Math.max(0, endM - startM + 1);
+          activeMonths = Math.max(0, 12 - pausedMonths);
+          isPausedYear = pausedMonths > 0;
+        }
+      }
+      activeMonths = Math.max(0, activeMonths - skippedCount);
     }
-    activeMonths = Math.max(0, activeMonths - skippedCount);
 
     const baseMonthlySip = isDrawdown ? 0 : Math.round(runningMonthlySip);
     const plannedMonthlySip = isDrawdown ? 0 : activeMonths === 0 ? 0 : baseMonthlySip;
     const plannedYearlySip = isDrawdown ? 0 : Math.round(baseMonthlySip * activeMonths);
     const minMonthlySipRequired = isDrawdown ? 0 : Math.round(runningMinMonthlySip);
-    const minYearlySipRequired = minMonthlySipRequired * 12;
+    const minYearlySipRequired = minMonthlySipRequired * periodMonths;
 
     const dbYearlyActual = actualAnnualInflowsByYear[entry.year] ?? 0;
     const actualYearlySip = isDrawdown
       ? 0
       : entry.actualMonthlySipOverride !== undefined && entry.actualMonthlySipOverride !== null
-        ? Math.round(entry.actualMonthlySipOverride * 12)
+        ? Math.round(entry.actualMonthlySipOverride * periodMonths)
         : Math.round(dbYearlyActual);
-    const actualMonthlySip = Math.round(actualYearlySip / 12);
+    const actualMonthlySip = periodMonths > 0 ? Math.round(actualYearlySip / periodMonths) : 0;
 
     const blendedReturn = blendedReturns[i];
-    const r = blendedReturn / 100;
+    const growthFactor = periodGrowthFactorAt(i);
     const inflatedNeed = Math.round(inflatedNeeds[i]);
 
     const openingCorpus = Math.round(projectedCorpusPrev);
@@ -868,7 +1433,10 @@ export function calculateGoalProjection(params: {
     let anchoredCorpusEnd = 0;
     let minPlanCorpusEnd = 0;
 
-    // Check if user recorded explicit annual-review invested actuals for this year
+    const isCurrentPeriod = timeline.isTimelineAnchored && period
+      ? todayIso >= period.periodStartDate && todayIso <= period.periodEndDate
+      : entry.year === currentYear;
+
     const hasExplicitYearActuals =
       (entry.actualInvestedEquity !== undefined && entry.actualInvestedEquity !== null) ||
       (entry.actualInvestedDebt !== undefined && entry.actualInvestedDebt !== null);
@@ -879,7 +1447,7 @@ export function calculateGoalProjection(params: {
     if (hasExplicitYearActuals) {
       investedEquityCorpus = Math.max(0, Math.round(entry.actualInvestedEquity ?? 0));
       investedDebtCorpus = Math.max(0, Math.round(entry.actualInvestedDebt ?? 0));
-    } else if (entry.year === currentYear && totalActualCorpusToday > 0) {
+    } else if (isCurrentPeriod && totalActualCorpusToday > 0) {
       investedEquityCorpus = Math.round(actualEquityValue);
       investedDebtCorpus = Math.round(actualDebtValue);
     }
@@ -890,29 +1458,25 @@ export function calculateGoalProjection(params: {
         : null;
 
     if (!isDrawdown) {
-      projectedCorpusEnd = (projectedCorpusPrev + plannedYearlySip) * (1 + r);
-      minPlanCorpusEnd = (minPlanCorpusPrev + minYearlySipRequired) * (1 + r);
+      projectedCorpusEnd = (projectedCorpusPrev + plannedYearlySip) * growthFactor;
+      minPlanCorpusEnd = (minPlanCorpusPrev + minYearlySipRequired) * growthFactor;
 
       if (investedTotalCorpus !== null && investedTotalCorpus > 0) {
         anchoredCorpusEnd = investedTotalCorpus;
-      } else if (entry.year < currentYear) {
-        const usedInflow = actualYearlySip > 0 ? actualYearlySip : plannedYearlySip;
-        anchoredCorpusEnd = (anchoredCorpusPrev + usedInflow) * (1 + r);
-      } else if (entry.year === currentYear) {
+      } else if (isCurrentPeriod) {
         const usedInflow = actualYearlySip > 0 ? actualYearlySip : plannedYearlySip;
         anchoredCorpusEnd =
           totalActualCorpusToday > 0
             ? totalActualCorpusToday
-            : (anchoredCorpusPrev + usedInflow) * (1 + r);
+            : (anchoredCorpusPrev + usedInflow) * growthFactor;
       } else {
         const usedInflow = actualYearlySip > 0 ? actualYearlySip : plannedYearlySip;
-        anchoredCorpusEnd = (anchoredCorpusPrev + usedInflow) * (1 + r);
+        anchoredCorpusEnd = (anchoredCorpusPrev + usedInflow) * growthFactor;
       }
     } else {
-      // Drawdown phase: (PrevCorpus - InflatedExpenses) * (1 + Return)
-      projectedCorpusEnd = (projectedCorpusPrev - inflatedNeed) * (1 + r);
-      anchoredCorpusEnd = (anchoredCorpusPrev - inflatedNeed) * (1 + r);
-      minPlanCorpusEnd = (minPlanCorpusPrev - inflatedNeed) * (1 + r);
+      projectedCorpusEnd = (projectedCorpusPrev - inflatedNeed) * growthFactor;
+      anchoredCorpusEnd = (anchoredCorpusPrev - inflatedNeed) * growthFactor;
+      minPlanCorpusEnd = (minPlanCorpusPrev - inflatedNeed) * growthFactor;
     }
 
     const isDepleted = isDrawdown && anchoredCorpusEnd <= 0;
@@ -923,13 +1487,11 @@ export function calculateGoalProjection(params: {
     const minReq = Math.max(1, Math.round(minCorpusRequiredByIdx[i]));
     const fundingRatio = Number(((Math.max(0, anchoredCorpusEnd) / minReq) * 100).toFixed(1));
 
-    // Expected Total / Equity / Debt Corpus for Sheet 2 (Asset Allocation)
     const expectedTotalCorpus = Math.max(0, Math.round(minPlanCorpusEnd));
     const basisCorpus = Math.max(0, expectedTotalCorpus > 0 ? expectedTotalCorpus : anchoredCorpusEnd);
     const expectedEquityCorpus = Math.round((basisCorpus * entry.equityPercent) / 100);
     const expectedDebtCorpus = Math.round((basisCorpus * entry.debtPercent) / 100);
 
-    // Sheet 2 Rebalancing Diffs (Invested - Expected) & Percentage Splitup
     const investedEquityPercent =
       investedTotalCorpus !== null && investedTotalCorpus > 0 && investedEquityCorpus !== null
         ? Number(((investedEquityCorpus / investedTotalCorpus) * 100).toFixed(2))
@@ -949,6 +1511,11 @@ export function calculateGoalProjection(params: {
     rows.push({
       year: entry.year,
       yearIndex: i + 1,
+      periodStartDate: period?.periodStartDate,
+      periodEndDate: period?.periodEndDate,
+      periodLabel: period?.periodLabel ?? String(entry.year),
+      monthsInPeriod: periodMonths,
+      rebalanceDate: period?.rebalanceDate ?? null,
       age: entry.age,
       phase: isDrawdown ? 'DRAWDOWN' : 'ACCUMULATION',
       stepUpPercent,
@@ -986,7 +1553,7 @@ export function calculateGoalProjection(params: {
       isPausedYear,
       hasPlannedSipOverride,
       isDepleted,
-      isCurrentYear: entry.year === currentYear,
+      isCurrentYear: isCurrentPeriod,
     });
 
     projectedCorpusPrev = Math.max(0, projectedCorpusEnd);
@@ -994,13 +1561,16 @@ export function calculateGoalProjection(params: {
     minPlanCorpusPrev = Math.max(0, minPlanCorpusEnd);
   }
 
-  // Current year row (or closest available row)
-  const currentRow =
-    rows.find((r) => r.year === currentYear) ??
-    rows.find((r) => r.year > currentYear) ??
-    rows[rows.length - 1];
+  // Current period row (or next upcoming period if goal starts in the future)
+  const currentRow = timeline.isTimelineAnchored
+    ? rows.find((r) => r.isCurrentYear) ??
+      rows.find((r) => (r.periodStartDate ?? '') > todayIso) ??
+      rows[rows.length - 1]
+    : rows.find((r) => r.year === currentYear) ??
+      rows.find((r) => r.year > currentYear) ??
+      rows[rows.length - 1];
 
-  const targetRow = rows.find((r) => r.year === goal.targetYear) ?? rows[rows.length - 1];
+  const targetRow = rows[targetIdx] ?? rows[rows.length - 1];
   const accumLastRow = hasMultiYearDrawdown
     ? rows[Math.max(0, targetIdx - 1)] ?? targetRow
     : targetRow;
@@ -1038,7 +1608,6 @@ export function calculateGoalProjection(params: {
   const standardEquityMonthlySip = currentRow?.targetEquityMonthlySip ?? 0;
   const standardDebtMonthlySip = currentRow?.targetDebtMonthlySip ?? 0;
 
-  // Drift-correcting inflow split: close corpus gap over next 12 monthly SIPs without selling
   let rebalancingEquityMonthlySip = standardEquityMonthlySip;
   let rebalancingDebtMonthlySip = standardDebtMonthlySip;
   let inflowAdvice = `₹${standardEquityMonthlySip.toLocaleString('en-IN')} Eq · ₹${standardDebtMonthlySip.toLocaleString('en-IN')} Debt /mo`;
@@ -1080,6 +1649,7 @@ export function calculateGoalProjection(params: {
 
   return {
     goal,
+    timeline,
     rows,
     minStartingMonthlySipRequired,
     requiredRetirementCorpus: Math.round(requiredRetirementCorpus),
@@ -1094,6 +1664,96 @@ export function calculateGoalProjection(params: {
     depletionYear,
     rebalancing,
   };
+}
+
+/**
+ * Generates a deterministic monthly SIP schedule aligned with the goal's custom start date,
+ * exact duration, annual step-ups, glide path allocations, and annual rebalance boundaries.
+ */
+export function buildGoalMonthlySchedule(
+  goal: GoalDoc,
+  projectionInput?: GoalProjectionResult
+): GoalMonthlyScheduleEntry[] {
+  const proj =
+    projectionInput ??
+    calculateGoalProjection({
+      goal,
+      actualAnnualInflowsByYear: {},
+      actualEquityValue: 0,
+      actualDebtValue: 0,
+    });
+  const timeline = proj.timeline ?? resolveGoalTimeline(goal);
+  const parsedStart = parseIsoDateParts(timeline.startDate);
+  const sipDay = Math.max(
+    1,
+    Math.min(28, goal.sipControl?.sipDayOfMonth ?? parsedStart?.day ?? 5)
+  );
+
+  const dates = computeScheduleDatesInRange(
+    {
+      startDate: timeline.startDate,
+      endDate: timeline.endDate,
+      dayOfMonth: sipDay,
+      frequency: 'MONTHLY',
+      skippedDates: [],
+    },
+    timeline.startDate,
+    timeline.endDate,
+    true
+  );
+
+  const accumRows = proj.rows.filter((r) => r.phase === 'ACCUMULATION');
+  const skippedSet = new Set(goal.sipControl?.skippedMonths ?? []);
+  const sipPaused = goal.sipControl?.status === 'PAUSED';
+  const pausedFromYm = goal.sipControl?.pausedFrom?.slice(0, 7) ?? null;
+  const pausedUntilYm = goal.sipControl?.pausedUntil?.slice(0, 7) ?? null;
+  const seenGoalYears = new Set<number>();
+
+  return dates.map((date, idx) => {
+    const row =
+      accumRows.find(
+        (r) =>
+          r.periodStartDate &&
+          r.periodEndDate &&
+          date >= r.periodStartDate &&
+          date <= r.periodEndDate
+      ) ??
+      accumRows.find((r) => r.year === Number(date.slice(0, 4))) ??
+      accumRows[accumRows.length - 1];
+
+    const goalYearIndex = row?.yearIndex ?? 1;
+    const isFirstInGoalYear = !seenGoalYears.has(goalYearIndex);
+    seenGoalYears.add(goalYearIndex);
+
+    const ym = date.slice(0, 7);
+    const isSkipped = skippedSet.has(ym);
+    const isPaused = Boolean(
+      sipPaused &&
+        pausedFromYm &&
+        ym >= pausedFromYm &&
+        (pausedUntilYm === null || ym <= pausedUntilYm)
+    );
+    const plannedMonthlySip = isSkipped || isPaused ? 0 : (row?.plannedMonthlySip ?? goal.initialMonthlySip);
+    const targetEquityPercent = row?.targetEquityPercent ?? 0;
+    const targetDebtPercent = row?.targetDebtPercent ?? 100;
+    const equitySipAmount = Math.round((plannedMonthlySip * targetEquityPercent) / 100);
+    const debtSipAmount = Math.max(0, plannedMonthlySip - equitySipAmount);
+
+    return {
+      monthIndex: idx + 1,
+      date,
+      goalYearIndex,
+      year: row?.year ?? Number(date.slice(0, 4)),
+      plannedMonthlySip,
+      targetEquityPercent,
+      targetDebtPercent,
+      equitySipAmount,
+      debtSipAmount,
+      isRebalanceBoundary: goalYearIndex > 1 && isFirstInGoalYear,
+      isSkipped,
+      isPaused,
+    };
+  });
 }
 
 /**
@@ -1115,6 +1775,9 @@ export function buildOriginalPlanSnapshot(
 
   return {
     initialMonthlySip: goal.initialMonthlySip,
+    startDate: goal.startDate,
+    endDate: goal.endDate,
+    durationMonths: goal.durationMonths,
     targetYear: goal.targetYear,
     baseTargetNeed: goal.baseTargetNeed,
     stepUpSchedule: goal.stepUpSchedule.map((t) => ({ ...t })),
@@ -1143,6 +1806,9 @@ export function reconstructOriginalGoal(goal: GoalDoc): GoalDoc {
   return {
     ...goal,
     initialMonthlySip: goal.originalPlan.initialMonthlySip,
+    startDate: goal.originalPlan.startDate ?? goal.startDate,
+    endDate: goal.originalPlan.endDate ?? goal.endDate,
+    durationMonths: goal.originalPlan.durationMonths ?? goal.durationMonths,
     targetYear: goal.originalPlan.targetYear,
     baseTargetNeed: goal.originalPlan.baseTargetNeed,
     stepUpSchedule: goal.originalPlan.stepUpSchedule.map((t) => ({ ...t })),
@@ -1165,13 +1831,20 @@ export function applySipModificationToGoal(
   const applyForward = input.applyForwardYears ?? true;
 
   let nextTargetYear = input.customTargetYear ?? goal.targetYear;
-  let nextBaseTargetNeed = input.customBaseTargetNeed ?? goal.baseTargetNeed;
+  let nextDurationMonths = goal.durationMonths;
+  let nextEndDate = goal.endDate;
+  const nextBaseTargetNeed = input.customBaseTargetNeed ?? goal.baseTargetNeed;
 
   // Deep clone glidePath so we never mutate the original object
   let nextGlidePath: GlidePathEntry[] = goal.glidePath.map((g) => ({ ...g }));
 
   // If extending target year beyond existing glidePath, extend glidePath cleanly
   if (nextTargetYear !== goal.targetYear) {
+    if (goal.startDate && goal.durationMonths) {
+      const extraYears = nextTargetYear - goal.targetYear;
+      nextDurationMonths = Math.max(1, goal.durationMonths + extraYears * 12);
+      nextEndDate = calculateGoalEndDate(goal.startDate, nextDurationMonths);
+    }
     const newRetirementAge =
       goal.type === 'RETIREMENT' && goal.currentAge !== undefined
         ? goal.currentAge + (nextTargetYear - goal.startYear)
@@ -1180,6 +1853,9 @@ export function applySipModificationToGoal(
       type: goal.type,
       startYear: goal.startYear,
       targetYear: nextTargetYear,
+      startDate: goal.startDate,
+      endDate: nextEndDate,
+      durationMonths: nextDurationMonths,
       currentAge: goal.currentAge,
       retirementAge: newRetirementAge,
       lifeExpectancy: goal.lifeExpectancy,
@@ -1279,6 +1955,12 @@ export function applySipModificationToGoal(
 
   return {
     ...goal,
+    endDate: nextEndDate,
+    durationMonths: nextDurationMonths,
+    durationYears:
+      nextDurationMonths !== undefined
+        ? Number((nextDurationMonths / 12).toFixed(2))
+        : goal.durationYears,
     targetYear: nextTargetYear,
     retirementAge:
       goal.type === 'RETIREMENT' && goal.currentAge !== undefined
@@ -1549,18 +2231,6 @@ export function simulateSipModification(params: {
 // =========================================================================
 // DETERMINISTIC SIP SCHEDULE CALENDAR ENGINE (Handles MONTHLY / QUARTERLY / YEARLY)
 // =========================================================================
-
-function formatIsoDateParts(year: number, month1To12: number, day: number): string {
-  const daysInMonth = new Date(Date.UTC(year, month1To12, 0)).getUTCDate();
-  const safeDay = Math.max(1, Math.min(daysInMonth, day));
-  return `${String(year).padStart(4, '0')}-${String(month1To12).padStart(2, '0')}-${String(safeDay).padStart(2, '0')}`;
-}
-
-function parseIsoDateParts(iso: string): { year: number; month: number; day: number } | null {
-  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso).trim());
-  if (!m) return null;
-  return { year: Number(m[1]), month: Number(m[2]), day: Number(m[3]) };
-}
 
 /**
  * Generates all scheduled execution dates (YYYY-MM-DD) for a SipScheduleDoc

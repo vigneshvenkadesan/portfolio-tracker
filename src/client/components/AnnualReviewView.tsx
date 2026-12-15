@@ -23,9 +23,9 @@ import {
   YAxis,
 } from 'recharts';
 import {
+  aggregateGoalAnnualInflows,
   calculateGoalProjection,
   getStepUpForYear,
-  isExecutedInvestment,
   reconstructOriginalGoal,
 } from '../../shared/financeEngine.ts';
 import { formatDateShort, formatINR, formatPercent } from '../../shared/formatters.ts';
@@ -96,19 +96,11 @@ export function AnnualReviewView({
 
   const inflowsByGoal = useMemo(() => {
     const map = new Map<string, Record<number, number>>();
-    for (const inv of investments) {
-      if (!isExecutedInvestment(inv)) continue;
-      const y = Number(inv.date.slice(0, 4));
-      if (!Number.isFinite(y)) continue;
-      let goalMap = map.get(inv.goalId);
-      if (!goalMap) {
-        goalMap = {};
-        map.set(inv.goalId, goalMap);
-      }
-      goalMap[y] = (goalMap[y] ?? 0) + inv.amount;
+    for (const goal of goals) {
+      map.set(goal._id, aggregateGoalAnnualInflows(goal, investments, goal._id));
     }
     return map;
-  }, [investments]);
+  }, [goals, investments]);
 
   const summaryMap = useMemo(
     () => new Map(dashboard.goalSummaries.map((s) => [s.goalId, s])),

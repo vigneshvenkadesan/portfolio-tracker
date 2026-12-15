@@ -75,6 +75,9 @@ export interface AllocationBlock {
 
 export interface OriginalGoalPlanSnapshot {
   initialMonthlySip: number;
+  startDate?: string; // YYYY-MM-DD
+  endDate?: string; // YYYY-MM-DD
+  durationMonths?: number;
   targetYear: number;
   baseTargetNeed: number;
   stepUpSchedule: StepUpTier[];
@@ -117,6 +120,10 @@ export interface GoalDoc {
   ownerId?: string;
   name: string;
   type: GoalType;
+  startDate?: string; // YYYY-MM-DD
+  endDate?: string; // YYYY-MM-DD
+  durationMonths?: number;
+  durationYears?: number;
   startYear: number;
   targetYear: number;
   currentAge?: number;
@@ -239,6 +246,7 @@ export interface SipScheduleDoc {
   skippedDates: string[]; // YYYY-MM-DD[]
   pausedAt?: string | null;
   lastGeneratedDate?: string | null;
+  isGoalTimelineLinked?: boolean;
   notes: string;
   createdAt: string;
   updatedAt: string;
@@ -407,6 +415,10 @@ export interface GoalHealthSummary {
   goalId: string;
   goalName: string;
   goalType: GoalType;
+  startDate?: string;
+  endDate?: string;
+  durationMonths?: number;
+  investmentMonths?: number;
   targetYear: number;
   netInvested: number;
   currentValue: number;
@@ -452,9 +464,54 @@ export interface DashboardSummary {
   holdings: ComputedHolding[];
 }
 
+export interface GoalTimelinePeriod {
+  yearIndex: number;
+  year: number;
+  periodLabel: string;
+  periodStartDate: string; // YYYY-MM-DD
+  periodEndDate: string; // YYYY-MM-DD
+  monthsCount: number;
+  rebalanceDate: string | null;
+  phase: 'ACCUMULATION' | 'DRAWDOWN';
+}
+
+export interface GoalTimelineSummary {
+  startDate: string; // YYYY-MM-DD
+  endDate: string; // YYYY-MM-DD
+  durationMonths: number;
+  durationYears: number;
+  durationLabel: string;
+  investmentMonths: number;
+  firstSipDate: string; // YYYY-MM-DD
+  rebalanceDates: string[]; // YYYY-MM-DD[]
+  periods: GoalTimelinePeriod[];
+  drawdownPeriods: GoalTimelinePeriod[];
+  isTimelineAnchored: boolean;
+}
+
+export interface GoalMonthlyScheduleEntry {
+  monthIndex: number; // 1..N
+  date: string; // YYYY-MM-DD
+  goalYearIndex: number; // 1..Y
+  year: number;
+  plannedMonthlySip: number;
+  targetEquityPercent: number;
+  targetDebtPercent: number;
+  equitySipAmount: number;
+  debtSipAmount: number;
+  isRebalanceBoundary: boolean;
+  isSkipped: boolean;
+  isPaused: boolean;
+}
+
 export interface GoalProjectionRow {
   year: number;
   yearIndex: number;
+  periodStartDate?: string;
+  periodEndDate?: string;
+  periodLabel?: string;
+  monthsInPeriod?: number;
+  rebalanceDate?: string | null;
   age?: number;
   phase: 'ACCUMULATION' | 'DRAWDOWN';
   stepUpPercent: number;
@@ -522,6 +579,7 @@ export interface CurrentRebalancingStatus {
 
 export interface GoalProjectionResult {
   goal: GoalDoc;
+  timeline?: GoalTimelineSummary;
   rows: GoalProjectionRow[];
   minStartingMonthlySipRequired: number;
   requiredRetirementCorpus: number;

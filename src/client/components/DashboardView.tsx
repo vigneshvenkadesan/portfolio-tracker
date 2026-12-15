@@ -17,7 +17,7 @@ import {
   YAxis,
 } from 'recharts';
 import { isExecutedInvestment } from '../../shared/financeEngine.ts';
-import { formatINR, formatPercent } from '../../shared/formatters.ts';
+import { formatDateShort, formatINR, formatPercent } from '../../shared/formatters.ts';
 import type {
   ComputedHolding,
   CurrencyFormat,
@@ -791,7 +791,9 @@ export function DashboardView({
           <h2 className="poster-section-title">LIFE GOALS</h2>
           <span className="font-mono text-xs uppercase tabular-nums">
             {timelineGoals.length > 0
-              ? `${timelineGoals[0].goal.targetYear} – ${timelineGoals[timelineGoals.length - 1].goal.targetYear} · ${enrichedGoals.length} GOALS`
+              ? `${formatDateShort(timelineGoals[0].timelineStartDate)} – ${formatDateShort(
+                  timelineGoals[timelineGoals.length - 1].timelineEndDate
+                )} · ${enrichedGoals.length} GOALS`
               : '0 GOALS'}
           </span>
         </div>
@@ -825,9 +827,11 @@ export function DashboardView({
                     <div className="flex items-start gap-3.5 min-w-0">
                       <GoalIllustration motif={item.motif} size={48} />
                       <div className="min-w-0">
-                        <p className="font-mono text-[11px] uppercase tracking-wider">
-                          {getGoalCategoryLabel(item.motif)} · {item.goal.targetYear} ·{' '}
-                          {item.yearsRemaining === 0 ? 'DUE' : `${item.yearsRemaining}Y`}
+                        <p className="font-mono text-[11px] uppercase tracking-wider tabular-nums">
+                          {getGoalCategoryLabel(item.motif)} ·{' '}
+                          {formatDateShort(item.timelineStartDate)} →{' '}
+                          {formatDateShort(item.timelineEndDate)} · {item.durationLabel} (
+                          {item.investmentMonths}M)
                           {item.goal.type !== 'RETIREMENT' &&
                           (item.goal.payoutDurationYears ?? 1) > 1
                             ? ` · ${item.goal.payoutDurationYears}Y SPEND`

@@ -3,10 +3,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import mongoose from 'mongoose';
 import {
+  aggregateGoalAnnualInflows,
   applySipModificationToGoal,
   buildDefaultGlidePath,
+  buildDefaultStepUpSchedule,
   buildOriginalPlanSnapshot,
   calculateFifoHoldings,
+  calculateGoalEndDate,
   calculateGoalProjection,
   computeScheduleDatesInRange,
   getFinancialYearLabel,
@@ -15,6 +18,7 @@ import {
   isEquityFundType,
   isExecutedInvestment,
   makeHoldingKey,
+  resolveGoalTimeline,
   simulateSipModification,
 } from '../../shared/financeEngine.ts';
 import type {
@@ -122,6 +126,10 @@ function serializeGoal(doc: any): GoalDoc {
     type: doc.type,
     startYear: Number(doc.startYear),
     targetYear: Number(doc.targetYear),
+    startDate: doc.startDate ? toIsoDate(doc.startDate) : undefined,
+    endDate: doc.endDate ? toIsoDate(doc.endDate) : undefined,
+    durationMonths: doc.durationMonths != null ? Number(doc.durationMonths) : undefined,
+    durationYears: doc.durationYears != null ? Number(doc.durationYears) : undefined,
     currentAge: doc.currentAge != null ? Number(doc.currentAge) : undefined,
     retirementAge: doc.retirementAge != null ? Number(doc.retirementAge) : undefined,
     lifeExpectancy: doc.lifeExpectancy != null ? Number(doc.lifeExpectancy) : undefined,
@@ -202,6 +210,7 @@ function serializeSipSchedule(doc: any): SipScheduleDoc {
     skippedDates: Array.isArray(doc.skippedDates) ? doc.skippedDates.map(toIsoDate) : [],
     pausedAt: doc.pausedAt ? String(doc.pausedAt) : null,
     lastGeneratedDate: doc.lastGeneratedDate ? toIsoDate(doc.lastGeneratedDate) : null,
+    isGoalTimelineLinked: Boolean(doc.isGoalTimelineLinked ?? false),
     notes: String(doc.notes ?? ''),
     createdAt: doc.createdAt ? new Date(doc.createdAt).toISOString() : new Date().toISOString(),
     updatedAt: doc.updatedAt ? new Date(doc.updatedAt).toISOString() : new Date().toISOString(),
@@ -329,14 +338,46 @@ export const repository = {
   },
 
   async createGoal(input: Partial<GoalDoc>): Promise<GoalDoc> {
-    const startYear = Number(input.startYear) || new Date().getFullYear();
-    const targetYear = Math.max(startYear + 1, Number(input.targetYear) || startYear + 10);
     const type = input.type ?? 'CUSTOM';
     const eqRet = Number(input.equityReturnAssumption ?? 11.5);
     const dtRet = Number(input.debtReturnAssumption ?? 6.5);
-
     const payoutDurationYears =
       type === 'RETIREMENT' ? 1 : Math.max(1, Math.min(10, Math.round(Number(input.payoutDurationYears ?? 1))));
+
+    const hasExplicitTimeline = Boolean(
+      input.startDate || input.endDate || input.durationMonths != null || input.durationYears != null
+    );
+    const inputStartYear =
+      input.startYear != null
+        ? Number(input.startYear)
+        : input.startDate
+          ? Number(toIsoDate(input.startDate).slice(0, 4))
+          : new Date().getFullYear();
+    const inputTargetYear =
+      input.targetYear != null ? Number(input.targetYear) : inputStartYear + 1;
+
+    const timeline = hasExplicitTimeline
+      ? resolveGoalTimeline({
+          type,
+          startDate: input.startDate ? toIsoDate(input.startDate) : new Date().toISOString().slice(0, 10),
+          endDate: input.endDate ? toIsoDate(input.endDate) : undefined,
+          durationMonths: input.durationMonths != null ? Number(input.durationMonths) : undefined,
+          durationYears: input.durationYears != null ? Number(input.durationYears) : undefined,
+          startYear: inputStartYear,
+          targetYear: inputTargetYear,
+          currentAge: input.currentAge,
+          lifeExpectancy: input.lifeExpectancy,
+          payoutDurationYears,
+          sipControl: input.sipControl,
+        })
+      : null;
+
+    const startYear = timeline
+      ? Number(timeline.startDate.slice(0, 4))
+      : inputStartYear;
+    const targetYear = timeline
+      ? Number(timeline.endDate.slice(0, 4))
+      : Math.max(startYear + 1, Number(input.targetYear) || startYear + 10);
 
     const glidePath =
       Array.isArray(input.glidePath) && input.glidePath.length > 0
@@ -345,6 +386,10 @@ export const repository = {
             type,
             startYear,
             targetYear,
+            startDate: timeline?.startDate,
+            endDate: timeline?.endDate,
+            durationMonths: timeline?.durationMonths,
+            durationYears: timeline?.durationYears,
             currentAge: input.currentAge,
             retirementAge: input.retirementAge,
             lifeExpectancy: input.lifeExpectancy,
@@ -358,7 +403,12 @@ export const repository = {
     const stepUpSchedule =
       Array.isArray(input.stepUpSchedule) && input.stepUpSchedule.length > 0
         ? input.stepUpSchedule
-        : [{ fromYear: startYear, toYear: targetYear, stepUpPercent: 8 }];
+        : buildDefaultStepUpSchedule(type, startYear, targetYear);
+
+    const effectiveStartDate = timeline?.startDate ?? `${startYear}-04-01`;
+    const sipDayOfMonth = timeline
+      ? Math.max(1, Math.min(28, Number(input.sipControl?.sipDayOfMonth ?? Number(timeline.startDate.slice(8, 10))) || 5))
+      : Math.max(1, Math.min(28, Number(input.sipControl?.sipDayOfMonth ?? 5) || 5));
 
     const baseDraft: GoalDoc = {
       _id: 'temp',
@@ -367,6 +417,10 @@ export const repository = {
       type,
       startYear,
       targetYear,
+      startDate: timeline?.startDate,
+      endDate: timeline?.endDate,
+      durationMonths: timeline?.durationMonths,
+      durationYears: timeline?.durationYears,
       currentAge: input.currentAge,
       retirementAge: input.retirementAge,
       lifeExpectancy: input.lifeExpectancy,
@@ -391,12 +445,14 @@ export const repository = {
     const originalPlan = buildOriginalPlanSnapshot(baseDraft);
     const initialVersion: PlanVersionEntry = {
       versionId: crypto.randomUUID(),
-      financialYear: getFinancialYearLabel(startYear),
+      financialYear: timeline
+        ? getFinancialYearLabel(timeline.startDate)
+        : getFinancialYearLabel(startYear),
       status: 'ORIGINAL',
       previousMonthlySip: initialMonthlySip,
       newMonthlySip: initialMonthlySip,
       modificationDate: now,
-      effectiveDate: `${startYear}-04-01`,
+      effectiveDate: effectiveStartDate,
       reason: 'Initial goal investment plan',
       strategyChosen: 'CUSTOM',
       previousProjectedCorpus: originalPlan.projectedCorpusAtTarget,
@@ -413,6 +469,10 @@ export const repository = {
       type: baseDraft.type,
       startYear: baseDraft.startYear,
       targetYear: baseDraft.targetYear,
+      ...(baseDraft.startDate ? { startDate: baseDraft.startDate } : {}),
+      ...(baseDraft.endDate ? { endDate: baseDraft.endDate } : {}),
+      ...(baseDraft.durationMonths != null ? { durationMonths: baseDraft.durationMonths } : {}),
+      ...(baseDraft.durationYears != null ? { durationYears: baseDraft.durationYears } : {}),
       currentAge: baseDraft.currentAge,
       retirementAge: baseDraft.retirementAge,
       lifeExpectancy: baseDraft.lifeExpectancy,
@@ -431,8 +491,8 @@ export const repository = {
       sipControl: {
         status: 'ACTIVE' as const,
         currentMonthlySip: initialMonthlySip,
-        sipDayOfMonth: 5,
-        effectiveFromDate: `${startYear}-04-01`,
+        sipDayOfMonth,
+        effectiveFromDate: effectiveStartDate,
         pausedFrom: null,
         pausedUntil: null,
         skippedMonths: [],
@@ -440,24 +500,230 @@ export const repository = {
       planVersions: [initialVersion],
     };
 
+    let createdGoal: GoalDoc;
     if (isMongoConnected()) {
       const created = await GoalModel.create(payload);
-      return serializeGoal(created.toObject());
+      createdGoal = serializeGoal(created.toObject());
+    } else {
+      const store = readLocalStore();
+      const doc: GoalDoc = { _id: newId(), ...payload, createdAt: now, updatedAt: now };
+      store.goals.push(doc);
+      writeLocalStore(store);
+      createdGoal = doc;
     }
 
-    const store = readLocalStore();
-    const doc: GoalDoc = { _id: newId(), ...payload, createdAt: now, updatedAt: now };
-    store.goals.push(doc);
-    writeLocalStore(store);
-    return doc;
+    if (timeline && initialMonthlySip > 0) {
+      await this.syncTimelineSipSchedulesForGoal(createdGoal, true);
+    }
+
+    return createdGoal;
+  },
+
+  async syncTimelineSipSchedulesForGoal(goal: GoalDoc, createIfMissing = false): Promise<void> {
+    if (!goal.startDate || !goal.endDate) return;
+    const ownerId = goal.ownerId ?? DEFAULT_OWNER_ID;
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const goalStart = toIsoDate(goal.startDate);
+    const goalEnd = toIsoDate(goal.endDate);
+    const sipDay = Math.max(
+      1,
+      Math.min(28, Number(goal.sipControl?.sipDayOfMonth ?? Number(goalStart.slice(8, 10))) || 5)
+    );
+
+    const existingSchedules = (await this.listSipSchedules(ownerId)).filter(
+      (s) => s.goalId === goal._id && s.status !== 'CANCELLED'
+    );
+    const linked = existingSchedules.filter((s) => s.isGoalTimelineLinked);
+
+    if (linked.length === 0) {
+      if (!createIfMissing) return;
+      const monthlySip = Math.max(
+        0,
+        Math.round(goal.sipControl?.currentMonthlySip ?? goal.initialMonthlySip ?? 0)
+      );
+      if (monthlySip <= 0) return;
+      const year1Glide = goal.glidePath?.[0];
+      const eqPct = Math.max(0, Math.min(100, Number(year1Glide?.equityPercent ?? 70)));
+      const eqAmount = Math.round((monthlySip * eqPct) / 100);
+      const dtAmount = Math.max(0, monthlySip - eqAmount);
+
+      if (eqAmount > 0) {
+        await this.createSipSchedule(ownerId, {
+          goalId: goal._id,
+          assetAllocation: 'EQUITY',
+          fundType: 'EQUITY',
+          portfolioName: `${goal.name} Equity Portfolio`,
+          schemeName: `${goal.name} Equity SIP`,
+          fundHouse: 'Goal Auto-Schedule',
+          amount: eqAmount,
+          dayOfMonth: sipDay,
+          startDate: goalStart,
+          endDate: goalEnd,
+          frequency: 'MONTHLY',
+          isGoalTimelineLinked: true,
+          notes: `Timeline-linked SIP (${goalStart} to ${goalEnd})`,
+        });
+      }
+      if (dtAmount > 0) {
+        await this.createSipSchedule(ownerId, {
+          goalId: goal._id,
+          assetAllocation: 'DEBT',
+          fundType: 'DEBT',
+          portfolioName: `${goal.name} Debt Portfolio`,
+          schemeName: `${goal.name} Debt SIP`,
+          fundHouse: 'Goal Auto-Schedule',
+          amount: dtAmount,
+          dayOfMonth: sipDay,
+          startDate: goalStart,
+          endDate: goalEnd,
+          frequency: 'MONTHLY',
+          isGoalTimelineLinked: true,
+          notes: `Timeline-linked SIP (${goalStart} to ${goalEnd})`,
+        });
+      }
+      return;
+    }
+
+    const allGoalInvestments = await this.listInvestments(goal._id);
+    const executedByScheduleId = new Set<string>();
+    for (const inv of allGoalInvestments) {
+      if (inv.sipScheduleId && isExecutedInvestment(inv)) {
+        executedByScheduleId.add(inv.sipScheduleId);
+      }
+    }
+
+    // Remove only unconfirmed PENDING SIP placeholders outside the new [goalStart, goalEnd] range
+    if (isMongoConnected()) {
+      await InvestmentModel.deleteMany({
+        goalId: new mongoose.Types.ObjectId(goal._id),
+        executionStatus: 'PENDING',
+        source: 'SIP_SCHEDULER',
+        $or: [{ scheduledDate: { $lt: goalStart } }, { scheduledDate: { $gt: goalEnd } }],
+      });
+    } else {
+      const store = readLocalStore();
+      const filtered = store.investments.filter((inv) => {
+        if (
+          inv.goalId === goal._id &&
+          inv.executionStatus === 'PENDING' &&
+          inv.source === 'SIP_SCHEDULER' &&
+          inv.scheduledDate
+        ) {
+          return inv.scheduledDate >= goalStart && inv.scheduledDate <= goalEnd;
+        }
+        return true;
+      });
+      if (filtered.length !== store.investments.length) {
+        store.investments = filtered;
+        writeLocalStore(store);
+      }
+    }
+
+    for (const sched of linked) {
+      const hasExecutedHistory = executedByScheduleId.has(sched._id);
+      const nextPatch: Partial<SipScheduleDoc> = {
+        endDate: goalEnd,
+        dayOfMonth: sipDay,
+        notes: `Timeline-linked SIP (${goalStart} to ${goalEnd})`,
+      };
+      if (!hasExecutedHistory || goalStart > todayIso) {
+        nextPatch.startDate = goalStart;
+      }
+      if (sched.status === 'COMPLETED' && goalEnd >= todayIso) {
+        nextPatch.status = 'ACTIVE';
+      }
+      await this.updateSipSchedule(sched._id, ownerId, nextPatch);
+    }
+
+    await this.runDueSipSchedules(todayIso, ownerId);
   },
 
   async updateGoal(id: string, patch: Partial<GoalDoc>): Promise<GoalDoc | null> {
+    const existing = await this.getGoal(id);
+    if (!existing) return null;
+
     const safePatch: Partial<GoalDoc> = {};
     if (patch.name !== undefined) safePatch.name = String(patch.name).trim();
     if (patch.type !== undefined) safePatch.type = patch.type;
     if (patch.startYear !== undefined) safePatch.startYear = Number(patch.startYear);
     if (patch.targetYear !== undefined) safePatch.targetYear = Number(patch.targetYear);
+
+    const touchesTimeline =
+      patch.startDate !== undefined ||
+      patch.endDate !== undefined ||
+      patch.durationMonths !== undefined ||
+      patch.durationYears !== undefined ||
+      patch.startYear !== undefined ||
+      patch.targetYear !== undefined;
+
+    let timelineChanged = false;
+    if (touchesTimeline && (patch.startDate !== undefined || existing.startDate !== undefined || patch.durationMonths !== undefined || patch.durationYears !== undefined || patch.endDate !== undefined)) {
+      const nextStartDate = patch.startDate !== undefined
+        ? toIsoDate(patch.startDate)
+        : existing.startDate ?? `${patch.startYear ?? existing.startYear}-01-01`;
+      const deltaMonthsFromTargetYear =
+        patch.targetYear !== undefined &&
+        patch.endDate === undefined &&
+        patch.durationMonths === undefined &&
+        patch.durationYears === undefined &&
+        existing.durationMonths != null
+          ? Math.max(1, existing.durationMonths + (Number(patch.targetYear) - existing.targetYear) * 12)
+          : undefined;
+      const explicitDuration =
+        patch.durationMonths !== undefined
+          ? Math.max(1, Math.round(Number(patch.durationMonths)))
+          : patch.durationYears !== undefined
+            ? Math.max(1, Math.round(Number(patch.durationYears) * 12))
+            : deltaMonthsFromTargetYear;
+      const resolvedEndDate =
+        explicitDuration != null
+          ? calculateGoalEndDate(nextStartDate, explicitDuration)
+          : patch.endDate !== undefined
+            ? toIsoDate(patch.endDate)
+            : existing.durationMonths != null
+              ? calculateGoalEndDate(nextStartDate, existing.durationMonths)
+              : existing.endDate;
+
+      const fallbackStartYear = patch.startYear ?? Number(nextStartDate.slice(0, 4));
+      const fallbackTargetYear =
+        patch.targetYear ?? (resolvedEndDate ? Number(resolvedEndDate.slice(0, 4)) : existing.targetYear);
+
+      const resolved = resolveGoalTimeline({
+        type: patch.type ?? existing.type,
+        startDate: nextStartDate,
+        endDate: resolvedEndDate,
+        durationMonths:
+          patch.endDate !== undefined && explicitDuration == null
+            ? undefined
+            : explicitDuration ?? existing.durationMonths,
+        durationYears:
+          patch.endDate !== undefined && patch.durationMonths === undefined && patch.durationYears === undefined
+            ? undefined
+            : patch.durationYears,
+        startYear: fallbackStartYear,
+        targetYear: fallbackTargetYear,
+        currentAge: patch.currentAge ?? existing.currentAge,
+        lifeExpectancy: patch.lifeExpectancy ?? existing.lifeExpectancy,
+        payoutDurationYears: patch.payoutDurationYears ?? existing.payoutDurationYears,
+        sipControl: patch.sipControl ?? existing.sipControl,
+      });
+
+      const resolvedStartYear = Number(resolved.startDate.slice(0, 4));
+      const resolvedTargetYear = Number(resolved.endDate.slice(0, 4));
+
+      safePatch.startDate = resolved.startDate;
+      safePatch.endDate = resolved.endDate;
+      safePatch.durationMonths = resolved.durationMonths;
+      safePatch.durationYears = resolved.durationYears;
+      safePatch.startYear = resolvedStartYear;
+      safePatch.targetYear = resolvedTargetYear;
+      timelineChanged =
+        resolved.startDate !== existing.startDate ||
+        resolved.endDate !== existing.endDate ||
+        resolved.durationMonths !== existing.durationMonths ||
+        resolvedTargetYear !== existing.targetYear;
+    }
+
     if (patch.currentAge !== undefined) safePatch.currentAge = Number(patch.currentAge);
     if (patch.retirementAge !== undefined) safePatch.retirementAge = Number(patch.retirementAge);
     if (patch.lifeExpectancy !== undefined) safePatch.lifeExpectancy = Number(patch.lifeExpectancy);
@@ -480,8 +746,22 @@ export const repository = {
     if (patch.glidePath !== undefined) safePatch.glidePath = patch.glidePath;
     if (patch.originalPlan !== undefined) safePatch.originalPlan = patch.originalPlan;
     if (patch.sipControl !== undefined) safePatch.sipControl = patch.sipControl;
+    else if (timelineChanged && existing.sipControl && safePatch.startDate) {
+      safePatch.sipControl = {
+        ...existing.sipControl,
+        effectiveFromDate: safePatch.startDate,
+        sipDayOfMonth: Math.max(
+          1,
+          Math.min(
+            28,
+            Number(existing.sipControl.sipDayOfMonth || Number(safePatch.startDate.slice(8, 10)) || 5)
+          )
+        ),
+      };
+    }
     if (patch.planVersions !== undefined) safePatch.planVersions = patch.planVersions;
 
+    let savedGoal: GoalDoc | null = null;
     if (isMongoConnected()) {
       if (!mongoose.Types.ObjectId.isValid(id)) return null;
       const updated = await GoalModel.findByIdAndUpdate(
@@ -489,19 +769,25 @@ export const repository = {
         { $set: safePatch },
         { new: true }
       ).lean();
-      return updated ? serializeGoal(updated) : null;
+      savedGoal = updated ? serializeGoal(updated) : null;
+    } else {
+      const store = readLocalStore();
+      const idx = store.goals.findIndex((g) => g._id === id);
+      if (idx === -1) return null;
+      store.goals[idx] = {
+        ...store.goals[idx],
+        ...safePatch,
+        updatedAt: new Date().toISOString(),
+      };
+      writeLocalStore(store);
+      savedGoal = store.goals[idx];
     }
 
-    const store = readLocalStore();
-    const idx = store.goals.findIndex((g) => g._id === id);
-    if (idx === -1) return null;
-    store.goals[idx] = {
-      ...store.goals[idx],
-      ...safePatch,
-      updatedAt: new Date().toISOString(),
-    };
-    writeLocalStore(store);
-    return store.goals[idx];
+    if (savedGoal && (timelineChanged || patch.sipControl !== undefined) && savedGoal.startDate && savedGoal.endDate) {
+      await this.syncTimelineSipSchedulesForGoal(savedGoal, false);
+    }
+
+    return savedGoal;
   },
 
   async deleteGoal(id: string): Promise<boolean> {
@@ -1214,6 +1500,7 @@ export const repository = {
     const debtPercent = activeTotal > 0 ? Number((100 - equityPercent).toFixed(1)) : 0;
 
     const currentYear = new Date().getFullYear();
+    const todayIso = new Date().toISOString().slice(0, 10);
     const goalSummaries: GoalHealthSummary[] = goals.map((goal) => {
       const gHoldings = computedHoldings.filter((h) => h.goalId === goal._id);
       const gNetInvested = gHoldings.reduce((s, h) => s + h.netInvested, 0);
@@ -1231,22 +1518,34 @@ export const repository = {
           ? Number((((gRealized + gUnrealized) / gNetInvested) * 100).toFixed(2))
           : 0;
 
+      const actualAnnualInflows = goal.startDate
+        ? aggregateGoalAnnualInflows(goal, investments)
+        : (inflowsByGoal[goal._id] ?? {});
+
       const projection = calculateGoalProjection({
         goal,
-        actualAnnualInflowsByYear: inflowsByGoal[goal._id] ?? {},
+        actualAnnualInflowsByYear: actualAnnualInflows,
         actualEquityValue: gEq,
         actualDebtValue: gDt,
         currentYear,
       });
 
       const currentRow =
-        projection.rows.find((r) => r.year === currentYear) ?? projection.rows[0];
+        projection.rows.find((r) =>
+          r.periodStartDate && r.periodEndDate
+            ? todayIso >= r.periodStartDate && todayIso <= r.periodEndDate
+            : r.year === currentYear
+        ) ?? projection.rows[0];
 
       return {
         goalId: goal._id,
         goalName: goal.name,
         goalType: goal.type,
         targetYear: goal.targetYear,
+        startDate: projection.timeline?.startDate ?? goal.startDate,
+        endDate: projection.timeline?.endDate ?? goal.endDate,
+        durationMonths: projection.timeline?.durationMonths ?? goal.durationMonths,
+        investmentMonths: projection.timeline?.investmentMonths ?? goal.durationMonths,
         netInvested: Math.round(gNetInvested),
         currentValue: Math.round(gCurrentValue),
         equityValue: Math.round(gEq),
@@ -1347,9 +1646,13 @@ export const repository = {
       .filter((h) => h.status === 'ACTIVE' && h.assetClass === 'DEBT')
       .reduce((s, h) => s + h.currentValue, 0);
 
+    const actualAnnualInflows = goal.startDate
+      ? aggregateGoalAnnualInflows(goal, investments)
+      : (inflowsByGoal[goalId] ?? {});
+
     return calculateGoalProjection({
       goal,
-      actualAnnualInflowsByYear: inflowsByGoal[goalId] ?? {},
+      actualAnnualInflowsByYear: actualAnnualInflows,
       actualEquityValue,
       actualDebtValue,
       currentYear: new Date().getFullYear(),
@@ -1705,6 +2008,10 @@ export const repository = {
       .filter((h) => h.status === 'ACTIVE' && h.assetClass === 'DEBT')
       .reduce((s, h) => s + h.currentValue, 0);
 
+    const goalInflows = existing.startDate
+      ? aggregateGoalAnnualInflows(existing, investments)
+      : (inflowsByGoal[goalId] ?? {});
+
     // Freeze original plan before first modification so original strategy is never overwritten
     const originalPlan = existing.originalPlan ?? buildOriginalPlanSnapshot(existing);
     const goalWithOriginal: GoalDoc = { ...existing, originalPlan };
@@ -1713,7 +2020,7 @@ export const repository = {
     const baseImpact = simulateSipModification({
       goal: goalWithOriginal,
       input,
-      actualAnnualInflowsByYear: inflowsByGoal[goalId] ?? {},
+      actualAnnualInflowsByYear: goalInflows,
       actualEquityValue,
       actualDebtValue,
     });
@@ -1733,7 +2040,7 @@ export const repository = {
     const finalImpact = simulateSipModification({
       goal: goalWithOriginal,
       input: effectiveInput,
-      actualAnnualInflowsByYear: inflowsByGoal[goalId] ?? {},
+      actualAnnualInflowsByYear: goalInflows,
       actualEquityValue,
       actualDebtValue,
     });
@@ -1795,6 +2102,9 @@ export const repository = {
 
     const updated = await this.updateGoal(goalId, {
       targetYear: modifiedGoal.targetYear,
+      endDate: modifiedGoal.endDate,
+      durationMonths: modifiedGoal.durationMonths,
+      durationYears: modifiedGoal.durationYears,
       retirementAge: modifiedGoal.retirementAge,
       baseTargetNeed: modifiedGoal.baseTargetNeed,
       glidePath: modifiedGoal.glidePath,
@@ -1886,6 +2196,7 @@ export const repository = {
       skippedDates: [],
       pausedAt: null,
       lastGeneratedDate: null,
+      isGoalTimelineLinked: Boolean(input.isGoalTimelineLinked ?? false),
       notes: String(input.notes ?? '').trim(),
     };
 
@@ -1955,6 +2266,9 @@ export const repository = {
     }
     if (Array.isArray(patch.skippedDates)) {
       safePatch.skippedDates = Array.from(new Set(patch.skippedDates.map(toIsoDate))).sort();
+    }
+    if (patch.isGoalTimelineLinked !== undefined) {
+      safePatch.isGoalTimelineLinked = Boolean(patch.isGoalTimelineLinked);
     }
     if (patch.notes !== undefined) safePatch.notes = String(patch.notes).trim();
 

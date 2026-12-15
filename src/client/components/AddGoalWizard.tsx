@@ -13,11 +13,14 @@ import {
   applyAllocationBlocksToGlidePath,
   buildDefaultGlidePath,
   buildDefaultStepUpSchedule,
+  calculateDurationMonthsFromDates,
+  calculateGoalEndDate,
   calculateGoalProjection,
   computeBlendedReturn,
   extractAllocationBlocks,
+  resolveGoalTimeline,
 } from '../../shared/financeEngine.ts';
-import { formatINR } from '../../shared/formatters.ts';
+import { formatDateShort, formatINR } from '../../shared/formatters.ts';
 import type {
   AllocationBlock,
   CurrencyFormat,
@@ -200,15 +203,27 @@ export function AddGoalWizard({
   onCreated,
   currencyFormat,
 }: AddGoalWizardProps) {
-  const currentYear = new Date().getFullYear();
+  const todayIso = useMemo(() => new Date().toISOString().slice(0, 10), []);
   const [step, setStep] = useState(0);
   const [selectedPresetId, setSelectedPresetId] = useState<string>('retirement');
 
   const [name, setName] = useState('Retirement');
   const [goalType, setGoalType] = useState<GoalType>('RETIREMENT');
   const [motif, setMotif] = useState<GoalMotifKind>('retirement');
-  const [startYear] = useState(currentYear);
-  const [targetYear, setTargetYear] = useState(currentYear + 25);
+  const [startDate, setStartDate] = useState(todayIso);
+  const [durationMonths, setDurationMonths] = useState(25 * 12);
+  const [endDate, setEndDate] = useState(() => calculateGoalEndDate(todayIso, 25 * 12));
+  const [sipDayOfMonth, setSipDayOfMonth] = useState(() =>
+    Math.max(1, Math.min(28, Number(todayIso.slice(8, 10)) || 5))
+  );
+  const [sipDayCustomized, setSipDayCustomized] = useState(false);
+
+  const startYear = Number(startDate.slice(0, 4)) || new Date().getFullYear();
+  const targetYear = Number(endDate.slice(0, 4)) || startYear;
+  const durationYears = Number((durationMonths / 12).toFixed(2));
+  const wholeDurationYears = Math.floor(durationMonths / 12);
+  const remainderDurationMonths = durationMonths % 12;
+
   const [currentAge, setCurrentAge] = useState(25);
   const [lifeExpectancy, setLifeExpectancy] = useState(85);
   const [payoutDurationYears, setPayoutDurationYears] = useState(1);
@@ -220,7 +235,12 @@ export function AddGoalWizard({
   const [debtReturn, setDebtReturn] = useState(7);
   const [monthlySip, setMonthlySip] = useState(25000);
   const [stepUpTiers, setStepUpTiers] = useState<StepUpTier[]>(() =>
-    buildDefaultStepUpSchedule('RETIREMENT', currentYear, currentYear + 25, 10)
+    buildDefaultStepUpSchedule(
+      'RETIREMENT',
+      Number(todayIso.slice(0, 4)),
+      Number(calculateGoalEndDate(todayIso, 25 * 12).slice(0, 4)),
+      10
+    )
   );
   const [customBlocks, setCustomBlocks] = useState<AllocationBlock[] | null>(null);
   const [riskProfile, setRiskProfile] = useState<'CONSERVATIVE' | 'BALANCED' | 'GROWTH'>('BALANCED');
@@ -228,13 +248,34 @@ export function AddGoalWizard({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const syncTimeline = (nextStart: string, nextMonths: number, explicitEnd?: string) => {
+    const safeMonths = Math.max(1, Math.round(nextMonths));
+    const safeEnd = explicitEnd && explicitEnd >= nextStart ? explicitEnd : calculateGoalEndDate(nextStart, safeMonths);
+    const sYear = Number(nextStart.slice(0, 4)) || new Date().getFullYear();
+    const eYear = Number(safeEnd.slice(0, 4)) || sYear;
+    setStartDate(nextStart);
+    setDurationMonths(safeMonths);
+    setEndDate(safeEnd);
+    if (!sipDayCustomized) {
+      setSipDayOfMonth(Math.max(1, Math.min(28, Number(nextStart.slice(8, 10)) || 5)));
+    }
+    setStepUpTiers(
+      buildDefaultStepUpSchedule(goalType, sYear, eYear, stepUpTiers[0]?.stepUpPercent)
+    );
+    setCustomBlocks(null);
+  };
+
   const selectPreset = (preset: GoalPreset) => {
-    const nextTarget = currentYear + preset.defaultYears;
+    const nextMonths = Math.max(1, preset.defaultYears * 12);
+    const nextEnd = calculateGoalEndDate(startDate, nextMonths);
+    const sYear = Number(startDate.slice(0, 4)) || new Date().getFullYear();
+    const eYear = Number(nextEnd.slice(0, 4)) || sYear;
     setSelectedPresetId(preset.id);
     setName(preset.label);
     setGoalType(preset.goalType);
     setMotif(preset.motif);
-    setTargetYear(nextTarget);
+    setDurationMonths(nextMonths);
+    setEndDate(nextEnd);
     setPayoutDurationYears(preset.defaultPayoutYears);
     setBaseTargetNeed(preset.defaultTargetToday);
     setInflationRate(preset.defaultInflation);
@@ -243,29 +284,74 @@ export function AddGoalWizard({
     setDebtReturn(preset.defaultDebtReturn);
     setMonthlySip(preset.defaultSip);
     setStepUpTiers(
-      buildDefaultStepUpSchedule(preset.goalType, startYear, nextTarget, preset.defaultStepUp)
+      buildDefaultStepUpSchedule(preset.goalType, sYear, eYear, preset.defaultStepUp)
     );
     setCustomBlocks(null);
     setRiskProfile('BALANCED');
   };
 
-  const handleTargetYearChange = (nextYear: number) => {
-    const safeTarget = Math.max(startYear + 1, nextYear);
-    setTargetYear(safeTarget);
-    setStepUpTiers(
-      buildDefaultStepUpSchedule(goalType, startYear, safeTarget, stepUpTiers[0]?.stepUpPercent)
-    );
-    setCustomBlocks(null);
+  const handleStartDateChange = (nextStart: string) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(nextStart)) return;
+    syncTimeline(nextStart, durationMonths);
   };
+
+  const handleDurationChange = (yrs: number, mos: number) => {
+    const safeYrs = Math.max(0, Math.min(45, Math.round(yrs)));
+    const safeMos = Math.max(0, Math.min(11, Math.round(mos)));
+    const total = Math.max(1, safeYrs * 12 + safeMos);
+    syncTimeline(startDate, total);
+  };
+
+  const handleEndDateChange = (nextEnd: string) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(nextEnd) || nextEnd < startDate) return;
+    const nextMonths = calculateDurationMonthsFromDates(startDate, nextEnd);
+    syncTimeline(startDate, nextMonths, nextEnd);
+  };
+
+  const resolvedTimeline = useMemo(
+    () =>
+      resolveGoalTimeline({
+        type: goalType,
+        startDate,
+        endDate,
+        durationMonths,
+        durationYears,
+        startYear,
+        targetYear,
+        currentAge: goalType === 'RETIREMENT' ? currentAge : undefined,
+        lifeExpectancy: goalType === 'RETIREMENT' ? lifeExpectancy : undefined,
+        payoutDurationYears: goalType === 'RETIREMENT' ? 1 : payoutDurationYears,
+        sipControl: { sipDayOfMonth },
+      }),
+    [
+      goalType,
+      startDate,
+      endDate,
+      durationMonths,
+      durationYears,
+      startYear,
+      targetYear,
+      currentAge,
+      lifeExpectancy,
+      payoutDurationYears,
+      sipDayOfMonth,
+    ]
+  );
 
   const baseGlidePath = useMemo(() => {
     const base = buildDefaultGlidePath({
       type: goalType,
       startYear,
-      targetYear: Math.max(startYear + 1, targetYear),
+      targetYear,
+      startDate,
+      endDate,
+      durationMonths,
+      durationYears,
       currentAge: goalType === 'RETIREMENT' ? currentAge : undefined,
       retirementAge:
-        goalType === 'RETIREMENT' ? currentAge + Math.max(1, targetYear - startYear) : undefined,
+        goalType === 'RETIREMENT'
+          ? currentAge + Math.max(1, resolvedTimeline.periods.length)
+          : undefined,
       lifeExpectancy: goalType === 'RETIREMENT' ? lifeExpectancy : undefined,
       payoutDurationYears: goalType === 'RETIREMENT' ? 1 : payoutDurationYears,
       equityReturnAssumption: equityReturn,
@@ -290,6 +376,11 @@ export function AddGoalWizard({
     goalType,
     startYear,
     targetYear,
+    startDate,
+    endDate,
+    durationMonths,
+    durationYears,
+    resolvedTimeline.periods.length,
     currentAge,
     lifeExpectancy,
     payoutDurationYears,
@@ -314,16 +405,21 @@ export function AddGoalWizard({
   };
 
   const preview = useMemo(() => {
-    const safeTargetYear = Math.max(startYear + 1, targetYear);
     const tempGoal: GoalDoc = {
       _id: 'wizard-preview',
       name: name.trim() || 'Financial Goal',
       type: goalType,
       startYear,
-      targetYear: safeTargetYear,
+      targetYear,
+      startDate,
+      endDate,
+      durationMonths,
+      durationYears,
       currentAge: goalType === 'RETIREMENT' ? currentAge : undefined,
       retirementAge:
-        goalType === 'RETIREMENT' ? currentAge + (safeTargetYear - startYear) : undefined,
+        goalType === 'RETIREMENT'
+          ? currentAge + Math.max(1, resolvedTimeline.periods.length)
+          : undefined,
       lifeExpectancy: goalType === 'RETIREMENT' ? lifeExpectancy : undefined,
       startingCorpus: Math.max(0, startingCorpus),
       initialMonthlySip: Math.max(0, monthlySip),
@@ -337,6 +433,15 @@ export function AddGoalWizard({
       debtReturnAssumption: debtReturn,
       rebalanceDriftThreshold: 5,
       glidePath,
+      sipControl: {
+        status: 'ACTIVE',
+        currentMonthlySip: Math.max(0, monthlySip),
+        sipDayOfMonth,
+        effectiveFromDate: startDate,
+        pausedFrom: null,
+        pausedUntil: null,
+        skippedMonths: [],
+      },
       createdAt: '',
       updatedAt: '',
     };
@@ -372,6 +477,12 @@ export function AddGoalWizard({
     goalType,
     startYear,
     targetYear,
+    startDate,
+    endDate,
+    durationMonths,
+    durationYears,
+    sipDayOfMonth,
+    resolvedTimeline.periods.length,
     currentAge,
     lifeExpectancy,
     payoutDurationYears,
@@ -392,15 +503,20 @@ export function AddGoalWizard({
     setError(null);
     setSubmitting(true);
     try {
-      const safeTargetYear = Math.max(startYear + 1, targetYear);
       const created = await api.createGoal({
         name: name.trim() || 'Financial Goal',
         type: goalType,
         startYear,
-        targetYear: safeTargetYear,
+        targetYear,
+        startDate,
+        endDate,
+        durationMonths,
+        durationYears,
         currentAge: goalType === 'RETIREMENT' ? currentAge : undefined,
         retirementAge:
-          goalType === 'RETIREMENT' ? currentAge + (safeTargetYear - startYear) : undefined,
+          goalType === 'RETIREMENT'
+            ? currentAge + Math.max(1, resolvedTimeline.periods.length)
+            : undefined,
         lifeExpectancy: goalType === 'RETIREMENT' ? lifeExpectancy : undefined,
         startingCorpus: Math.max(0, startingCorpus),
         initialMonthlySip: Math.max(0, monthlySip),
@@ -414,6 +530,15 @@ export function AddGoalWizard({
         debtReturnAssumption: debtReturn,
         rebalanceDriftThreshold: 5,
         glidePath,
+        sipControl: {
+          status: 'ACTIVE',
+          currentMonthlySip: Math.max(0, monthlySip),
+          sipDayOfMonth,
+          effectiveFromDate: startDate,
+          pausedFrom: null,
+          pausedUntil: null,
+          skippedMonths: [],
+        },
       });
       await onCreated(created);
       setStep(0);
@@ -425,7 +550,7 @@ export function AddGoalWizard({
     }
   };
 
-  const yearsHorizon = Math.max(1, targetYear - startYear);
+  const yearsHorizon = Math.max(1, resolvedTimeline.periods.length);
 
   return (
     <div
@@ -581,30 +706,96 @@ export function AddGoalWizard({
                 </p>
               </div>
 
-              <div>
-                <label className="block font-mono text-xs uppercase mb-1.5">
-                  {goalType === 'RETIREMENT'
-                    ? `RETIRE YEAR (AGE ${currentAge + yearsHorizon})`
-                    : payoutDurationYears > 1
-                      ? `START YEAR (${targetYear}–${targetYear + payoutDurationYears - 1})`
-                      : `TARGET YEAR (${yearsHorizon}Y)`}
-                </label>
-                <input
-                  type="number"
-                  min={startYear + 1}
-                  max={startYear + 45}
-                  value={targetYear}
-                  onChange={(e) => handleTargetYearChange(Number(e.target.value) || startYear + 1)}
-                  className="poster-input w-full px-3.5 py-2.5 text-sm font-mono tabular-nums"
-                />
+              <div className="sm:col-span-2 p-4 border-2 border-[var(--ink)] bg-[var(--paper)] space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-mono text-xs font-extrabold uppercase">
+                    INVESTMENT TIMELINE & CUSTOM START DATE
+                  </span>
+                  <span className="font-mono text-[11px] uppercase px-2 py-0.5 border border-[var(--ink)] bg-[var(--yellow)] tabular-nums">
+                    {resolvedTimeline.durationLabel} · {resolvedTimeline.investmentMonths} MONTHS
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block font-mono text-xs uppercase mb-1.5">START DATE</label>
+                    <input
+                      type="date"
+                      value={startDate}
+                      onChange={(e) => handleStartDateChange(e.target.value)}
+                      className="poster-input w-full px-3 py-2 text-sm font-mono tabular-nums"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-mono text-xs uppercase mb-1.5">
+                      DURATION (YRS / MOS)
+                    </label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="number"
+                        aria-label="Duration years"
+                        min={0}
+                        max={45}
+                        value={wholeDurationYears}
+                        onChange={(e) =>
+                          handleDurationChange(Number(e.target.value) || 0, remainderDurationMonths)
+                        }
+                        className="poster-input w-full px-2.5 py-2 text-sm font-mono tabular-nums"
+                        placeholder="Yrs"
+                      />
+                      <input
+                        type="number"
+                        aria-label="Duration extra months"
+                        min={0}
+                        max={11}
+                        value={remainderDurationMonths}
+                        onChange={(e) =>
+                          handleDurationChange(wholeDurationYears, Number(e.target.value) || 0)
+                        }
+                        className="poster-input w-full px-2.5 py-2 text-sm font-mono tabular-nums"
+                        placeholder="Mos"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block font-mono text-xs uppercase mb-1.5">
+                      {goalType === 'RETIREMENT'
+                        ? `END / RETIRE DATE (AGE ${currentAge + yearsHorizon})`
+                        : 'END DATE'}
+                    </label>
+                    <input
+                      type="date"
+                      min={startDate}
+                      value={endDate}
+                      onChange={(e) => handleEndDateChange(e.target.value)}
+                      className="poster-input w-full px-3 py-2 text-sm font-mono tabular-nums"
+                    />
+                  </div>
+                </div>
+
                 <input
                   type="range"
-                  min={startYear + 1}
-                  max={startYear + 35}
-                  value={Math.min(startYear + 35, targetYear)}
-                  onChange={(e) => handleTargetYearChange(Number(e.target.value))}
-                  className="w-full mt-2.5 wealth-slider"
+                  aria-label="Goal duration slider in years"
+                  min={1}
+                  max={35}
+                  value={Math.max(1, Math.min(35, wholeDurationYears || 1))}
+                  onChange={(e) => handleDurationChange(Number(e.target.value), 0)}
+                  className="w-full wealth-slider"
                 />
+
+                <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] uppercase tabular-nums pt-1 border-t border-[var(--ink)]/25">
+                  <span>
+                    {formatDateShort(resolvedTimeline.startDate)} → {formatDateShort(resolvedTimeline.endDate)}
+                  </span>
+                  <span>
+                    FIRST SIP: {formatDateShort(resolvedTimeline.firstSipDate)}
+                    {resolvedTimeline.rebalanceDates.length > 0
+                      ? ` · REBALANCE ${formatDateShort(resolvedTimeline.rebalanceDates[0])}`
+                      : ''}
+                  </span>
+                </div>
               </div>
 
               <div>
@@ -804,20 +995,43 @@ export function AddGoalWizard({
           {step === 4 && (
             <div className="p-5 border-2 border-[var(--ink)] bg-[var(--paper)] space-y-5">
               <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-                <div>
-                  <label className="block font-mono text-xs uppercase mb-1.5">MONTHLY SIP (₹)</label>
-                  <input
-                    type="number"
-                    min={0}
-                    step={500}
-                    value={monthlySip}
-                    onChange={(e) => setMonthlySip(Math.max(0, Number(e.target.value) || 0))}
-                    className="poster-input w-full sm:w-56 px-3.5 py-2.5 text-base font-mono font-medium tabular-nums"
-                  />
+                <div className="flex flex-wrap items-end gap-3">
+                  <div>
+                    <label className="block font-mono text-xs uppercase mb-1.5">MONTHLY SIP (₹)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      step={500}
+                      value={monthlySip}
+                      onChange={(e) => setMonthlySip(Math.max(0, Number(e.target.value) || 0))}
+                      className="poster-input w-full sm:w-48 px-3.5 py-2.5 text-base font-mono font-medium tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-mono text-xs uppercase mb-1.5">SIP DAY (1–28)</label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={28}
+                      value={sipDayOfMonth}
+                      onChange={(e) => {
+                        setSipDayCustomized(true);
+                        setSipDayOfMonth(Math.max(1, Math.min(28, Number(e.target.value) || 1)));
+                      }}
+                      className="poster-input w-24 px-3 py-2.5 text-base font-mono font-medium tabular-nums"
+                    />
+                  </div>
                 </div>
-                <div className="font-mono text-xs uppercase tabular-nums">
-                  YR 1: <strong>{formatINR(preview.firstYearEquitySip, 'FULL')}</strong> EQ ·{' '}
-                  <strong>{formatINR(preview.firstYearDebtSip, 'FULL')}</strong> DEBT
+                <div className="font-mono text-xs uppercase tabular-nums space-y-0.5 text-left sm:text-right">
+                  <div>
+                    YR 1: <strong>{formatINR(preview.firstYearEquitySip, 'FULL')}</strong> EQ ·{' '}
+                    <strong>{formatINR(preview.firstYearDebtSip, 'FULL')}</strong> DEBT
+                  </div>
+                  <div className="text-[11px]">
+                    FIRST SIP: <strong>{formatDateShort(resolvedTimeline.firstSipDate)}</strong> ·{' '}
+                    <strong>{resolvedTimeline.investmentMonths}</strong> SIPs TO{' '}
+                    {formatDateShort(resolvedTimeline.endDate)}
+                  </div>
                 </div>
               </div>
 
@@ -1120,10 +1334,20 @@ export function AddGoalWizard({
                   <div>
                     <h4 className="poster-display text-2xl uppercase">{name}</h4>
                     <p className="font-mono text-xs uppercase mt-0.5 tabular-nums">
-                      {targetYear} · {yearsHorizon}Y · {inflationRate}% INF
+                      {formatDateShort(resolvedTimeline.startDate)} → {formatDateShort(resolvedTimeline.endDate)} ·{' '}
+                      {resolvedTimeline.durationLabel} ({resolvedTimeline.investmentMonths}M) · {inflationRate}% INF
                       {goalType !== 'RETIREMENT' && payoutDurationYears > 1
                         ? ` · ${payoutDurationYears}-YR SPEND`
                         : ''}
+                    </p>
+                    <p className="font-mono text-[11px] uppercase mt-0.5 tabular-nums">
+                      FIRST SIP: {formatDateShort(resolvedTimeline.firstSipDate)}
+                      {resolvedTimeline.rebalanceDates.length > 0
+                        ? ` · ANNUAL REBALANCING: ${resolvedTimeline.rebalanceDates
+                            .slice(0, 3)
+                            .map((d) => formatDateShort(d))
+                            .join(', ')}${resolvedTimeline.rebalanceDates.length > 3 ? '…' : ''}`
+                        : ' · 1-YR HORIZON'}
                     </p>
                   </div>
                 </div>
