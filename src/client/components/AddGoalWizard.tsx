@@ -228,7 +228,9 @@ export function AddGoalWizard({
   const [lifeExpectancy, setLifeExpectancy] = useState(85);
   const [payoutDurationYears, setPayoutDurationYears] = useState(1);
   const [baseTargetNeed, setBaseTargetNeed] = useState(720000);
-  const [startingCorpus, setStartingCorpus] = useState(0);
+  const [startingEquityCorpus, setStartingEquityCorpus] = useState(0);
+  const [startingDebtCorpus, setStartingDebtCorpus] = useState(0);
+  const startingCorpus = startingEquityCorpus + startingDebtCorpus;
   const [inflationRate, setInflationRate] = useState(6);
   const [postRetirementInflationRate, setPostRetirementInflationRate] = useState(6);
   const [equityReturn, setEquityReturn] = useState(11);
@@ -421,7 +423,9 @@ export function AddGoalWizard({
           ? currentAge + Math.max(1, resolvedTimeline.periods.length)
           : undefined,
       lifeExpectancy: goalType === 'RETIREMENT' ? lifeExpectancy : undefined,
-      startingCorpus: Math.max(0, startingCorpus),
+      startingCorpus,
+      startingEquityCorpus,
+      startingDebtCorpus,
       initialMonthlySip: Math.max(0, monthlySip),
       baseTargetNeed: Math.max(10000, baseTargetNeed),
       inflationRate,
@@ -449,8 +453,8 @@ export function AddGoalWizard({
     const result = calculateGoalProjection({
       goal: tempGoal,
       actualAnnualInflowsByYear: {},
-      actualEquityValue: 0,
-      actualDebtValue: 0,
+      actualEquityValue: startingEquityCorpus,
+      actualDebtValue: startingDebtCorpus,
       currentYear: startYear,
     });
 
@@ -486,7 +490,8 @@ export function AddGoalWizard({
     currentAge,
     lifeExpectancy,
     payoutDurationYears,
-    startingCorpus,
+    startingEquityCorpus,
+    startingDebtCorpus,
     monthlySip,
     baseTargetNeed,
     inflationRate,
@@ -518,7 +523,9 @@ export function AddGoalWizard({
             ? currentAge + Math.max(1, resolvedTimeline.periods.length)
             : undefined,
         lifeExpectancy: goalType === 'RETIREMENT' ? lifeExpectancy : undefined,
-        startingCorpus: Math.max(0, startingCorpus),
+        startingCorpus,
+        startingEquityCorpus,
+        startingDebtCorpus,
         initialMonthlySip: Math.max(0, monthlySip),
         baseTargetNeed: Math.max(10000, baseTargetNeed),
         inflationRate,
@@ -799,17 +806,54 @@ export function AddGoalWizard({
               </div>
 
               <div>
-                <label className="block font-mono text-xs uppercase mb-1.5">
-                  EXISTING CORPUS (₹)
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  step={25000}
-                  value={startingCorpus}
-                  onChange={(e) => setStartingCorpus(Math.max(0, Number(e.target.value) || 0))}
-                  className="poster-input w-full px-3.5 py-2.5 text-sm font-mono tabular-nums"
-                />
+                <p className="block font-mono text-xs font-extrabold uppercase mb-1.5">
+                  EXISTING BALANCES — ENTER EQUITY AND DEBT
+                </p>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-mono text-xs font-bold uppercase mb-1">
+                      EXISTING EQUITY (₹)
+                    </label>
+                    <input
+                      type="number"
+                      aria-label="Existing equity corpus in rupees"
+                      min={0}
+                      step={25000}
+                      value={startingEquityCorpus}
+                      onChange={(e) =>
+                        setStartingEquityCorpus(Math.max(0, Number(e.target.value) || 0))
+                      }
+                      className="poster-input w-full px-3.5 py-2.5 text-sm font-mono tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-mono text-xs font-bold uppercase mb-1">
+                      EXISTING DEBT (₹)
+                    </label>
+                    <input
+                      type="number"
+                      aria-label="Existing debt corpus in rupees"
+                      min={0}
+                      step={25000}
+                      value={startingDebtCorpus}
+                      onChange={(e) =>
+                        setStartingDebtCorpus(Math.max(0, Number(e.target.value) || 0))
+                      }
+                      className="poster-input w-full px-3.5 py-2.5 text-sm font-mono tabular-nums"
+                    />
+                  </div>
+                </div>
+                <p className="mt-1 font-mono text-[11px] uppercase tabular-nums">
+                  TOTAL {formatINR(startingCorpus, currencyFormat)}
+                  {startingCorpus > 0 && (
+                    <>
+                      {' · '}
+                      {preview.result.rebalancing.driftAlert
+                        ? preview.result.rebalancing.actionSummary
+                        : 'ON TARGET — NO REBALANCE'}
+                    </>
+                  )}
+                </p>
               </div>
 
               {goalType === 'RETIREMENT' && (

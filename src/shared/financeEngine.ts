@@ -1576,9 +1576,16 @@ export function calculateGoalProjection(params: {
     : targetRow;
 
   // 4. Current-Year Corpus & Inflow Rebalancing
-  const actualCorpus = Math.max(0, actualEquityValue + actualDebtValue);
+  const hasActualHoldings = actualEquityValue + actualDebtValue > 0;
+  const rebalanceEquityValue = hasActualHoldings
+    ? actualEquityValue
+    : Math.max(0, goal.startingEquityCorpus ?? 0);
+  const rebalanceDebtValue = hasActualHoldings
+    ? actualDebtValue
+    : Math.max(0, goal.startingDebtCorpus ?? 0);
+  const actualCorpus = Math.max(0, rebalanceEquityValue + rebalanceDebtValue);
   const actualEquityPercent =
-    actualCorpus > 0 ? Number(((actualEquityValue / actualCorpus) * 100).toFixed(1)) : 0;
+    actualCorpus > 0 ? Number(((rebalanceEquityValue / actualCorpus) * 100).toFixed(1)) : 0;
   const actualDebtPercent =
     actualCorpus > 0 ? Number((100 - actualEquityPercent).toFixed(1)) : 0;
 
@@ -1586,8 +1593,8 @@ export function calculateGoalProjection(params: {
   const targetDebtPercent = currentRow?.targetDebtPercent ?? 100;
   const targetEquityValue = Math.round((actualCorpus * targetEquityPercent) / 100);
   const targetDebtValue = Math.round((actualCorpus * targetDebtPercent) / 100);
-  const equityDiffValue = Math.round(actualEquityValue - targetEquityValue);
-  const debtDiffValue = Math.round(actualDebtValue - targetDebtValue);
+  const equityDiffValue = Math.round(rebalanceEquityValue - targetEquityValue);
+  const debtDiffValue = Math.round(rebalanceDebtValue - targetDebtValue);
   const driftPercent =
     actualCorpus > 0
       ? Number(Math.abs(actualEquityPercent - targetEquityPercent).toFixed(1))
@@ -1625,8 +1632,8 @@ export function calculateGoalProjection(params: {
   const rebalancing: CurrentRebalancingStatus = {
     year: currentRow?.year ?? currentYear,
     actualCorpus: Math.round(actualCorpus),
-    actualEquityValue: Math.round(actualEquityValue),
-    actualDebtValue: Math.round(actualDebtValue),
+    actualEquityValue: Math.round(rebalanceEquityValue),
+    actualDebtValue: Math.round(rebalanceDebtValue),
     actualEquityPercent,
     actualDebtPercent,
     targetEquityPercent,

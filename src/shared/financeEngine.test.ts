@@ -25,6 +25,66 @@ test('computeBlendedReturn blends equity and debt returns accurately per year', 
   assert.equal(computeBlendedReturn(0, 100, 12, 6), 6);
 });
 
+test('goal rebalance advice uses starting equity and debt balances when live holdings are absent', () => {
+  const goal: GoalDoc = {
+    _id: 'g-rebalance',
+    name: 'Home',
+    type: 'HOME',
+    startYear: 2024,
+    targetYear: 2025,
+    startingCorpus: 1000000,
+    startingEquityCorpus: 800000,
+    startingDebtCorpus: 200000,
+    initialMonthlySip: 0,
+    baseTargetNeed: 1000000,
+    inflationRate: 6,
+    stepUpSchedule: [],
+    equityReturnAssumption: 11,
+    debtReturnAssumption: 6.5,
+    rebalanceDriftThreshold: 5,
+    glidePath: [
+      {
+        year: 2024,
+        equityPercent: 60,
+        debtPercent: 40,
+        equityReturnPercent: 11,
+        debtReturnPercent: 6.5,
+      },
+      {
+        year: 2025,
+        equityPercent: 60,
+        debtPercent: 40,
+        equityReturnPercent: 11,
+        debtReturnPercent: 6.5,
+      },
+    ],
+    createdAt: '2024-01-01',
+    updatedAt: '2024-01-01',
+  };
+
+  const projection = calculateGoalProjection({
+    goal,
+    actualAnnualInflowsByYear: {},
+    actualEquityValue: 0,
+    actualDebtValue: 0,
+    currentYear: 2024,
+  });
+
+  assert.equal(projection.rebalancing.actualCorpus, 1000000);
+  assert.equal(projection.rebalancing.equityDiffValue, 200000);
+  assert.equal(projection.rebalancing.debtDiffValue, -200000);
+  assert.equal(projection.rebalancing.actionSummary, 'Shift ₹2,00,000 Eq → Debt');
+
+  const withLiveHoldings = calculateGoalProjection({
+    goal,
+    actualAnnualInflowsByYear: {},
+    actualEquityValue: 700000,
+    actualDebtValue: 300000,
+    currentYear: 2024,
+  });
+  assert.equal(withLiveHoldings.rebalancing.equityDiffValue, 100000);
+});
+
 test('FIFO cost-basis tracking keeps net invested non-negative and separates realized vs unrealized gains', () => {
   const goal: GoalDoc = {
     _id: 'g1',

@@ -134,6 +134,8 @@ function serializeGoal(doc: any): GoalDoc {
     retirementAge: doc.retirementAge != null ? Number(doc.retirementAge) : undefined,
     lifeExpectancy: doc.lifeExpectancy != null ? Number(doc.lifeExpectancy) : undefined,
     startingCorpus: Number(doc.startingCorpus ?? 0),
+    startingEquityCorpus: Number(doc.startingEquityCorpus ?? 0),
+    startingDebtCorpus: Number(doc.startingDebtCorpus ?? 0),
     initialMonthlySip: Number(doc.initialMonthlySip ?? 0),
     baseTargetNeed: Number(doc.baseTargetNeed ?? 0),
     inflationRate: Number(doc.inflationRate ?? 6),
@@ -400,6 +402,13 @@ export const repository = {
 
     const now = new Date().toISOString();
     const initialMonthlySip = Math.max(0, Number(input.initialMonthlySip ?? 10000));
+    const startingEquityCorpus = Math.max(0, Number(input.startingEquityCorpus ?? 0));
+    const startingDebtCorpus = Math.max(0, Number(input.startingDebtCorpus ?? 0));
+    const hasStartingAllocation =
+      input.startingEquityCorpus != null || input.startingDebtCorpus != null;
+    const startingCorpus = hasStartingAllocation
+      ? startingEquityCorpus + startingDebtCorpus
+      : Math.max(0, Number(input.startingCorpus ?? 0));
     const stepUpSchedule =
       Array.isArray(input.stepUpSchedule) && input.stepUpSchedule.length > 0
         ? input.stepUpSchedule
@@ -424,7 +433,9 @@ export const repository = {
       currentAge: input.currentAge,
       retirementAge: input.retirementAge,
       lifeExpectancy: input.lifeExpectancy,
-      startingCorpus: Math.max(0, Number(input.startingCorpus ?? 0)),
+      startingCorpus,
+      startingEquityCorpus,
+      startingDebtCorpus,
       initialMonthlySip,
       baseTargetNeed: Math.max(1000, Number(input.baseTargetNeed ?? 1000000)),
       inflationRate: Number(input.inflationRate ?? 6),
@@ -477,6 +488,8 @@ export const repository = {
       retirementAge: baseDraft.retirementAge,
       lifeExpectancy: baseDraft.lifeExpectancy,
       startingCorpus: baseDraft.startingCorpus,
+      startingEquityCorpus: baseDraft.startingEquityCorpus,
+      startingDebtCorpus: baseDraft.startingDebtCorpus,
       initialMonthlySip: baseDraft.initialMonthlySip,
       baseTargetNeed: baseDraft.baseTargetNeed,
       inflationRate: baseDraft.inflationRate,

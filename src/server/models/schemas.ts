@@ -105,6 +105,8 @@ const GoalSchema = new Schema(
     retirementAge: { type: Number },
     lifeExpectancy: { type: Number },
     startingCorpus: { type: Number, default: 0 },
+    startingEquityCorpus: { type: Number, default: 0 },
+    startingDebtCorpus: { type: Number, default: 0 },
     initialMonthlySip: { type: Number, default: 0 },
     baseTargetNeed: { type: Number, required: true },
     inflationRate: { type: Number, default: 6 },

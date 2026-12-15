@@ -20,6 +20,7 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
+  ComposedChart,
   Legend,
   Line,
   LineChart,
@@ -562,6 +563,23 @@ export function GoalPlannerView({
     equitySip: r.targetEquityMonthlySip,
     debtSip: r.targetDebtMonthlySip,
   }));
+  const drawdownRows =
+    draftGoal.type === 'RETIREMENT'
+      ? projection.rows.filter((row) => row.phase === 'DRAWDOWN')
+      : [];
+  const drawdownChartData = drawdownRows.map((row) => {
+    const remainingCorpus = Math.max(0, row.projectedCorpus);
+    const equityCorpus = Math.round((remainingCorpus * row.targetEquityPercent) / 100);
+    return {
+      year: row.age !== undefined ? `${row.age} · ${row.year}` : String(row.year),
+      annualOutflow: row.inflatedTargetNeed,
+      equityCorpus,
+      debtCorpus: remainingCorpus - equityCorpus,
+    };
+  });
+  const firstDrawdown = drawdownRows[0];
+  const lastDrawdown = drawdownRows[drawdownRows.length - 1];
+  const depletionRow = drawdownRows.find((row) => row.projectedCorpus <= 0);
 
   const firstEntry = draftGoal.glidePath[0];
   const midEntry = draftGoal.glidePath[Math.floor(draftGoal.glidePath.length / 2)];
@@ -1009,6 +1027,144 @@ export function GoalPlannerView({
           </ResponsiveContainer>
         </div>
       </section>
+
+      {draftGoal.type === 'RETIREMENT' && (
+        <section className="poster-band bg-[var(--paper)] text-[var(--ink)]">
+          <div className="mb-5">
+            <h2 className="poster-section-title">RETIREMENT OUTFLOW &amp; ALLOCATION</h2>
+            <p className="mt-1 font-mono text-xs uppercase">
+              SIP inflow stops at retirement · Inflation-adjusted spending and projected balance
+            </p>
+          </div>
+
+          {firstDrawdown && lastDrawdown ? (
+            <>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6">
+                <div className="border-t-[3px] border-[var(--ink)] pt-2">
+                  <p className="font-mono text-[11px] uppercase">CORPUS AT RETIREMENT</p>
+                  <p className="mt-1 poster-display text-xl tabular-nums">
+                    {formatINR(firstDrawdown.openingCorpus, currencyFormat)}
+                  </p>
+                </div>
+                <div className="border-t-[3px] border-[var(--ink)] pt-2">
+                  <p className="font-mono text-[11px] uppercase">FIRST-YEAR OUTFLOW</p>
+                  <p className="mt-1 poster-display text-xl tabular-nums">
+                    {formatINR(firstDrawdown.inflatedTargetNeed, currencyFormat)}
+                  </p>
+                </div>
+                <div className="border-t-[3px] border-[var(--ink)] pt-2">
+                  <p className="font-mono text-[11px] uppercase">RETIREMENT START MIX</p>
+                  <p className="mt-1 poster-display text-xl tabular-nums">
+                    {firstDrawdown.targetEquityPercent}% EQ / {firstDrawdown.targetDebtPercent}% DEBT
+                  </p>
+                </div>
+                <div className="border-t-[3px] border-[var(--ink)] pt-2">
+                  <p className="font-mono text-[11px] uppercase">PROJECTED RUNWAY</p>
+                  <p className="mt-1 poster-display text-xl tabular-nums">
+                    {depletionRow ? `DEPLETES ${depletionRow.year}` : `THROUGH ${lastDrawdown.year}`}
+                  </p>
+                </div>
+              </div>
+
+              <div className="h-[280px] sm:h-[340px] w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <ComposedChart
+                    data={drawdownChartData}
+                    margin={{ top: 10, right: 12, left: 4, bottom: 0 }}
+                  >
+                    <CartesianGrid stroke="#2A2A27" strokeDasharray="3 3" vertical={false} />
+                    <XAxis
+                      dataKey="year"
+                      tick={{ fontSize: 11, fill: '#2A2A27', fontFamily: 'DM Mono, monospace' }}
+                      axisLine={{ stroke: '#2A2A27', strokeWidth: 2 }}
+                      tickLine={false}
+                    />
+                    <YAxis
+                      yAxisId="balance"
+                      tickFormatter={(value) =>
+                        formatINR(Number(value), 'COMPACT', { decimals: 1 })
+                      }
+                      tick={{ fontSize: 11, fill: '#2A2A27', fontFamily: 'DM Mono, monospace' }}
+                      axisLine={{ stroke: '#2A2A27', strokeWidth: 2 }}
+                      tickLine={false}
+                      width={72}
+                    />
+                    <YAxis
+                      yAxisId="outflow"
+                      orientation="right"
+                      tickFormatter={(value) =>
+                        formatINR(Number(value), 'COMPACT', { decimals: 1 })
+                      }
+                      tick={{ fontSize: 11, fill: '#2A2A27', fontFamily: 'DM Mono, monospace' }}
+                      axisLine={{ stroke: '#2A2A27', strokeWidth: 2 }}
+                      tickLine={false}
+                      width={72}
+                    />
+                    <Tooltip
+                      formatter={(value, name) => [
+                        formatINR(Number(value ?? 0), currencyFormat),
+                        name,
+                      ]}
+                      contentStyle={{
+                        backgroundColor: '#111111',
+                        border: '2px solid #F1F1EA',
+                        borderRadius: 0,
+                        color: '#F1F1EA',
+                        fontFamily: 'DM Mono, monospace',
+                        fontSize: '12px',
+                      }}
+                    />
+                    <Legend
+                      wrapperStyle={{
+                        fontSize: '11px',
+                        fontFamily: 'DM Mono, monospace',
+                        color: '#2A2A27',
+                      }}
+                    />
+                    <Area
+                      yAxisId="balance"
+                      type="monotone"
+                      dataKey="equityCorpus"
+                      stackId="balance"
+                      name="Projected equity balance"
+                      stroke="#FF5A1F"
+                      fill="#FF5A1F"
+                      fillOpacity={0.75}
+                    />
+                    <Area
+                      yAxisId="balance"
+                      type="monotone"
+                      dataKey="debtCorpus"
+                      stackId="balance"
+                      name="Projected debt balance"
+                      stroke="#C9B6FF"
+                      fill="#C9B6FF"
+                      fillOpacity={0.75}
+                    />
+                    <Bar
+                      yAxisId="outflow"
+                      dataKey="annualOutflow"
+                      name="Annual retirement outflow"
+                      fill="#D7FF3E"
+                      stroke="#2A2A27"
+                      barSize={14}
+                    />
+                  </ComposedChart>
+                </ResponsiveContainer>
+              </div>
+              <p className="mt-3 font-mono text-[11px] uppercase leading-relaxed">
+                Each annual outflow is deducted before that year&apos;s blended return is applied.
+                The equity/debt bands show the planned allocation of the remaining corpus; they do
+                not represent separate cash or debt withdrawal buckets.
+              </p>
+            </>
+          ) : (
+            <p className="font-mono text-xs uppercase">
+              Retirement outflow projection is not available for this goal timeline.
+            </p>
+          )}
+        </section>
+      )}
 
       {/* LIVE WHAT-IF SIMULATOR BAND (PAPER) */}
       {showSimulator && (

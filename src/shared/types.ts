@@ -130,6 +130,8 @@ export interface GoalDoc {
   retirementAge?: number;
   lifeExpectancy?: number;
   startingCorpus: number;
+  startingEquityCorpus?: number;
+  startingDebtCorpus?: number;
   initialMonthlySip: number;
   baseTargetNeed: number;
   inflationRate: number;
