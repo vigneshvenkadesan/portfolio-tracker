@@ -12,6 +12,7 @@ import {
   calculateGoalEndDate,
   calculateGoalProjection,
   computeScheduleDatesInRange,
+  doesSipContinueDuringDrawdown,
   getFinancialYearLabel,
   getMonthlyEquivalentSipAmount,
   getNextScheduledSipDate,
@@ -409,10 +410,16 @@ export const repository = {
     const startingCorpus = hasStartingAllocation
       ? startingEquityCorpus + startingDebtCorpus
       : Math.max(0, Number(input.startingCorpus ?? 0));
+    const sipEndYear =
+      timeline &&
+      doesSipContinueDuringDrawdown(type, payoutDurationYears) &&
+      timeline.drawdownPeriods.length > 0
+        ? timeline.drawdownPeriods[timeline.drawdownPeriods.length - 1].year
+        : targetYear;
     const stepUpSchedule =
       Array.isArray(input.stepUpSchedule) && input.stepUpSchedule.length > 0
         ? input.stepUpSchedule
-        : buildDefaultStepUpSchedule(type, startYear, targetYear);
+        : buildDefaultStepUpSchedule(type, startYear, sipEndYear);
 
     const effectiveStartDate = timeline?.startDate ?? `${startYear}-04-01`;
     const sipDayOfMonth = timeline
@@ -537,7 +544,20 @@ export const repository = {
     const ownerId = goal.ownerId ?? DEFAULT_OWNER_ID;
     const todayIso = new Date().toISOString().slice(0, 10);
     const goalStart = toIsoDate(goal.startDate);
-    const goalEnd = toIsoDate(goal.endDate);
+    const timeline = resolveGoalTimeline({
+      type: goal.type,
+      startDate: goal.startDate,
+      endDate: goal.endDate,
+      durationMonths: goal.durationMonths,
+      durationYears: goal.durationYears,
+      startYear: goal.startYear,
+      targetYear: goal.targetYear,
+      currentAge: goal.currentAge,
+      lifeExpectancy: goal.lifeExpectancy,
+      payoutDurationYears: goal.payoutDurationYears ?? 1,
+      sipControl: goal.sipControl,
+    });
+    const goalEnd = toIsoDate(timeline.sipEndDate ?? goal.endDate);
     const sipDay = Math.max(
       1,
       Math.min(28, Number(goal.sipControl?.sipDayOfMonth ?? Number(goalStart.slice(8, 10))) || 5)
@@ -796,7 +816,12 @@ export const repository = {
       savedGoal = store.goals[idx];
     }
 
-    if (savedGoal && (timelineChanged || patch.sipControl !== undefined) && savedGoal.startDate && savedGoal.endDate) {
+    if (
+      savedGoal &&
+      (timelineChanged || patch.sipControl !== undefined || patch.payoutDurationYears !== undefined) &&
+      savedGoal.startDate &&
+      savedGoal.endDate
+    ) {
       await this.syncTimelineSipSchedulesForGoal(savedGoal, false);
     }
 

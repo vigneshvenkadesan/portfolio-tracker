@@ -2,6 +2,7 @@ import React from 'react';
 import {
   aggregateGoalAnnualInflows,
   calculateGoalProjection,
+  getEffectiveGoalCoverage,
   getStepUpForYear,
   resolveGoalTimeline,
 } from '../../shared/financeEngine.ts';
@@ -377,7 +378,18 @@ function solveAdditionalMonthlySip(
   currentYear: number
 ): number {
   const todayIso = new Date().toISOString().slice(0, 10);
-  if (goal.endDate ? goal.endDate <= todayIso : goal.targetYear <= currentYear) return 0;
+  const sipEndTimeline = resolveGoalTimeline({
+    type: goal.type,
+    startDate: goal.startDate,
+    endDate: goal.endDate,
+    durationMonths: goal.durationMonths,
+    durationYears: goal.durationYears,
+    startYear: goal.startYear,
+    targetYear: goal.targetYear,
+    payoutDurationYears: goal.payoutDurationYears ?? 1,
+  });
+  const effectiveEndDate = sipEndTimeline.sipEndDate ?? goal.endDate;
+  if (effectiveEndDate ? effectiveEndDate <= todayIso : goal.targetYear <= currentYear) return 0;
 
   let low = 0;
   let high = Math.max(25000, Math.round(targetCorpus / 12));
@@ -396,7 +408,8 @@ function solveAdditionalMonthlySip(
       actualDebtValue,
       currentYear,
     });
-    if (res.projectedCorpusAtTarget >= targetCorpus && res.depletionYear === null) {
+    const eff = getEffectiveGoalCoverage(res);
+    if (eff.effectiveProjectedCorpus >= eff.targetCorpus && res.depletionYear === null) {
       best = mid;
       high = mid;
     } else {
@@ -485,10 +498,11 @@ export function computeAllEnrichedGoals(
       nextRow?.year ?? (currentRow?.year ?? currentYear) + 1
     );
 
+    const effectiveCoverage = getEffectiveGoalCoverage(projection);
     const projectedCorpusAtTarget = projection.projectedCorpusAtTarget;
-    const surplusOrShortfall = projectedCorpusAtTarget - targetCorpus;
+    const surplusOrShortfall = effectiveCoverage.surplusOrShortfall;
     const projectedCoveragePercent = Number(
-      ((projectedCorpusAtTarget / targetCorpus) * 100).toFixed(1)
+      effectiveCoverage.coveragePercent.toFixed(1)
     );
 
     const actualEquityPercent =

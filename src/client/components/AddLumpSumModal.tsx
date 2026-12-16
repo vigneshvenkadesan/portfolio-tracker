@@ -24,13 +24,57 @@ const DEBT_SUBCATEGORIES = [
   'Short Duration',
   'Gilt / Corporate Bond',
   'PPF',
+  'EPF',
   'Debt Mutual Fund',
 ];
 
-function inferAmcName(fundName: string, subCategory?: string): string {
-  if (subCategory === 'PPF' || /\bppf\b|public provident fund/i.test(fundName)) {
-    return 'Government of India (PPF)';
+interface DebtSpecialPreset {
+  label: string;
+  fundType: FundType;
+  defaultFundName: string;
+  defaultAmc: string;
+  defaultFolio: string;
+  defaultDescription: string;
+  matcher: RegExp;
+}
+
+const DEBT_SPECIAL_PRESETS: Record<string, DebtSpecialPreset> = {
+  PPF: {
+    label: 'PPF (Public Provident Fund)',
+    fundType: 'PPF',
+    defaultFundName: 'Public Provident Fund (PPF)',
+    defaultAmc: 'Government of India (PPF)',
+    defaultFolio: 'PPF',
+    defaultDescription: 'Lump Sum PPF Contribution',
+    matcher: /\bppf\b|public provident fund/i,
+  },
+  EPF: {
+    label: 'EPF (Employee Provident Fund)',
+    fundType: 'EPF',
+    defaultFundName: 'Employee Provident Fund (EPF)',
+    defaultAmc: 'EPFO (EPF)',
+    defaultFolio: 'EPF',
+    defaultDescription: 'Lump Sum EPF Contribution',
+    matcher: /\bepf\b|employee(?:s'|s)? provident fund/i,
+  },
+};
+
+const DEBT_PRESET_DEFAULT_NAMES = new Set(
+  Object.values(DEBT_SPECIAL_PRESETS).map((p) => p.defaultFundName)
+);
+
+function findDebtPresetKeyByText(text: string): string | null {
+  for (const [key, preset] of Object.entries(DEBT_SPECIAL_PRESETS)) {
+    if (preset.matcher.test(text)) return key;
   }
+  return null;
+}
+
+function inferAmcName(fundName: string, subCategory?: string): string {
+  const byCategory = subCategory ? DEBT_SPECIAL_PRESETS[subCategory] : undefined;
+  if (byCategory) return byCategory.defaultAmc;
+  const matchedKey = findDebtPresetKeyByText(fundName);
+  if (matchedKey) return DEBT_SPECIAL_PRESETS[matchedKey].defaultAmc;
   const firstWord = fundName.trim().split(/\s+/)[0] || 'Direct';
   return /mutual|amc|fund/i.test(firstWord) ? firstWord : `${firstWord} Mutual Fund`;
 }
@@ -104,20 +148,25 @@ export function AddLumpSumModal({
     );
     if (match) {
       const cls: 'EQUITY' | 'DEBT' = match.assetClass === 'DEBT' ? 'DEBT' : 'EQUITY';
+      const presetKey =
+        (match.fundType in DEBT_SPECIAL_PRESETS ? match.fundType : null) ??
+        findDebtPresetKeyByText(match.category || match.schemeName);
       setAssetCategory(cls);
       setSubCategory(
-        match.fundType === 'PPF' || /\bppf\b/i.test(match.category || '')
-          ? 'PPF'
-          : match.category || (cls === 'EQUITY' ? 'Equity Mutual Fund' : 'Debt Mutual Fund')
+        presetKey ??
+          (match.category || (cls === 'EQUITY' ? 'Equity Mutual Fund' : 'Debt Mutual Fund'))
       );
       setFundHouse(match.fundHouse);
       setFolioNumber(match.folioNumber);
       if (match.currentNav > 0 && !purchaseNav) {
         setPurchaseNav(String(match.currentNav));
       }
-    } else if (/\bppf\b|public provident fund/i.test(value)) {
-      setAssetCategory('DEBT');
-      setSubCategory('PPF');
+    } else {
+      const matchedPresetKey = findDebtPresetKeyByText(value);
+      if (matchedPresetKey) {
+        setAssetCategory('DEBT');
+        setSubCategory(matchedPresetKey);
+      }
     }
   };
 
@@ -130,16 +179,18 @@ export function AddLumpSumModal({
     ) {
       setSubCategory(next === 'EQUITY' ? 'Equity Mutual Fund' : 'Debt Mutual Fund');
     }
-    if (next === 'EQUITY' && fundName.trim() === 'Public Provident Fund (PPF)') {
+    if (next === 'EQUITY' && DEBT_PRESET_DEFAULT_NAMES.has(fundName.trim())) {
       setFundName('');
     }
   };
 
   const handleSubCategoryChange = (nextSubCat: string) => {
     setSubCategory(nextSubCat);
-    if (nextSubCat === 'PPF' && !fundName.trim()) {
-      setFundName('Public Provident Fund (PPF)');
-    } else if (nextSubCat !== 'PPF' && fundName.trim() === 'Public Provident Fund (PPF)') {
+    const nextPreset = DEBT_SPECIAL_PRESETS[nextSubCat];
+    const trimmed = fundName.trim();
+    if (nextPreset && (!trimmed || DEBT_PRESET_DEFAULT_NAMES.has(trimmed))) {
+      setFundName(nextPreset.defaultFundName);
+    } else if (!nextPreset && DEBT_PRESET_DEFAULT_NAMES.has(trimmed)) {
       setFundName('');
     }
   };
@@ -173,12 +224,16 @@ export function AddLumpSumModal({
       return;
     }
 
-    const isPpf = assetCategory === 'DEBT' && subCategory === 'PPF';
-    const resolvedFundType: FundType = isPpf ? 'PPF' : assetCategory;
+    const activeDebtPreset =
+      assetCategory === 'DEBT' ? DEBT_SPECIAL_PRESETS[subCategory] : undefined;
+    const resolvedFundType: FundType = activeDebtPreset?.fundType ?? assetCategory;
     const resolvedAmc =
       fundHouse.trim() || matchedExisting?.fundHouse || inferAmcName(trimmedFund, subCategory);
     const resolvedFolio =
-      folioNumber.trim() || matchedExisting?.folioNumber || (isPpf ? 'PPF' : 'LUMPSUM');
+      folioNumber.trim() ||
+      matchedExisting?.folioNumber ||
+      activeDebtPreset?.defaultFolio ||
+      'LUMPSUM';
     const resolvedCategory =
       subCategory.trim() || (assetCategory === 'EQUITY' ? 'Equity Mutual Fund' : 'Debt Mutual Fund');
 
@@ -229,7 +284,8 @@ export function AddLumpSumModal({
             nav: Number(resolvedPurchaseNav.toFixed(4)),
             description:
               notes.trim() ||
-              (isPpf ? 'Lump Sum PPF Contribution' : `Lump Sum ${assetCategory} Portfolio Addition`),
+              activeDebtPreset?.defaultDescription ||
+              `Lump Sum ${assetCategory} Portfolio Addition`,
           },
         ],
         portfolios: [
@@ -359,7 +415,7 @@ export function AddLumpSumModal({
               >
                 {subCatOptions.map((opt) => (
                   <option key={opt} value={opt}>
-                    {opt === 'PPF' ? 'PPF (Public Provident Fund)' : opt}
+                    {DEBT_SPECIAL_PRESETS[opt]?.label ?? opt}
                   </option>
                 ))}
               </select>
@@ -378,8 +434,8 @@ export function AddLumpSumModal({
                 onChange={(e) => handleSelectFundName(e.target.value)}
                 placeholder={
                   assetCategory === 'DEBT'
-                    ? subCategory === 'PPF'
-                      ? 'e.g. Public Provident Fund (PPF)'
+                    ? DEBT_SPECIAL_PRESETS[subCategory]
+                      ? `e.g. ${DEBT_SPECIAL_PRESETS[subCategory].defaultFundName}`
                       : 'e.g. HDFC Arbitrage Fund Direct Growth'
                     : 'e.g. Parag Parikh Flexi Cap Fund Direct Growth'
                 }
@@ -392,8 +448,12 @@ export function AddLumpSumModal({
                   </option>
                 ))}
                 {assetCategory === 'DEBT' &&
-                  !goalHoldings.some((h) => /\bppf\b/i.test(h.schemeName)) && (
-                    <option value="Public Provident Fund (PPF)">DEBT · PPF</option>
+                  Object.entries(DEBT_SPECIAL_PRESETS).map(([key, preset]) =>
+                    !goalHoldings.some((h) => preset.matcher.test(h.schemeName)) ? (
+                      <option key={key} value={preset.defaultFundName}>
+                        DEBT · {key}
+                      </option>
+                    ) : null
                   )}
               </datalist>
             </div>
@@ -446,7 +506,11 @@ export function AddLumpSumModal({
                   type="text"
                   value={folioNumber}
                   onChange={(e) => setFolioNumber(e.target.value)}
-                  placeholder={subCategory === 'PPF' && assetCategory === 'DEBT' ? 'PPF' : 'LUMPSUM'}
+                  placeholder={
+                    assetCategory === 'DEBT'
+                      ? DEBT_SPECIAL_PRESETS[subCategory]?.defaultFolio ?? 'LUMPSUM'
+                      : 'LUMPSUM'
+                  }
                   className="poster-input w-full px-2.5 py-1.5 text-xs font-mono"
                 />
               </div>

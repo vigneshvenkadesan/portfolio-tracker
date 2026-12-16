@@ -12,6 +12,7 @@ import {
   calculateGoalProjection,
   computeBlendedReturn,
   computeScheduleDatesInRange,
+  getEffectiveGoalCoverage,
   getNextScheduledSipDate,
   isExecutedInvestment,
   resolveGoalTimeline,
@@ -1028,29 +1029,71 @@ test('Retirement PPF lump sum categorizes as DEBT in FIFO holdings and goal allo
     updatedAt: '2026-12-16',
   };
 
+  const epfInv: InvestmentDoc = {
+    _id: 'inv-epf-1',
+    date: '2026-04-05',
+    goalId: 'g-ret-ppf',
+    fundHouse: 'EPFO (EPF)',
+    fundType: 'EPF',
+    category: 'EPF',
+    schemeName: 'Employee Provident Fund (EPF)',
+    folioNumber: 'EPF',
+    isin: '',
+    transactionType: 'PURCHASE',
+    amount: 100000,
+    units: 10000,
+    nav: 10,
+    accountHolder: 'Primary',
+    notes: 'Lump Sum EPF Contribution',
+    source: 'CAMS_AI',
+    executionStatus: 'EXECUTED',
+  };
+
+  const epfHolding: HoldingDoc = {
+    _id: 'h-epf-1',
+    goalId: 'g-ret-ppf',
+    fundHouse: 'EPFO (EPF)',
+    fundType: 'EPF',
+    category: 'EPF',
+    schemeName: 'Employee Provident Fund (EPF)',
+    folioNumber: 'EPF',
+    isin: '',
+    currentNav: 10.825,
+    currentValueOverride: null,
+    status: 'ACTIVE',
+    notes: '',
+    updatedAt: '2026-12-16',
+  };
+
   const fifo = calculateFifoHoldings({
     goals: [goal],
-    investments: [ppfInv],
+    investments: [ppfInv, epfInv],
     redemptions: [],
-    holdingsValuations: [ppfHolding],
+    holdingsValuations: [ppfHolding, epfHolding],
   });
 
-  assert.equal(fifo.length, 1);
-  assert.equal(fifo[0].fundType, 'PPF');
-  assert.equal(fifo[0].category, 'PPF');
-  assert.equal(fifo[0].assetClass, 'DEBT');
-  assert.equal(fifo[0].netInvested, 150000);
-  assert.equal(fifo[0].currentValue, 160650);
+  assert.equal(fifo.length, 2);
+  const ppfOut = fifo.find((h) => h.fundType === 'PPF')!;
+  const epfOut = fifo.find((h) => h.fundType === 'EPF')!;
+  assert.equal(ppfOut.category, 'PPF');
+  assert.equal(ppfOut.assetClass, 'DEBT');
+  assert.equal(ppfOut.netInvested, 150000);
+  assert.equal(ppfOut.currentValue, 160650);
+  assert.equal(epfOut.category, 'EPF');
+  assert.equal(epfOut.assetClass, 'DEBT');
+  assert.equal(epfOut.netInvested, 100000);
+  assert.equal(epfOut.currentValue, 108250);
 
-  const inflows = aggregateGoalAnnualInflows(goal, [ppfInv]);
+  const totalDebtValue = ppfOut.currentValue + epfOut.currentValue;
+  const inflows = aggregateGoalAnnualInflows(goal, [ppfInv, epfInv]);
   const proj = calculateGoalProjection({
     goal,
     actualAnnualInflowsByYear: inflows,
     actualEquityValue: 0,
-    actualDebtValue: fifo[0].currentValue,
+    actualDebtValue: totalDebtValue,
     currentYear: 2026,
   });
-  assert.equal(proj.rebalancing.actualDebtValue, 160650);
+  assert.equal(proj.rebalancing.actualDebtValue, 268900);
   assert.equal(proj.rebalancing.actualEquityValue, 0);
 });
 
@@ -1120,6 +1163,9 @@ test('Child Education goal ending 2046 withdraws over 4 years through 2050 clean
   });
 
   assert.equal(baseProj.timeline?.investmentMonths, 240);
+  assert.equal(baseProj.timeline?.totalSipMonths, 288);
+  assert.equal(baseProj.timeline?.sipEndDate, '2050-12-31');
+  assert.equal(baseProj.sipContinuesDuringDrawdown, true);
   assert.equal(baseProj.timeline?.periods.length, 20);
   assert.equal(baseProj.timeline?.drawdownPeriods.length, 4);
   assert.equal(baseProj.timeline?.drawdownPeriods[0].periodStartDate, '2047-01-01');
@@ -1132,22 +1178,26 @@ test('Child Education goal ending 2046 withdraws over 4 years through 2050 clean
   assert.equal(drawdownRows[0].year, 2047);
   assert.equal(drawdownRows[3].year, 2050);
 
-  // Zero SIPs scheduled during drawdown; withdrawals increase with inflation each year
+  // Education SIP inflow continues throughout the 4-year withdrawal phase; equity shifts to 0% / 100% debt
   for (let idx = 0; idx < drawdownRows.length; idx++) {
-    assert.equal(drawdownRows[idx].plannedMonthlySip, 0);
-    assert.equal(drawdownRows[idx].plannedYearlySip, 0);
+    assert.ok(drawdownRows[idx].plannedMonthlySip > 0);
+    assert.ok(drawdownRows[idx].plannedYearlySip > 0);
+    assert.equal(drawdownRows[idx].stepUpPercent, 8);
     assert.equal(drawdownRows[idx].targetEquityPercent, 0);
     assert.equal(drawdownRows[idx].targetDebtPercent, 100);
     if (idx > 0) {
       assert.ok(drawdownRows[idx].inflatedTargetNeed > drawdownRows[idx - 1].inflatedTargetNeed);
+      assert.ok(drawdownRows[idx].plannedMonthlySip > drawdownRows[idx - 1].plannedMonthlySip);
     }
   }
 
-  // Monthly schedule must stop at accumulation end (2046) — 240 SIP installments total
+  // Monthly SIP schedule continues through the end of the 4-year withdrawal window (288 SIPs total)
   const schedule = buildGoalMonthlySchedule(eduGoal, baseProj);
-  assert.equal(schedule.length, 240);
+  assert.equal(schedule.length, 288);
   assert.equal(schedule[0].date, '2027-01-05');
   assert.equal(schedule[239].date, '2046-12-05');
+  assert.equal(schedule[240].date, '2047-01-05');
+  assert.equal(schedule[287].date, '2050-12-05');
 
   // When funded at the exact minimum SIP required, all 4 years (2047..2050) are covered cleanly
   const fundedProj = calculateGoalProjection({
@@ -1163,7 +1213,13 @@ test('Child Education goal ending 2046 withdraws over 4 years through 2050 clean
   assert.equal(fundedProj.depletionYear, null);
   const fundedDrawdowns = fundedProj.rows.filter((r) => r.phase === 'DRAWDOWN');
   assert.equal(fundedDrawdowns[3].isDepleted, false);
-  assert.ok(fundedDrawdowns[2].projectedCorpus > fundedDrawdowns[3].inflatedTargetNeed * 0.99);
+  const effectiveFunded = getEffectiveGoalCoverage(fundedProj);
+  assert.ok(effectiveFunded.coveragePercent >= 99.5);
+  assert.ok(
+    fundedDrawdowns[2].projectedCorpus + fundedDrawdowns[3].plannedYearlySip >=
+      fundedDrawdowns[3].inflatedTargetNeed * 0.99
+  );
+  assert.ok(fundedProj.projectedCorpusAtTarget < fundedProj.requiredRetirementCorpus);
 
   // Severely underfunding triggers genuine depletion before finishing all 4 spend years
   const underfundedProj = calculateGoalProjection({

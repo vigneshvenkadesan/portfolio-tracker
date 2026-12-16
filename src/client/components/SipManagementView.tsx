@@ -23,6 +23,7 @@ import {
   getAnnualizedSipAmount,
   getMonthlyEquivalentSipAmount,
   getNextScheduledSipDate,
+  resolveGoalTimeline,
 } from '../../shared/financeEngine.ts';
 import { formatDateShort, formatINR } from '../../shared/formatters.ts';
 import type {
@@ -343,7 +344,21 @@ export function SipManagementView({
       )
     );
     setFormStartDate(goal?.startDate ?? todayIso);
-    setFormEndDate(goal ? (goal.endDate ?? `${goal.targetYear}-12-31`) : '');
+    const goalSipEnd = goal
+      ? resolveGoalTimeline({
+          type: goal.type,
+          startDate: goal.startDate,
+          endDate: goal.endDate,
+          durationMonths: goal.durationMonths,
+          durationYears: goal.durationYears,
+          startYear: goal.startYear,
+          targetYear: goal.targetYear,
+          payoutDurationYears: goal.payoutDurationYears ?? 1,
+        }).sipEndDate ??
+        goal.endDate ??
+        `${goal.targetYear}-12-31`
+      : '';
+    setFormEndDate(goalSipEnd);
     setFormFrequency('MONTHLY');
     setFormNotes('');
     setFormError(null);

@@ -40,7 +40,9 @@ import {
   calculateGoalEndDate,
   calculateGoalProjection,
   computeBlendedReturn,
+  doesSipContinueDuringDrawdown,
   extractAllocationBlocks,
+  getEffectiveGoalCoverage,
   getStepUpForYear,
   reconstructOriginalGoal,
   resolveGoalTimeline,
@@ -277,13 +279,18 @@ export function GoalPlannerView({
 
     const accumLastYear =
       nextTimeline.periods[nextTimeline.periods.length - 1]?.year ?? nextTargetYear;
+    const stepUpLastYear =
+      doesSipContinueDuringDrawdown(draftGoal.type, draftGoal.payoutDurationYears ?? 1) &&
+      nextTimeline.drawdownPeriods.length > 0
+        ? nextTimeline.drawdownPeriods[nextTimeline.drawdownPeriods.length - 1].year
+        : accumLastYear;
     const updatedStepUps =
       draftGoal.stepUpSchedule.length === 1
-        ? [{ ...draftGoal.stepUpSchedule[0], fromYear: nextStartYear, toYear: accumLastYear }]
+        ? [{ ...draftGoal.stepUpSchedule[0], fromYear: nextStartYear, toYear: stepUpLastYear }]
         : buildDefaultStepUpSchedule(
             draftGoal.type,
             nextStartYear,
-            accumLastYear,
+            stepUpLastYear,
             draftGoal.stepUpSchedule[0]?.stepUpPercent
           );
 
@@ -373,7 +380,23 @@ export function GoalPlannerView({
       equityReturnAssumption: draftGoal.equityReturnAssumption,
       debtReturnAssumption: draftGoal.debtReturnAssumption,
     });
-    patchDraft({ payoutDurationYears: safeYrs, glidePath: updatedGlide });
+    const nextStepUpLastYear = doesSipContinueDuringDrawdown(draftGoal.type, safeYrs)
+      ? draftGoal.targetYear + safeYrs
+      : draftGoal.targetYear;
+    const updatedStepUps =
+      draftGoal.stepUpSchedule.length === 1
+        ? [
+            {
+              ...draftGoal.stepUpSchedule[0],
+              toYear: nextStepUpLastYear,
+            },
+          ]
+        : draftGoal.stepUpSchedule;
+    patchDraft({
+      payoutDurationYears: safeYrs,
+      glidePath: updatedGlide,
+      stepUpSchedule: updatedStepUps,
+    });
   };
 
   const updateGlideRowByYear = (year: number, patch: Partial<GlidePathEntry>) => {
@@ -487,10 +510,10 @@ export function GoalPlannerView({
   const netInvested = goalSummary?.netInvested ?? 0;
   const completionPercent =
     targetCorpus > 0 ? Math.min(100, Number(((currentValue / targetCorpus) * 100).toFixed(1))) : 0;
+  const effectiveCoverage = getEffectiveGoalCoverage(projection);
   const yearsRemaining = Math.max(0, draftGoal.targetYear - currentYear);
-  const surplusOrShortfall = projection.projectedCorpusAtTarget - targetCorpus;
-  const projectedCoverage =
-    targetCorpus > 0 ? (projection.projectedCorpusAtTarget / targetCorpus) * 100 : 100;
+  const surplusOrShortfall = effectiveCoverage.surplusOrShortfall;
+  const projectedCoverage = effectiveCoverage.coveragePercent;
 
   const status: GoalStatusKey =
     projection.depletionYear !== null || projectedCoverage < 93
@@ -533,7 +556,10 @@ export function GoalPlannerView({
     : getStepUpForYear(draftGoal.stepUpSchedule, (currentRow?.year ?? currentYear) + 1);
 
   const accumulationRows = projection.rows.filter((r) => r.phase === 'ACCUMULATION');
-  const totalPlannedInvestment = accumulationRows.reduce(
+  const sipActiveRows = projection.rows.filter(
+    (r) => r.phase === 'ACCUMULATION' || projection.sipContinuesDuringDrawdown
+  );
+  const totalPlannedInvestment = sipActiveRows.reduce(
     (sum, r) => sum + r.plannedYearlySip,
     draftGoal.startingCorpus
   );
@@ -763,13 +789,21 @@ export function GoalPlannerView({
 
           <div className="border-t-[3px] border-[var(--ink)] pt-3">
             <div className="flex items-baseline justify-between gap-2">
-              <span className="font-mono text-xs uppercase">PROJECTED ({draftGoal.targetYear})</span>
+              <span className="font-mono text-xs uppercase">
+                {projection.sipContinuesDuringDrawdown
+                  ? `AT ${draftGoal.targetYear} (+4Y SIP)`
+                  : `PROJECTED (${draftGoal.targetYear})`}
+              </span>
               <span className="poster-stat-value">
                 {formatINR(projection.projectedCorpusAtTarget, currencyFormat)}
               </span>
             </div>
             <p className="mt-1 font-mono text-xs tabular-nums">
               {projectedCoverage.toFixed(0)}% COVERAGE
+              {projection.sipContinuesDuringDrawdown &&
+              effectiveCoverage.drawdownSipNominalTotal > 0
+                ? ` · +${formatINR(effectiveCoverage.drawdownSipNominalTotal, currencyFormat)} SPEND SIP`
+                : ''}
             </p>
           </div>
 
@@ -794,7 +828,7 @@ export function GoalPlannerView({
               {draftGoal.type === 'RETIREMENT'
                 ? `REAL RET ${projection.postRetirementRealReturn >= 0 ? '+' : ''}${projection.postRetirementRealReturn.toFixed(2)}%`
                 : (draftGoal.payoutDurationYears ?? 1) > 1 && drawdownRows.length > 0
-                  ? `${draftGoal.payoutDurationYears}Y TOTAL OUTFLOW ${formatINR(totalDrawdownOutflow, currencyFormat)}`
+                  ? `${draftGoal.payoutDurationYears}Y OUTFLOW ${formatINR(totalDrawdownOutflow, currencyFormat)}`
                   : `NET GAP ${formatINR(projection.netCorpusGap, currencyFormat)}`}
             </p>
           </div>
@@ -1079,7 +1113,9 @@ export function GoalPlannerView({
             <p className="mt-1 font-mono text-xs uppercase tabular-nums">
               {draftGoal.type === 'RETIREMENT'
                 ? 'SIP inflow stops at retirement · Inflation-adjusted spending and projected balance'
-                : `SIP ends ${resolvedTimeline ? formatDateShort(resolvedTimeline.endDate) : draftGoal.targetYear} · Annual withdrawals deducted across ${drawdownRows.length} years${spendEndDateLabel ? ` through ${spendEndDateLabel}` : ''}`}
+                : projection.sipContinuesDuringDrawdown
+                  ? `SIP continues through ${spendEndDateLabel || lastDrawdown?.year} · Ongoing SIPs & annual withdrawals across ${drawdownRows.length} years`
+                  : `SIP ends ${resolvedTimeline ? formatDateShort(resolvedTimeline.endDate) : draftGoal.targetYear} · Annual withdrawals deducted across ${drawdownRows.length} years${spendEndDateLabel ? ` through ${spendEndDateLabel}` : ''}`}
             </p>
           </div>
 
@@ -1214,12 +1250,15 @@ export function GoalPlannerView({
               </div>
               {draftGoal.type !== 'RETIREMENT' && drawdownRows.length <= 12 && (
                 <div className="mt-6 overflow-x-auto border-[3px] border-[var(--ink)] bg-[var(--paper)]">
-                  <table className="w-full text-left border-collapse text-xs font-mono tabular-nums min-w-[600px]">
+                  <table className="w-full text-left border-collapse text-xs font-mono tabular-nums min-w-[680px]">
                     <thead className="bg-[var(--yellow)] border-b-[3px] border-[var(--ink)] uppercase">
                       <tr>
                         <th className="py-2.5 px-3">SPEND YEAR</th>
                         <th className="py-2.5 px-3 text-right">OPENING BALANCE</th>
-                        <th className="py-2.5 px-3 text-right">WITHDRAWAL</th>
+                        {projection.sipContinuesDuringDrawdown && (
+                          <th className="py-2.5 px-3 text-right">SIP INFLOW (+)</th>
+                        )}
+                        <th className="py-2.5 px-3 text-right">WITHDRAWAL (–)</th>
                         <th className="py-2.5 px-3 text-right">PAYOUT RETURN</th>
                         <th className="py-2.5 px-3 text-right">REMAINING BALANCE</th>
                       </tr>
@@ -1238,6 +1277,11 @@ export function GoalPlannerView({
                             <td className="py-2 px-3 text-right whitespace-nowrap">
                               {formatINR(row.openingCorpus, currencyFormat)}
                             </td>
+                            {projection.sipContinuesDuringDrawdown && (
+                              <td className="py-2 px-3 text-right font-extrabold text-[var(--gain)] whitespace-nowrap">
+                                + {formatINR(row.plannedYearlySip, currencyFormat)}
+                              </td>
+                            )}
                             <td className="py-2 px-3 text-right font-extrabold text-[var(--loss)] whitespace-nowrap">
                               – {formatINR(row.inflatedTargetNeed, currencyFormat)}
                             </td>
@@ -1263,6 +1307,11 @@ export function GoalPlannerView({
                         <td className="py-2.5 px-3 text-right">
                           {formatINR(firstDrawdown.openingCorpus, currencyFormat)}
                         </td>
+                        {projection.sipContinuesDuringDrawdown && (
+                          <td className="py-2.5 px-3 text-right">
+                            + {formatINR(effectiveCoverage.drawdownSipNominalTotal, currencyFormat)}
+                          </td>
+                        )}
                         <td className="py-2.5 px-3 text-right">
                           – {formatINR(totalDrawdownOutflow, currencyFormat)}
                         </td>
@@ -1276,8 +1325,9 @@ export function GoalPlannerView({
                 </div>
               )}
               <p className="mt-3 font-mono text-[11px] uppercase leading-relaxed">
-                Each annual withdrawal is deducted at the start of the payout year, and the
-                remaining corpus earns that year&apos;s blended debt-heavy return.
+                {projection.sipContinuesDuringDrawdown
+                  ? 'Monthly SIPs continue flowing in during each withdrawal year while that year’s education withdrawal is deducted, and the remaining balance compounds at that year’s return.'
+                  : 'Each annual withdrawal is deducted at the start of the payout year, and the remaining corpus earns that year’s blended debt-heavy return.'}
               </p>
             </>
           ) : (
@@ -1768,7 +1818,8 @@ export function GoalPlannerView({
               <div>
                 <span className="block text-[var(--ink)]/70">DURATION / SIPs</span>
                 <strong>
-                  {resolvedTimeline.durationLabel} · {resolvedTimeline.investmentMonths}M
+                  {resolvedTimeline.durationLabel} ·{' '}
+                  {resolvedTimeline.totalSipMonths ?? resolvedTimeline.investmentMonths}M SIPs
                 </strong>
               </div>
               <div>
@@ -2453,7 +2504,7 @@ export function GoalPlannerView({
                             : '—'}
                         </td>
                         <td className="py-2 px-3 text-right whitespace-nowrap">
-                          {!isDrawdown ? (
+                          {!isDrawdown || projection.sipContinuesDuringDrawdown ? (
                             <input
                               type="number"
                               step={500}

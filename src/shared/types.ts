@@ -485,6 +485,8 @@ export interface GoalTimelineSummary {
   durationLabel: string;
   investmentMonths: number;
   firstSipDate: string; // YYYY-MM-DD
+  sipEndDate?: string; // Last date of SIP inflow (extends through spend window for Education)
+  totalSipMonths?: number; // Total active SIP months (accumulation + continuing spend-phase SIPs)
   rebalanceDates: string[]; // YYYY-MM-DD[]
   periods: GoalTimelinePeriod[];
   drawdownPeriods: GoalTimelinePeriod[];
@@ -592,6 +594,10 @@ export interface GoalProjectionResult {
   existingCorpusFutureValue: number;
   netCorpusGap: number;
   payoutDurationYears: number;
+  sipContinuesDuringDrawdown?: boolean;
+  plannedDrawdownSipTotal?: number;
+  drawdownSipPresentValueAtTarget?: number;
+  requiredCorpusAtAccumEnd?: number;
   currentFundingRatio: number;
   depletionYear: number | null;
   rebalancing: CurrentRebalancingStatus;

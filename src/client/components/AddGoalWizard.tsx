@@ -17,7 +17,9 @@ import {
   calculateGoalEndDate,
   calculateGoalProjection,
   computeBlendedReturn,
+  doesSipContinueDuringDrawdown,
   extractAllocationBlocks,
+  getEffectiveGoalCoverage,
   resolveGoalTimeline,
 } from '../../shared/financeEngine.ts';
 import { formatDateShort, formatINR } from '../../shared/formatters.ts';
@@ -261,8 +263,11 @@ export function AddGoalWizard({
     if (!sipDayCustomized) {
       setSipDayOfMonth(Math.max(1, Math.min(28, Number(nextStart.slice(8, 10)) || 5)));
     }
+    const sipEndYear = doesSipContinueDuringDrawdown(goalType, payoutDurationYears)
+      ? eYear + payoutDurationYears
+      : eYear;
     setStepUpTiers(
-      buildDefaultStepUpSchedule(goalType, sYear, eYear, stepUpTiers[0]?.stepUpPercent)
+      buildDefaultStepUpSchedule(goalType, sYear, sipEndYear, stepUpTiers[0]?.stepUpPercent)
     );
     setCustomBlocks(null);
   };
@@ -272,6 +277,9 @@ export function AddGoalWizard({
     const nextEnd = calculateGoalEndDate(startDate, nextMonths);
     const sYear = Number(startDate.slice(0, 4)) || new Date().getFullYear();
     const eYear = Number(nextEnd.slice(0, 4)) || sYear;
+    const presetSipEndYear = doesSipContinueDuringDrawdown(preset.goalType, preset.defaultPayoutYears)
+      ? eYear + preset.defaultPayoutYears
+      : eYear;
     setSelectedPresetId(preset.id);
     setName(preset.label);
     setGoalType(preset.goalType);
@@ -286,7 +294,7 @@ export function AddGoalWizard({
     setDebtReturn(preset.defaultDebtReturn);
     setMonthlySip(preset.defaultSip);
     setStepUpTiers(
-      buildDefaultStepUpSchedule(preset.goalType, sYear, eYear, preset.defaultStepUp)
+      buildDefaultStepUpSchedule(preset.goalType, sYear, presetSipEndYear, preset.defaultStepUp)
     );
     setCustomBlocks(null);
     setRiskProfile('BALANCED');
@@ -458,9 +466,10 @@ export function AddGoalWizard({
       currentYear: startYear,
     });
 
-    const targetCorpus = result.requiredRetirementCorpus;
+    const effectiveCoverage = getEffectiveGoalCoverage(result);
+    const targetCorpus = effectiveCoverage.targetCorpus;
     const totalPlannedInvested = result.rows
-      .filter((r) => r.phase === 'ACCUMULATION')
+      .filter((r) => r.phase === 'ACCUMULATION' || result.sipContinuesDuringDrawdown)
       .reduce((sum, r) => sum + r.plannedYearlySip, Math.max(0, startingCorpus));
 
     const firstRow = result.rows[0];
@@ -469,9 +478,10 @@ export function AddGoalWizard({
       result,
       targetCorpus,
       recommendedSip: result.minStartingMonthlySipRequired,
-      surplusOrShortfall: result.projectedCorpusAtTarget - targetCorpus,
-      coveragePercent: targetCorpus > 0 ? (result.projectedCorpusAtTarget / targetCorpus) * 100 : 100,
+      surplusOrShortfall: effectiveCoverage.surplusOrShortfall,
+      coveragePercent: effectiveCoverage.coveragePercent,
       totalPlannedInvested,
+      drawdownSipNominalTotal: effectiveCoverage.drawdownSipNominalTotal,
       firstYearEquitySip: firstRow?.targetEquityMonthlySip ?? 0,
       firstYearDebtSip: firstRow?.targetDebtMonthlySip ?? 0,
       firstYearBlendedReturn: firstRow?.blendedReturnPercent ?? 0,
@@ -816,8 +826,9 @@ export function AddGoalWizard({
                         resolvedTimeline.drawdownPeriods[resolvedTimeline.drawdownPeriods.length - 1]
                           .periodEndDate
                       )}{' '}
-                      · SIP STOPS AT END DATE, CORPUS DRAWN DOWN ANNUALLY FOR {payoutDurationYears}{' '}
-                      YEARS
+                      · SIP CONTINUES THROUGH{' '}
+                      {formatDateShort(resolvedTimeline.sipEndDate ?? resolvedTimeline.endDate)} (
+                      {resolvedTimeline.totalSipMonths ?? resolvedTimeline.investmentMonths} SIPs TOTAL)
                     </div>
                   )}
               </div>
@@ -1090,8 +1101,8 @@ export function AddGoalWizard({
                   </div>
                   <div className="text-[11px]">
                     FIRST SIP: <strong>{formatDateShort(resolvedTimeline.firstSipDate)}</strong> ·{' '}
-                    <strong>{resolvedTimeline.investmentMonths}</strong> SIPs TO{' '}
-                    {formatDateShort(resolvedTimeline.endDate)}
+                    <strong>{resolvedTimeline.totalSipMonths ?? resolvedTimeline.investmentMonths}</strong> SIPs TO{' '}
+                    {formatDateShort(resolvedTimeline.sipEndDate ?? resolvedTimeline.endDate)}
                   </div>
                 </div>
               </div>
@@ -1476,7 +1487,8 @@ export function AddGoalWizard({
               {goalType !== 'RETIREMENT' && payoutDurationYears > 1 && (
                 <div className="p-3 border-2 border-[var(--ink)] bg-[var(--paper)]">
                   <p className="font-mono text-[11px] font-extrabold uppercase mb-2">
-                    YEARLY WITHDRAWAL PLAN (AFTER {formatDateShort(resolvedTimeline.endDate)})
+                    YEARLY WITHDRAWAL PLAN (SIP CONTINUES THROUGH{' '}
+                    {formatDateShort(resolvedTimeline.sipEndDate ?? resolvedTimeline.endDate)})
                   </p>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-[11px] tabular-nums">
                     {preview.result.rows
@@ -1487,9 +1499,14 @@ export function AddGoalWizard({
                           <span className="block text-[10px] uppercase">
                             YR {idx + 1} · {r.periodLabel ?? r.year}
                           </span>
-                          <strong className="text-xs">
+                          <strong className="block text-xs text-[var(--loss)]">
                             – {formatINR(r.inflatedTargetNeed, currencyFormat)}
                           </strong>
+                          {preview.result.sipContinuesDuringDrawdown && r.plannedYearlySip > 0 && (
+                            <span className="block text-[10px] text-[var(--gain)] font-bold">
+                              + {formatINR(r.plannedYearlySip, currencyFormat)} SIP
+                            </span>
+                          )}
                         </div>
                       ))}
                   </div>

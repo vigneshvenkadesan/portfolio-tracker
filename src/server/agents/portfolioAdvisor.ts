@@ -8,6 +8,7 @@ import {
   buildGoalMonthlySchedule,
   calculateGoalEndDate,
   calculateGoalProjection,
+  getEffectiveGoalCoverage,
   getNextScheduledSipDate,
   isExecutedInvestment,
   resolveGoalTimeline,
@@ -367,16 +368,21 @@ const advisorTools = {
         currentYear: new Date().getFullYear(),
       });
       const schedule = buildGoalMonthlySchedule(syntheticGoal, projection);
+      const effectiveCoverage = getEffectiveGoalCoverage(projection);
 
       return {
         timeline: projection.timeline,
         payoutDurationYears: input.payoutDurationYears,
+        sipContinuesDuringDrawdown: Boolean(projection.sipContinuesDuringDrawdown),
+        drawdownSipPresentValueAtTarget: projection.drawdownSipPresentValueAtTarget ?? 0,
+        plannedDrawdownSipTotal: projection.plannedDrawdownSipTotal ?? 0,
         depletionYear: projection.depletionYear,
-        requiredTargetCorpus: projection.requiredRetirementCorpus,
+        requiredTargetCorpus: effectiveCoverage.targetCorpus,
         projectedCorpusAtTarget: projection.projectedCorpusAtTarget,
+        effectiveProjectedCorpus: effectiveCoverage.effectiveProjectedCorpus,
         minStartingMonthlySipRequired: projection.minStartingMonthlySipRequired,
-        surplusOrShortfall:
-          projection.projectedCorpusAtTarget - projection.requiredRetirementCorpus,
+        surplusOrShortfall: effectiveCoverage.surplusOrShortfall,
+        coveragePercent: Number(effectiveCoverage.coveragePercent.toFixed(1)),
         yearlyBreakdown: projection.rows.map((r) => ({
           periodLabel: r.periodLabel ?? String(r.year),
           phase: r.phase,
