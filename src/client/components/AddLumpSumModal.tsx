@@ -2,14 +2,30 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { Check, X } from 'lucide-react';
-import { formatINR } from '../../shared/formatters.ts';
-import type { ComputedHolding, CurrencyFormat, FundType, GoalDoc } from '../../shared/types.ts';
+import {
+  aggregateGoalAnnualInflows,
+  applySipModificationToGoal,
+  calculateGoalProjection,
+  getEffectiveGoalCoverage,
+  solveRequiredMonthlySipFromCurrentCorpus,
+} from '../../shared/financeEngine.ts';
+import { formatDateShort, formatINR } from '../../shared/formatters.ts';
+import type {
+  ComputedHolding,
+  CurrencyFormat,
+  FundType,
+  GoalDoc,
+  GoalHealthSummary,
+  InvestmentDoc,
+} from '../../shared/types.ts';
 import { api } from '../api.ts';
 
 interface AddLumpSumModalProps {
   open: boolean;
   initialGoalId: string | null;
   goals: GoalDoc[];
+  goalSummaries?: GoalHealthSummary[];
+  investments?: InvestmentDoc[];
   existingHoldings: ComputedHolding[];
   currencyFormat: CurrencyFormat;
   onClose: () => void;
@@ -83,6 +99,8 @@ export function AddLumpSumModal({
   open,
   initialGoalId,
   goals,
+  goalSummaries = [],
+  investments = [],
   existingHoldings,
   currencyFormat,
   onClose,
@@ -101,12 +119,16 @@ export function AddLumpSumModal({
   const [purchaseNav, setPurchaseNav] = useState('');
   const [currentValue, setCurrentValue] = useState('');
   const [notes, setNotes] = useState('');
+  const [customizeSip, setCustomizeSip] = useState(false);
+  const [customMonthlySip, setCustomMonthlySip] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
-    setGoalId(initialGoalId || goals[0]?._id || '');
+    const initGoalId = initialGoalId || goals[0]?._id || '';
+    const initGoal = goals.find((g) => g._id === initGoalId);
+    setGoalId(initGoalId);
     setAssetCategory('EQUITY');
     setSubCategory('Equity Mutual Fund');
     setFundName('');
@@ -117,6 +139,12 @@ export function AddLumpSumModal({
     setPurchaseNav('');
     setCurrentValue('');
     setNotes('');
+    setCustomizeSip(false);
+    setCustomMonthlySip(
+      initGoal
+        ? String(initGoal.sipControl?.currentMonthlySip ?? initGoal.initialMonthlySip ?? 0)
+        : ''
+    );
     setError(null);
   }, [open, initialGoalId, goals, todayIso]);
 
@@ -195,12 +223,117 @@ export function AddLumpSumModal({
     }
   };
 
-  if (!open) return null;
+  const selectedGoal = useMemo(
+    () => goals.find((g) => g._id === goalId) ?? null,
+    [goals, goalId]
+  );
 
-  const selectedGoal = goals.find((g) => g._id === goalId);
+  const selectedGoalSummary = useMemo(
+    () => goalSummaries.find((s) => s.goalId === goalId),
+    [goalSummaries, goalId]
+  );
+
   const numAmount = Math.max(0, Number(amount) || 0);
   const numPurchaseNav = Number(purchaseNav) > 0 ? Number(purchaseNav) : 0;
   const numCurrentVal = Number(currentValue) > 0 ? Number(currentValue) : 0;
+
+  const sipPreview = useMemo(() => {
+    if (!open || !selectedGoal) return null;
+
+    const hasLiveHoldings = (selectedGoalSummary?.currentValue ?? 0) > 0;
+    const baseEq = hasLiveHoldings
+      ? selectedGoalSummary!.equityValue
+      : selectedGoal.startingEquityCorpus ??
+        Math.round((selectedGoal.startingCorpus ?? 0) * 0.6);
+    const baseDt = hasLiveHoldings
+      ? selectedGoalSummary!.debtValue
+      : selectedGoal.startingDebtCorpus ??
+        Math.max(0, (selectedGoal.startingCorpus ?? 0) - baseEq);
+
+    const lumpMarketVal = numCurrentVal > 0 ? numCurrentVal : numAmount;
+    const nextEq = baseEq + (assetCategory === 'EQUITY' ? lumpMarketVal : 0);
+    const nextDt = baseDt + (assetCategory === 'DEBT' ? lumpMarketVal : 0);
+
+    const baseInflows = aggregateGoalAnnualInflows(selectedGoal, investments, selectedGoal._id);
+    const lumpYear = Number(date.slice(0, 4)) || new Date().getFullYear();
+    const nextInflows = {
+      ...baseInflows,
+      [lumpYear]: (baseInflows[lumpYear] ?? 0) + numAmount,
+    };
+
+    const solved = solveRequiredMonthlySipFromCurrentCorpus({
+      goal: selectedGoal,
+      actualAnnualInflowsByYear: nextInflows,
+      actualEquityValue: nextEq,
+      actualDebtValue: nextDt,
+      effectiveDate: date || todayIso,
+    });
+
+    const baselineEff = getEffectiveGoalCoverage(solved.projectedWithCurrentSip);
+
+    const parsedCustomSip =
+      customMonthlySip === ''
+        ? solved.currentPlannedMonthlySip
+        : Math.max(0, Math.round(Number(customMonthlySip) || 0));
+
+    let customProj = solved.projectedWithCurrentSip;
+    if (customizeSip) {
+      const trialGoal = applySipModificationToGoal(selectedGoal, {
+        action: 'MODIFY',
+        newMonthlySip: parsedCustomSip,
+        effectiveDate: solved.effectiveDate,
+        applyForwardYears: true,
+      });
+      customProj = calculateGoalProjection({
+        goal: trialGoal,
+        actualAnnualInflowsByYear: nextInflows,
+        actualEquityValue: nextEq,
+        actualDebtValue: nextDt,
+      });
+    }
+    const customEff = getEffectiveGoalCoverage(customProj);
+
+    const effYear = Number(solved.effectiveDate.slice(0, 4)) || new Date().getFullYear();
+    const activeRow =
+      customProj.rows.find((r) => r.year === effYear) ??
+      customProj.rows.find((r) => r.year >= effYear) ??
+      customProj.rows[0];
+    const eqPct = activeRow?.targetEquityPercent ?? 0;
+    const eqSip = Math.round((parsedCustomSip * eqPct) / 100);
+    const dtSip = Math.max(0, parsedCustomSip - eqSip);
+
+    return {
+      constantTargetCorpus: baselineEff.targetCorpus,
+      currentPortfolioValue: baseEq + baseDt,
+      newPortfolioValue: nextEq + nextDt,
+      currentPlannedMonthlySip: solved.currentPlannedMonthlySip,
+      recommendedMonthlySip: solved.recommendedMonthlySip,
+      effectiveDate: solved.effectiveDate,
+      baselineCoveragePercent: baselineEff.coveragePercent,
+      parsedCustomSip,
+      customCoveragePercent: customEff.coveragePercent,
+      customSurplusOrShortfall: customEff.surplusOrShortfall,
+      customDepletionYear: customProj.depletionYear,
+      eqPct,
+      dtPct: 100 - eqPct,
+      eqSip,
+      dtSip,
+    };
+  }, [
+    open,
+    selectedGoal,
+    selectedGoalSummary,
+    investments,
+    numAmount,
+    numCurrentVal,
+    assetCategory,
+    date,
+    todayIso,
+    customizeSip,
+    customMonthlySip,
+  ]);
+
+  if (!open) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -305,6 +438,28 @@ export function AddLumpSumModal({
         rememberMappings: true,
       });
 
+      if (customizeSip && sipPreview) {
+        const nextSipValue = Math.max(0, Math.round(sipPreview.parsedCustomSip));
+        try {
+          await api.modifyGoalSip(goalId, {
+            action: 'MODIFY',
+            newMonthlySip: nextSipValue,
+            effectiveDate: sipPreview.effectiveDate,
+            applyForwardYears: true,
+            reason: `Customised monthly SIP after ₹${Math.round(numAmount).toLocaleString('en-IN')} lump sum addition`,
+            strategyChosen: 'CUSTOM',
+          });
+        } catch (sipErr) {
+          await onImported();
+          setError(
+            sipErr instanceof Error
+              ? `Lump sum was saved, but updating the SIP failed: ${sipErr.message}`
+              : 'Lump sum was saved, but updating the monthly SIP failed.'
+          );
+          return;
+        }
+      }
+
       await onImported();
       onClose();
     } catch (err) {
@@ -323,7 +478,7 @@ export function AddLumpSumModal({
       aria-modal="true"
       aria-label="Add Lump Sum to Goal"
     >
-      <div className="w-full sm:max-w-xl max-h-[92vh] flex flex-col border-[3px] border-[var(--ink)] bg-[var(--paper)] text-[var(--ink)] overflow-hidden">
+      <div className="w-full sm:max-w-2xl max-h-[92vh] flex flex-col border-[3px] border-[var(--ink)] bg-[var(--paper)] text-[var(--ink)] overflow-hidden">
         {/* Header */}
         <div className="on-ink px-5 sm:px-6 py-4 bg-[var(--ink)] text-[var(--paper)] border-b-[3px] border-[var(--ink)] flex items-center justify-between gap-4">
           <div className="min-w-0">
@@ -358,7 +513,17 @@ export function AddLumpSumModal({
               <label className="block font-mono text-xs uppercase mb-1.5">GOAL *</label>
               <select
                 value={goalId}
-                onChange={(e) => setGoalId(e.target.value)}
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  setGoalId(nextId);
+                  setCustomizeSip(false);
+                  const nextGoal = goals.find((g) => g._id === nextId);
+                  if (nextGoal) {
+                    setCustomMonthlySip(
+                      String(nextGoal.sipControl?.currentMonthlySip ?? nextGoal.initialMonthlySip ?? 0)
+                    );
+                  }
+                }}
                 required
                 className="poster-input w-full px-3 py-2 text-sm font-mono"
               >
@@ -555,6 +720,129 @@ export function AddLumpSumModal({
             </div>
           </div>
 
+          {/* Optional Monthly SIP Customizer (Target Remains Constant) */}
+          {sipPreview && (
+            <div className="p-3.5 border-[3px] border-[var(--ink)] bg-[var(--yellow)]/60 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="inline-flex items-center gap-2 cursor-pointer font-mono text-xs font-extrabold uppercase">
+                  <input
+                    type="checkbox"
+                    checked={customizeSip}
+                    onChange={(e) => {
+                      const nextChecked = e.target.checked;
+                      setCustomizeSip(nextChecked);
+                      if (nextChecked && customMonthlySip === '') {
+                        setCustomMonthlySip(String(sipPreview.currentPlannedMonthlySip));
+                      }
+                    }}
+                    className="w-4 h-4 accent-[var(--ink)]"
+                  />
+                  CUSTOMISE MONTHLY SIP (OPTIONAL)
+                </label>
+                <span className="font-mono text-[11px] uppercase px-2 py-0.5 border border-[var(--ink)] bg-[var(--paper)] tabular-nums">
+                  TARGET LOCKED · {formatINR(sipPreview.constantTargetCorpus, currencyFormat)}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 font-mono text-[11px] tabular-nums">
+                <div className="p-2 border border-[var(--ink)] bg-[var(--paper)]">
+                  <span className="block text-[10px] uppercase text-[var(--ink)]/70">
+                    ADVANCE CORPUS
+                  </span>
+                  <strong>
+                    {formatINR(sipPreview.currentPortfolioValue, currencyFormat)} →{' '}
+                    {formatINR(sipPreview.newPortfolioValue, currencyFormat)}
+                  </strong>
+                </div>
+                <div className="p-2 border border-[var(--ink)] bg-[var(--paper)]">
+                  <span className="block text-[10px] uppercase text-[var(--ink)]/70">
+                    CURRENT SIP ({sipPreview.baselineCoveragePercent.toFixed(0)}% COVER)
+                  </span>
+                  <strong>{formatINR(sipPreview.currentPlannedMonthlySip, 'FULL')}/MO</strong>
+                </div>
+                <div className="p-2 border border-[var(--ink)] bg-[var(--lime)] flex items-center justify-between gap-2">
+                  <div>
+                    <span className="block text-[10px] uppercase text-[var(--ink)]/80">
+                      NEW MIN REQ SIP
+                    </span>
+                    <strong>{formatINR(sipPreview.recommendedMonthlySip, 'FULL')}/MO</strong>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCustomizeSip(true);
+                      setCustomMonthlySip(String(sipPreview.recommendedMonthlySip));
+                    }}
+                    className="px-2 py-1 border-2 border-[var(--ink)] bg-[var(--paper)] hover:bg-[var(--ink)] hover:text-[var(--lime)] text-[10px] font-extrabold uppercase whitespace-nowrap"
+                  >
+                    APPLY MIN
+                  </button>
+                </div>
+              </div>
+
+              {sipPreview.recommendedMonthlySip < sipPreview.currentPlannedMonthlySip &&
+                numAmount > 0 && (
+                  <p className="font-mono text-[11px] uppercase text-[var(--gain)] font-bold tabular-nums">
+                    ▲ THIS {formatINR(numAmount, currencyFormat)} LUMP SUM REDUCES REQUIRED SIP BY{' '}
+                    {formatINR(
+                      sipPreview.currentPlannedMonthlySip - sipPreview.recommendedMonthlySip,
+                      'FULL'
+                    )}
+                    /MO WHILE KEEPING TARGET CONSTANT
+                  </p>
+                )}
+
+              {customizeSip && (
+                <div className="p-3 border-2 border-[var(--ink)] bg-[var(--paper)] space-y-2.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+                    <div>
+                      <label className="block font-mono text-[11px] uppercase mb-1">
+                        NEW MONTHLY SIP (₹/MO)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        step={500}
+                        aria-label="New monthly SIP after lump sum"
+                        value={customMonthlySip}
+                        onChange={(e) => setCustomMonthlySip(e.target.value)}
+                        className="poster-input w-full px-3 py-2 text-sm font-mono font-bold tabular-nums"
+                      />
+                    </div>
+                    <div className="font-mono text-[11px] uppercase tabular-nums space-y-1">
+                      <div>
+                        EFFECTIVE: <strong>{formatDateShort(sipPreview.effectiveDate)}</strong> ·{' '}
+                        {sipPreview.eqPct}E/{sipPreview.dtPct}D ({formatINR(sipPreview.eqSip, 'FULL')} EQ ·{' '}
+                        {formatINR(sipPreview.dtSip, 'FULL')} DT)
+                      </div>
+                      <div
+                        className={`font-extrabold ${
+                          sipPreview.customDepletionYear === null &&
+                          sipPreview.customCoveragePercent >= 95
+                            ? 'text-[var(--gain)]'
+                            : 'text-[var(--loss)]'
+                        }`}
+                      >
+                        {sipPreview.customDepletionYear !== null
+                          ? `▼ DEPLETES ${sipPreview.customDepletionYear}`
+                          : sipPreview.customCoveragePercent >= 105
+                            ? '▲ AHEAD'
+                            : sipPreview.customCoveragePercent >= 95
+                              ? '● ON TRACK'
+                              : '▼ SHORTFALL'}{' '}
+                        · {sipPreview.customCoveragePercent.toFixed(0)}% COVER (
+                        {formatINR(sipPreview.customSurplusOrShortfall, currencyFormat, {
+                          signed: true,
+                        })}
+                        )
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="flex items-center justify-end gap-3 pt-2 border-t-[3px] border-[var(--ink)]">
             <button
               type="button"
@@ -573,7 +861,7 @@ export function AddLumpSumModal({
               ) : (
                 <>
                   <Check className="w-4 h-4 stroke-[3]" />
-                  IMPORT LUMP SUM TO GOAL
+                  {customizeSip ? 'IMPORT LUMP SUM & UPDATE SIP' : 'IMPORT LUMP SUM TO GOAL'}
                 </>
               )}
             </button>

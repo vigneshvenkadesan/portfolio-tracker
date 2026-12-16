@@ -17,6 +17,7 @@ import {
   isExecutedInvestment,
   resolveGoalTimeline,
   simulateSipModification,
+  solveRequiredMonthlySipFromCurrentCorpus,
 } from './financeEngine.ts';
 import type { GoalDoc, HoldingDoc, InvestmentDoc, RedemptionDoc, SipScheduleDoc } from './types.ts';
 
@@ -1233,6 +1234,89 @@ test('Child Education goal ending 2046 withdraws over 4 years through 2050 clean
     currentYear: 2026,
   });
   assert.notEqual(underfundedProj.depletionYear, null);
+});
+
+test('Advance lump sum lowers required monthly SIP while target goal remains constant', () => {
+  const futureGoal: GoalDoc = {
+    _id: 'g-lumpsum-sip',
+    name: 'Home Fund',
+    type: 'HOME',
+    startYear: 2027,
+    targetYear: 2036,
+    startDate: '2027-01-01',
+    endDate: '2036-12-31',
+    durationMonths: 120,
+    durationYears: 10,
+    startingCorpus: 0,
+    initialMonthlySip: 25000,
+    baseTargetNeed: 3500000,
+    inflationRate: 6,
+    payoutDurationYears: 1,
+    stepUpSchedule: [{ fromYear: 2027, toYear: 2036, stepUpPercent: 8 }],
+    equityReturnAssumption: 12,
+    debtReturnAssumption: 7,
+    rebalanceDriftThreshold: 5,
+    glidePath: buildDefaultGlidePath({
+      type: 'HOME',
+      startYear: 2027,
+      targetYear: 2036,
+      startDate: '2027-01-01',
+      endDate: '2036-12-31',
+      durationMonths: 120,
+      equityReturnAssumption: 12,
+      debtReturnAssumption: 7,
+    }),
+    sipControl: {
+      status: 'ACTIVE',
+      currentMonthlySip: 25000,
+      sipDayOfMonth: 5,
+      effectiveFromDate: '2027-01-01',
+      pausedFrom: null,
+      pausedUntil: null,
+      skippedMonths: [],
+    },
+    createdAt: '2026-12-16',
+    updatedAt: '2026-12-16',
+  };
+
+  const baseline = calculateGoalProjection({
+    goal: futureGoal,
+    actualAnnualInflowsByYear: {},
+    actualEquityValue: 0,
+    actualDebtValue: 0,
+    currentYear: 2026,
+  });
+
+  // Adding ₹10,00,000 Equity lump sum on 2026-12-16 (in advance of Jan 2027 start)
+  const solvedAfterLump = solveRequiredMonthlySipFromCurrentCorpus({
+    goal: futureGoal,
+    actualAnnualInflowsByYear: { 2026: 1000000 },
+    actualEquityValue: 1000000,
+    actualDebtValue: 0,
+    effectiveDate: '2026-12-16',
+    currentYear: 2026,
+  });
+
+  // Target corpus remains strictly constant while required SIP drops sharply
+  assert.equal(
+    solvedAfterLump.projectedWithCurrentSip.requiredRetirementCorpus,
+    baseline.requiredRetirementCorpus
+  );
+  assert.ok(solvedAfterLump.recommendedMonthlySip < baseline.minStartingMonthlySipRequired);
+  assert.ok(
+    solvedAfterLump.projectedWithRecommendedSip.projectedCorpusAtTarget >=
+      baseline.requiredRetirementCorpus
+  );
+
+  // Applying the optional custom SIP updates starting SIP cleanly for pre-start goal
+  const customizedGoal = applySipModificationToGoal(futureGoal, {
+    action: 'MODIFY',
+    newMonthlySip: solvedAfterLump.recommendedMonthlySip,
+    effectiveDate: solvedAfterLump.effectiveDate,
+    applyForwardYears: true,
+  });
+  assert.equal(customizedGoal.initialMonthlySip, solvedAfterLump.recommendedMonthlySip);
+  assert.equal(customizedGoal.sipControl?.currentMonthlySip, solvedAfterLump.recommendedMonthlySip);
 });
 
 

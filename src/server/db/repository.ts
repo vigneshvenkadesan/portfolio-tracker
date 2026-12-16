@@ -2139,6 +2139,7 @@ export const repository = {
     };
 
     const updated = await this.updateGoal(goalId, {
+      initialMonthlySip: modifiedGoal.initialMonthlySip,
       targetYear: modifiedGoal.targetYear,
       endDate: modifiedGoal.endDate,
       durationMonths: modifiedGoal.durationMonths,
@@ -2152,6 +2153,38 @@ export const repository = {
     });
 
     if (!updated) return null;
+
+    // Keep timeline-linked automated SIP schedules synchronized when monthly SIP is modified/paused/resumed
+    const linkedSchedules = (await this.listSipSchedules(ownerId)).filter(
+      (s) => s.goalId === goalId && s.isGoalTimelineLinked && s.status !== 'CANCELLED'
+    );
+    if (linkedSchedules.length > 0 && effectiveInput.action !== 'SKIP_MONTHS') {
+      const targetYearNow = Number(effectiveInput.effectiveDate.slice(0, 4)) || new Date().getFullYear();
+      const glideForMix =
+        modifiedGoal.glidePath.find((g) => g.year === targetYearNow) ?? modifiedGoal.glidePath[0];
+      const eqPct = Math.max(0, Math.min(100, Number(glideForMix?.equityPercent ?? 60)));
+      const nextSipTotal = Math.max(0, Math.round(modifiedGoal.sipControl?.currentMonthlySip ?? 0));
+      const eqSip = Math.round((nextSipTotal * eqPct) / 100);
+      const dtSip = Math.max(0, nextSipTotal - eqSip);
+
+      for (const sched of linkedSchedules) {
+        if (effectiveInput.action === 'PAUSE') {
+          await this.updateSipSchedule(sched._id, ownerId, { status: 'PAUSED' });
+          continue;
+        }
+        const nextAmount =
+          linkedSchedules.length === 1
+            ? nextSipTotal
+            : sched.assetAllocation === 'EQUITY'
+              ? eqSip
+              : dtSip;
+        await this.updateSipSchedule(sched._id, ownerId, {
+          status: nextAmount > 0 ? 'ACTIVE' : 'PAUSED',
+          amount: nextAmount > 0 ? nextAmount : sched.amount,
+        });
+      }
+    }
+
     return { goal: updated, impact: finalImpact };
   },
 

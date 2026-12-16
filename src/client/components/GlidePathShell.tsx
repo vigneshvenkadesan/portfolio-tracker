@@ -427,6 +427,8 @@ export function GlidePathShell() {
         open={Boolean(lumpSumGoalId)}
         initialGoalId={lumpSumGoalId}
         goals={goals}
+        goalSummaries={dashboard?.goalSummaries ?? []}
+        investments={investments}
         existingHoldings={dashboard?.holdings ?? []}
         currencyFormat={currencyFormat}
         onClose={() => setLumpSumGoalId(null)}

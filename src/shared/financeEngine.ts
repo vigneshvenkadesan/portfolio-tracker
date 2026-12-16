@@ -1353,12 +1353,22 @@ export function calculateGoalProjection(params: {
     }
   }
 
+  const todayIso = `${String(currentYear).padStart(4, '0')}-${new Date().toISOString().slice(5, 10)}`;
+  const isPreStartGoal =
+    timeline.isTimelineAnchored && allTimelinePeriods.length > 0
+      ? todayIso < allTimelinePeriods[0].periodStartDate
+      : glidePath.length > 0 && currentYear < glidePath[0].year;
+  const effectiveStartingCorpus =
+    isPreStartGoal && totalActualCorpusToday > goal.startingCorpus
+      ? totalActualCorpusToday
+      : goal.startingCorpus;
+
   // 2.5 Solve exact Minimum Starting Monthly SIP Required
   const accumEndIdx = hasMultiYearDrawdown ? Math.max(0, targetIdx - 1) : glidePath.length - 1;
   const simulateOutcomeWithStartingSip = (
     startSip: number
   ): { corpusAtTarget: number; minDrawdownEnd: number } => {
-    let corpus = goal.startingCorpus;
+    let corpus = effectiveStartingCorpus;
     let mSip = startSip;
     let corpusAtTarget = corpus;
     let minDrawdownEnd = Number.POSITIVE_INFINITY;
@@ -1426,8 +1436,8 @@ export function calculateGoalProjection(params: {
   let runningMonthlySip = goal.initialMonthlySip;
   let runningMinMonthlySip = minStartingMonthlySipRequired;
   let projectedCorpusPrev = goal.startingCorpus;
-  let anchoredCorpusPrev = goal.startingCorpus;
-  let minPlanCorpusPrev = goal.startingCorpus;
+  let anchoredCorpusPrev = effectiveStartingCorpus;
+  let minPlanCorpusPrev = effectiveStartingCorpus;
   let depletionYear: number | null = null;
 
   const skippedMonthSet = new Set(goal.sipControl?.skippedMonths ?? []);
@@ -1450,7 +1460,6 @@ export function calculateGoalProjection(params: {
   const pausedFromMonth = Number(pausedFromYm.slice(5, 7));
   const pausedUntilYear = pausedUntilYm ? Number(pausedUntilYm.slice(0, 4)) : null;
   const pausedUntilMonth = pausedUntilYm ? Number(pausedUntilYm.slice(5, 7)) : null;
-  const todayIso = `${String(currentYear).padStart(4, '0')}-${new Date().toISOString().slice(5, 10)}`;
 
   for (let i = 0; i < glidePath.length; i++) {
     const entry = glidePath[i];
@@ -1989,7 +1998,7 @@ export function applySipModificationToGoal(
   goal: GoalDoc,
   input: SipModificationSimulationInput
 ): GoalDoc {
-  const effectiveYear = Number(input.effectiveDate.slice(0, 4)) || new Date().getFullYear();
+  const rawEffectiveYear = Number(input.effectiveDate.slice(0, 4)) || new Date().getFullYear();
   const applyForward = input.applyForwardYears ?? true;
 
   let nextTargetYear = input.customTargetYear ?? goal.targetYear;
@@ -1999,6 +2008,11 @@ export function applySipModificationToGoal(
 
   // Deep clone glidePath so we never mutate the original object
   let nextGlidePath: GlidePathEntry[] = goal.glidePath.map((g) => ({ ...g }));
+  const firstGlideYear = nextGlidePath[0]?.year ?? goal.startYear;
+  const effectiveYear = rawEffectiveYear < firstGlideYear ? firstGlideYear : rawEffectiveYear;
+  const effectiveFromDate =
+    rawEffectiveYear < firstGlideYear && goal.startDate ? goal.startDate : input.effectiveDate;
+  let nextInitialMonthlySip = goal.initialMonthlySip;
 
   // If extending target year beyond existing glidePath, extend glidePath cleanly
   if (nextTargetYear !== goal.targetYear) {
@@ -2043,7 +2057,7 @@ export function applySipModificationToGoal(
     status: goal.sipControl?.status ?? ('ACTIVE' as const),
     currentMonthlySip: goal.sipControl?.currentMonthlySip ?? goal.initialMonthlySip,
     sipDayOfMonth: input.sipDayOfMonth ?? goal.sipControl?.sipDayOfMonth ?? 5,
-    effectiveFromDate: input.effectiveDate,
+    effectiveFromDate,
     pausedFrom: goal.sipControl?.pausedFrom ?? null,
     pausedUntil: goal.sipControl?.pausedUntil ?? null,
     skippedMonths: [...(goal.sipControl?.skippedMonths ?? [])],
@@ -2058,10 +2072,14 @@ export function applySipModificationToGoal(
     nextSipControl.pausedFrom = null;
     nextSipControl.pausedUntil = null;
     if (Number.isFinite(input.newMonthlySip) && input.newMonthlySip >= 0) {
-      nextSipControl.currentMonthlySip = Math.round(input.newMonthlySip);
+      const safeSip = Math.max(0, Math.round(input.newMonthlySip));
+      nextSipControl.currentMonthlySip = safeSip;
+      if (applyForward && effectiveYear === firstGlideYear) {
+        nextInitialMonthlySip = safeSip;
+      }
       nextGlidePath = nextGlidePath.map((entry) => {
         if (entry.year === effectiveYear) {
-          return { ...entry, plannedMonthlySipOverride: Math.round(input.newMonthlySip) };
+          return { ...entry, plannedMonthlySipOverride: safeSip };
         }
         if (applyForward && entry.year > effectiveYear) {
           // Clear future overrides so step-ups compound naturally from the new resumed base
@@ -2078,10 +2096,10 @@ export function applySipModificationToGoal(
     nextSipControl.status = 'ACTIVE';
     nextSipControl.pausedFrom = null;
     nextSipControl.pausedUntil = null;
-    nextSipControl.currentMonthlySip = Math.max(0, Math.round(input.newMonthlySip));
-
-    if (input.skippedMonths) {
-      nextSipControl.skippedMonths = Array.from(new Set(input.skippedMonths)).sort();
+    const safeSip = Math.max(0, Math.round(input.newMonthlySip));
+    nextSipControl.currentMonthlySip = safeSip;
+    if (applyForward && effectiveYear === firstGlideYear) {
+      nextInitialMonthlySip = safeSip;
     }
 
     // Preserve previous year's natural SIP before setting override so only >= effectiveYear changes
@@ -2097,7 +2115,7 @@ export function applySipModificationToGoal(
       if (entry.year === effectiveYear) {
         return {
           ...entry,
-          plannedMonthlySipOverride: Math.max(0, Math.round(input.newMonthlySip)),
+          plannedMonthlySipOverride: safeSip,
         };
       }
       if (applyForward && entry.year > effectiveYear) {
@@ -2113,10 +2131,15 @@ export function applySipModificationToGoal(
       }
       return entry;
     });
+
+    if (input.skippedMonths) {
+      nextSipControl.skippedMonths = Array.from(new Set(input.skippedMonths)).sort();
+    }
   }
 
   return {
     ...goal,
+    initialMonthlySip: nextInitialMonthlySip,
     endDate: nextEndDate,
     durationMonths: nextDurationMonths,
     durationYears:
@@ -2387,6 +2410,109 @@ export function simulateSipModification(params: {
     comparisonSeries,
     revisedProjection,
     originalProjection,
+  };
+}
+
+/**
+ * Solves the exact forward monthly SIP required from today's live corpus
+ * (e.g., after an advance lump sum deposit) so a goal still meets its
+ * constant target corpus cleanly without altering the goal target.
+ */
+export function solveRequiredMonthlySipFromCurrentCorpus(params: {
+  goal: GoalDoc;
+  actualAnnualInflowsByYear: Record<number, number>;
+  actualEquityValue: number;
+  actualDebtValue: number;
+  effectiveDate?: string;
+  currentYear?: number;
+}): {
+  recommendedMonthlySip: number;
+  currentPlannedMonthlySip: number;
+  effectiveDate: string;
+  projectedWithCurrentSip: GoalProjectionResult;
+  projectedWithRecommendedSip: GoalProjectionResult;
+} {
+  const {
+    goal,
+    actualAnnualInflowsByYear,
+    actualEquityValue,
+    actualDebtValue,
+    currentYear = new Date().getFullYear(),
+  } = params;
+
+  const todayIso = `${String(currentYear).padStart(4, '0')}-${new Date().toISOString().slice(5, 10)}`;
+  const rawDate = params.effectiveDate ?? todayIso;
+  const effectiveDate =
+    goal.startDate && rawDate < goal.startDate ? goal.startDate : rawDate;
+
+  const projectedWithCurrentSip = calculateGoalProjection({
+    goal,
+    actualAnnualInflowsByYear,
+    actualEquityValue,
+    actualDebtValue,
+    currentYear,
+  });
+
+  const effectiveYear = Number(effectiveDate.slice(0, 4)) || currentYear;
+  const activeRow =
+    projectedWithCurrentSip.rows.find((r) => r.year === effectiveYear) ??
+    projectedWithCurrentSip.rows.find((r) => r.year >= effectiveYear) ??
+    projectedWithCurrentSip.rows[0];
+  const currentPlannedMonthlySip =
+    activeRow?.plannedMonthlySip ?? goal.sipControl?.currentMonthlySip ?? goal.initialMonthlySip;
+
+  const evalForSip = (monthlySip: number): GoalProjectionResult => {
+    const trialGoal = applySipModificationToGoal(goal, {
+      action: 'MODIFY',
+      newMonthlySip: monthlySip,
+      effectiveDate,
+      applyForwardYears: true,
+    });
+    return calculateGoalProjection({
+      goal: trialGoal,
+      actualAnnualInflowsByYear,
+      actualEquityValue,
+      actualDebtValue,
+      currentYear,
+    });
+  };
+
+  const meetsTarget = (res: GoalProjectionResult): boolean => {
+    const eff = getEffectiveGoalCoverage(res);
+    return eff.effectiveProjectedCorpus >= eff.targetCorpus && res.depletionYear === null;
+  };
+
+  let recommendedMonthlySip = currentPlannedMonthlySip;
+  const zeroProj = evalForSip(0);
+  if (meetsTarget(zeroProj)) {
+    recommendedMonthlySip = 0;
+  } else {
+    let lo = 0;
+    let hi = Math.max(
+      25000,
+      currentPlannedMonthlySip * 2,
+      Math.ceil(projectedWithCurrentSip.requiredRetirementCorpus / 12)
+    );
+    while (!meetsTarget(evalForSip(hi)) && hi < 5e7) {
+      hi *= 2;
+    }
+    for (let iter = 0; iter < 30; iter++) {
+      const mid = (lo + hi) / 2;
+      if (meetsTarget(evalForSip(mid))) {
+        hi = mid;
+      } else {
+        lo = mid;
+      }
+    }
+    recommendedMonthlySip = Math.ceil(hi);
+  }
+
+  return {
+    recommendedMonthlySip,
+    currentPlannedMonthlySip,
+    effectiveDate,
+    projectedWithCurrentSip,
+    projectedWithRecommendedSip: evalForSip(recommendedMonthlySip),
   };
 }
 
