@@ -661,13 +661,16 @@ export function AddGoalWizard({
 
               {goalType !== 'RETIREMENT' && (
                 <div className="sm:col-span-2">
-                  <label className="block font-mono text-xs uppercase mb-1.5">SPEND DURATION</label>
-                  <div className="grid grid-cols-4 gap-2">
+                  <label className="block font-mono text-xs uppercase mb-1.5">
+                    SPEND / WITHDRAWAL DURATION (AFTER END DATE)
+                  </label>
+                  <div className="grid grid-cols-5 gap-2">
                     {[
                       { yrs: 1, label: '1-TIME' },
                       { yrs: 2, label: '2 YRS' },
                       { yrs: 3, label: '3 YRS' },
                       { yrs: 4, label: '4 YRS' },
+                      { yrs: 5, label: '5 YRS' },
                     ].map((opt) => (
                       <button
                         key={opt.yrs}
@@ -676,7 +679,7 @@ export function AddGoalWizard({
                           setPayoutDurationYears(opt.yrs);
                           setCustomBlocks(null);
                         }}
-                        className={`min-h-[44px] px-3 text-xs font-extrabold uppercase border-2 border-[var(--ink)] whitespace-nowrap ${
+                        className={`min-h-[44px] px-2 text-xs font-extrabold uppercase border-2 border-[var(--ink)] whitespace-nowrap ${
                           payoutDurationYears === opt.yrs
                             ? 'bg-[var(--ink)] text-[var(--lime)]'
                             : 'bg-[var(--paper)] text-[var(--ink)] hover:bg-[var(--yellow)]'
@@ -803,6 +806,20 @@ export function AddGoalWizard({
                       : ''}
                   </span>
                 </div>
+                {goalType !== 'RETIREMENT' &&
+                  payoutDurationYears > 1 &&
+                  resolvedTimeline.drawdownPeriods.length > 0 && (
+                    <div className="p-2.5 bg-[var(--yellow)] border-2 border-[var(--ink)] font-mono text-[11px] uppercase tabular-nums">
+                      <strong>{payoutDurationYears}-YR SPEND PHASE:</strong>{' '}
+                      {formatDateShort(resolvedTimeline.drawdownPeriods[0].periodStartDate)} →{' '}
+                      {formatDateShort(
+                        resolvedTimeline.drawdownPeriods[resolvedTimeline.drawdownPeriods.length - 1]
+                          .periodEndDate
+                      )}{' '}
+                      · SIP STOPS AT END DATE, CORPUS DRAWN DOWN ANNUALLY FOR {payoutDurationYears}{' '}
+                      YEARS
+                    </div>
+                  )}
               </div>
 
               <div>
@@ -1381,7 +1398,15 @@ export function AddGoalWizard({
                       {formatDateShort(resolvedTimeline.startDate)} → {formatDateShort(resolvedTimeline.endDate)} ·{' '}
                       {resolvedTimeline.durationLabel} ({resolvedTimeline.investmentMonths}M) · {inflationRate}% INF
                       {goalType !== 'RETIREMENT' && payoutDurationYears > 1
-                        ? ` · ${payoutDurationYears}-YR SPEND`
+                        ? ` · ${payoutDurationYears}-YR SPEND${
+                            resolvedTimeline.drawdownPeriods.length > 0
+                              ? ` THROUGH ${formatDateShort(
+                                  resolvedTimeline.drawdownPeriods[
+                                    resolvedTimeline.drawdownPeriods.length - 1
+                                  ].periodEndDate
+                                )}`
+                              : ''
+                          }`
                         : ''}
                     </p>
                     <p className="font-mono text-[11px] uppercase mt-0.5 tabular-nums">
@@ -1447,6 +1472,29 @@ export function AddGoalWizard({
                   </p>
                 </div>
               </div>
+
+              {goalType !== 'RETIREMENT' && payoutDurationYears > 1 && (
+                <div className="p-3 border-2 border-[var(--ink)] bg-[var(--paper)]">
+                  <p className="font-mono text-[11px] font-extrabold uppercase mb-2">
+                    YEARLY WITHDRAWAL PLAN (AFTER {formatDateShort(resolvedTimeline.endDate)})
+                  </p>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-[11px] tabular-nums">
+                    {preview.result.rows
+                      .filter((r) => r.phase === 'DRAWDOWN')
+                      .slice(0, 6)
+                      .map((r, idx) => (
+                        <div key={r.year} className="p-2 border border-[var(--ink)] bg-[var(--yellow)]/35">
+                          <span className="block text-[10px] uppercase">
+                            YR {idx + 1} · {r.periodLabel ?? r.year}
+                          </span>
+                          <strong className="text-xs">
+                            – {formatINR(r.inflatedTargetNeed, currencyFormat)}
+                          </strong>
+                        </div>
+                      ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>

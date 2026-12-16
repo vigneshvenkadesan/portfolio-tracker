@@ -132,7 +132,13 @@ export function CamsImportView({
         ignoredCount: result.summary.ignoredCount,
       });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Extraction failed');
+      if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
+        setError(
+          'Extraction timed out waiting for the server. Please try Gemini Flash Lite or split large PDFs.'
+        );
+      } else {
+        setError(err instanceof Error ? err.message : 'Extraction failed');
+      }
     } finally {
       setExtracting(false);
     }
@@ -418,7 +424,7 @@ export function CamsImportView({
               className="poster-input px-3 py-1.5 text-xs font-mono"
             >
               <option value="gemini-4-hydrogen">Gemini Flash</option>
-              <option value="gemini-3.5-flash-lite">Gemini Flash Lite</option>
+              <option value="gemini-3.5-flash-lite">Gemini Flash Lite (Fast)</option>
             </select>
           </div>
         </div>

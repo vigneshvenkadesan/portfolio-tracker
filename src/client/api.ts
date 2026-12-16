@@ -182,11 +182,13 @@ export const api = {
     request<CamsExtractionResponse>('/api/cams/extract', {
       method: 'POST',
       body: formData,
+      signal: typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal ? AbortSignal.timeout(180000) : undefined,
     }),
   extractCamsText: (statementText: string, model: string) =>
     request<CamsExtractionResponse>('/api/cams/extract', {
       method: 'POST',
       body: JSON.stringify({ statementText, model }),
+      signal: typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal ? AbortSignal.timeout(90000) : undefined,
     }),
   importCamsRows: (payload: {
     rows: Array<{

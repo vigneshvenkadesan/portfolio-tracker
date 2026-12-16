@@ -58,6 +58,7 @@ function getGeminiClient(): GoogleGenAI {
   return new GoogleGenAI({
     apiKey,
     httpOptions: {
+      timeout: 30000,
       headers: {
         'User-Agent': 'aistudio-build',
       },
@@ -69,7 +70,7 @@ function getPreferredModel(preferredModel: string | undefined, settingsModel: st
   const allowedModels = ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'];
   if (preferredModel && allowedModels.includes(preferredModel)) return preferredModel;
   if (allowedModels.includes(settingsModel)) return settingsModel;
-  return 'gemini-4-hydrogen';
+  return 'gemini-3.5-flash-lite';
 }
 
 function buildThinkingConfig(model: string) {
@@ -77,6 +78,24 @@ function buildThinkingConfig(model: string) {
     return { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } };
   }
   return {};
+}
+
+function withCallTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`${label} timed out after ${Math.round(ms / 1000)}s`));
+    }, ms);
+    promise.then(
+      (val) => {
+        clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
 }
 
 function formatGeminiError(err: unknown): Error {
@@ -96,16 +115,22 @@ function formatGeminiError(err: unknown): Error {
       'Gemini API key was rejected. Please verify your API key in Settings > Secrets.'
     );
   }
+  if (raw.includes('timed out')) {
+    return new Error(
+      'Gemini AI request timed out. Try switching model to Gemini Flash Lite (fastest) or upload smaller chunks.'
+    );
+  }
   return err instanceof Error ? err : new Error(raw);
 }
 
 /**
  * Invokes Gemini with instant failover between gemini-4-hydrogen and gemini-3.5-flash-lite
- * when the primary model hits quota exhaustion (429) or temporary high demand (503).
+ * when the primary model hits quota exhaustion (429), high demand (503), or hangs past timeout.
  */
 async function callWithModelFailover<T>(
   primaryModel: string,
-  invoke: (activeModel: string) => Promise<T>
+  invoke: (activeModel: string, abortSignal: AbortSignal) => Promise<T>,
+  timeoutMs = 28000
 ): Promise<{ result: T; modelUsed: string }> {
   const candidates =
     primaryModel === 'gemini-4-hydrogen'
@@ -116,32 +141,39 @@ async function callWithModelFailover<T>(
   for (let mIdx = 0; mIdx < candidates.length; mIdx++) {
     const activeModel = candidates[mIdx];
     const hasNextFallback = mIdx < candidates.length - 1;
-    const maxAttempts = 2;
+    const maxAttempts = hasNextFallback ? 0 : 1;
 
     for (let attempt = 0; attempt <= maxAttempts; attempt++) {
+      const controller = new AbortController();
       try {
-        const result = await invoke(activeModel);
+        const result = await withCallTimeout(
+          invoke(activeModel, controller.signal),
+          timeoutMs,
+          `Gemini (${activeModel})`
+        );
         return { result, modelUsed: activeModel };
       } catch (err) {
+        controller.abort();
         lastErr = err;
         const msg = err instanceof Error ? err.message : String(err);
         const isRateLimit = msg.includes('RESOURCE_EXHAUSTED') || msg.includes('429');
         const isOverload = msg.includes('UNAVAILABLE') || msg.includes('503');
+        const isTimeout = msg.includes('timed out') || msg.includes('AbortError');
 
-        if (!isRateLimit && !isOverload) {
+        if (!isRateLimit && !isOverload && !isTimeout) {
           throw formatGeminiError(err);
         }
 
-        // Daily quota exhaustion on this model -> fail over immediately to next candidate
-        if (isRateLimit && (msg.includes('PerDay') || hasNextFallback)) {
+        // If a fallback model exists, fail over immediately on 429, 503, or timeout
+        if (hasNextFallback) {
           break;
         }
 
         if (attempt < maxAttempts) {
           const retryMatch = msg.match(/retry in\s+(\d+(?:\.\d+)?)s/i);
           const delayMs = retryMatch
-            ? Math.min(8000, Math.ceil(Number(retryMatch[1]) * 1000) + 500)
-            : 1500 * (attempt + 1);
+            ? Math.min(4000, Math.ceil(Number(retryMatch[1]) * 1000) + 300)
+            : 1200;
           await new Promise((resolve) => setTimeout(resolve, delayMs));
         }
       }
@@ -179,7 +211,7 @@ export async function extractTextFromPdfBuffer(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let pdfDoc: any;
   try {
-    pdfDoc = await loadingTask.promise;
+    pdfDoc = await withCallTimeout(loadingTask.promise, 25000, 'PDF parsing');
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);
     const name = (err as { name?: string })?.name ?? '';
@@ -235,6 +267,9 @@ export async function extractTextFromPdfBuffer(
       }
 
       pages.push(`--- PAGE ${p} ---\n${lines.join('\n')}`);
+      if (typeof page?.cleanup === 'function') {
+        page.cleanup();
+      }
     }
   } finally {
     if (typeof pdfDoc?.destroy === 'function') {
@@ -263,8 +298,8 @@ async function transcribeFlattenedPdfPages(params: {
 }): Promise<{ pages: string[]; chunksProcessed: number; modelUsed: string }> {
   const { ai, primaryModel, buffer, pageCount } = params;
 
-  const pdfChunks: Array<{ startPage: number; endPage: number; base64: string }> = [];
-  const pagesPerChunk = 2;
+  const pdfChunks: Array<{ index: number; startPage: number; endPage: number; base64: string }> = [];
+  const pagesPerChunk = 4;
 
   try {
     const srcDoc = await PDFDocument.load(buffer, { ignoreEncryption: true });
@@ -277,6 +312,7 @@ async function transcribeFlattenedPdfPages(params: {
       for (const cp of copiedPages) subDoc.addPage(cp);
       const subBytes = await subDoc.save();
       pdfChunks.push({
+        index: pdfChunks.length,
         startPage: start + 1,
         endPage: end,
         base64: Buffer.from(subBytes).toString('base64'),
@@ -284,6 +320,7 @@ async function transcribeFlattenedPdfPages(params: {
     }
   } catch {
     pdfChunks.push({
+      index: 0,
       startPage: 1,
       endPage: pageCount,
       base64: buffer.toString('base64'),
@@ -305,34 +342,50 @@ CRITICAL RULES:
 - Omit *** Stamp Duty ***, *** STT Paid ***, ***Cancelled***, ***SIPCancelled***, ***Change of Bank Mandate***, ***Address Updated***, ***Registration of Nominee***, ***Invalid Switch***, and legal Load disclaimers.
 - Never summarize or omit any financial transaction row.`;
 
-  const pages: string[] = [];
+  const pages = new Array<string>(pdfChunks.length);
+  let activePreferred = primaryModel;
   let modelUsed = primaryModel;
+  const startedAt = Date.now();
+  const MAX_TOTAL_MS = 210000;
+  const CONCURRENCY = 3;
 
-  // Prefer gemini-3.5-flash-lite if primary is exhausted, running sequentially to stay clean on RPM
-  for (const chunk of pdfChunks) {
-    const { result: response, modelUsed: used } = await callWithModelFailover(
-      primaryModel,
-      (activeModel) =>
-        ai.models.generateContent({
-          model: activeModel,
-          contents: {
-            parts: [
-              {
-                inlineData: {
-                  mimeType: 'application/pdf',
-                  data: chunk.base64,
-                },
+  for (let i = 0; i < pdfChunks.length; i += CONCURRENCY) {
+    if (Date.now() - startedAt > MAX_TOTAL_MS) {
+      throw new Error(
+        'PDF transcription exceeded the server time budget. Try Gemini Flash Lite or split large statements.'
+      );
+    }
+    const batch = pdfChunks.slice(i, i + CONCURRENCY);
+    await Promise.all(
+      batch.map(async (chunk) => {
+        const { result: response, modelUsed: used } = await callWithModelFailover(
+          activePreferred,
+          (activeModel, abortSignal) =>
+            ai.models.generateContent({
+              model: activeModel,
+              contents: {
+                parts: [
+                  {
+                    inlineData: {
+                      mimeType: 'application/pdf',
+                      data: chunk.base64,
+                    },
+                  },
+                  { text: prompt },
+                ],
               },
-              { text: prompt },
-            ],
-          },
-          config: {
-            ...buildThinkingConfig(activeModel),
-          },
-        })
+              config: {
+                ...buildThinkingConfig(activeModel),
+                abortSignal,
+              },
+            }),
+          45000
+        );
+        activePreferred = used;
+        modelUsed = used;
+        pages[chunk.index] = `--- PAGE ${chunk.startPage}-${chunk.endPage} ---\n${(response.text ?? '').trim()}`;
+      })
     );
-    modelUsed = used;
-    pages.push(`--- PAGE ${chunk.startPage}-${chunk.endPage} ---\n${(response.text ?? '').trim()}`);
   }
 
   return { pages, chunksProcessed: pdfChunks.length, modelUsed };
@@ -819,13 +872,16 @@ ${JSON.stringify(portfolioInput)}
 Unique Narration Patterns:
 ${JSON.stringify(uniquePatterns)}`;
 
-  const { result: response, modelUsed } = await callWithModelFailover(primaryModel, (activeModel) =>
-    ai.models.generateContent({
-      model: activeModel,
-      contents: prompt,
-      config: {
-        ...buildThinkingConfig(activeModel),
-        responseMimeType: 'application/json',
+  const { result: response, modelUsed } = await callWithModelFailover(
+    primaryModel,
+    (activeModel, abortSignal) =>
+      ai.models.generateContent({
+        model: activeModel,
+        contents: prompt,
+        config: {
+          ...buildThinkingConfig(activeModel),
+          abortSignal,
+          responseMimeType: 'application/json',
         responseSchema: {
           type: Type.OBJECT,
           properties: {
@@ -892,13 +948,16 @@ async function extractUnstructuredTextWithGemini(params: {
 }): Promise<{ blocks: PortfolioTextBlock[]; modelUsed: string }> {
   const { ai, primaryModel, text } = params;
 
-  const { result: response, modelUsed } = await callWithModelFailover(primaryModel, (activeModel) =>
-    ai.models.generateContent({
-      model: activeModel,
-      contents: `Extract all mutual fund transactions from this statement text into JSON:\n\n${text.slice(0, 14000)}`,
-      config: {
-        ...buildThinkingConfig(activeModel),
-        responseMimeType: 'application/json',
+  const { result: response, modelUsed } = await callWithModelFailover(
+    primaryModel,
+    (activeModel, abortSignal) =>
+      ai.models.generateContent({
+        model: activeModel,
+        contents: `Extract all mutual fund transactions from this statement text into JSON:\n\n${text.slice(0, 14000)}`,
+        config: {
+          ...buildThinkingConfig(activeModel),
+          abortSignal,
+          responseMimeType: 'application/json',
         responseSchema: {
           type: Type.ARRAY,
           items: {
@@ -1033,15 +1092,25 @@ export async function runCamsAiExtraction(params: {
   let aiNarrationMap = new Map<string, CamsTransactionType>();
 
   if (blocks.length > 0) {
-    const classified = await classifyPortfoliosAndNarrationsWithGemini({
-      ai,
-      primaryModel: modelUsed,
-      blocks,
-      uniquePatterns: Array.from(uniquePatternSet),
-    });
-    aiPortfolioMap = classified.portfolioMap;
-    aiNarrationMap = classified.narrationMap;
-    modelUsed = classified.modelUsed;
+    try {
+      const classified = await classifyPortfoliosAndNarrationsWithGemini({
+        ai,
+        primaryModel: modelUsed,
+        blocks,
+        uniquePatterns: Array.from(uniquePatternSet),
+      });
+      aiPortfolioMap = classified.portfolioMap;
+      aiNarrationMap = classified.narrationMap;
+      modelUsed = classified.modelUsed;
+    } catch (classifyErr) {
+      // Because deterministic parsing already extracted portfolios, dates, amounts, units, and NAVs,
+      // fall back cleanly to built-in Equity/Debt & narration classifiers rather than failing the import.
+      console.warn(
+        '[CAMS Extractor] Gemini classification fallback to deterministic rules:',
+        classifyErr instanceof Error ? classifyErr.message : String(classifyErr)
+      );
+      modelUsed = `${modelUsed} (deterministic-fallback)`;
+    }
     if (extractionMethod === 'TEXT') {
       chunksProcessed = 1;
     } else {

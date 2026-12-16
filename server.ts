@@ -18,8 +18,11 @@ function resolvePort(): number {
 
 async function startServer(): Promise<void> {
   const port = resolvePort();
+  const forceDev = process.argv.includes('--dev');
+
   const hasProdBuild = fs.existsSync(path.resolve(process.cwd(), 'dist', 'BUILD_ID'));
   const dev =
+    forceDev ||
     process.env.NODE_ENV === 'development' ||
     (process.env.NODE_ENV !== 'production' && !hasProdBuild);
 

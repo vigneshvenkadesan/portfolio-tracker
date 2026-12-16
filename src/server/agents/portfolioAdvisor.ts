@@ -279,12 +279,19 @@ const advisorTools = {
 
   simulateGoalTimeline: tool({
     description:
-      'Run a non-mutating financial timeline and corpus projection for custom startDate, durationMonths, monthlySip, target need, and returns. Uses exact calendar bounds (e.g., 2027-01-01 + 12 months ends 2027-12-31).',
+      'Run a non-mutating financial timeline and corpus projection for custom startDate, durationMonths, optional multi-year payoutDurationYears (e.g., 4 for Child Education 4-year college withdrawals), monthlySip, target need, and returns. Uses exact calendar bounds (e.g., 2027-01-01 + 12 months ends 2027-12-31).',
     inputSchema: z.object({
       name: z.string().default('Simulated Goal'),
       type: z.enum(GOAL_TYPES).default('CUSTOM'),
       startDate: z.string().describe('ISO YYYY-MM-DD start date, e.g. 2027-01-01'),
       durationMonths: z.number().int().min(1).max(600),
+      payoutDurationYears: z
+        .number()
+        .int()
+        .min(1)
+        .max(10)
+        .default(1)
+        .describe('Number of annual withdrawal years after accumulation endDate (e.g. 4 for UG education)'),
       monthlySip: z.number().min(0),
       baseTargetNeed: z.number().min(1000),
       startingCorpus: z.number().min(0).default(0),
@@ -308,6 +315,7 @@ const advisorTools = {
         startDate,
         endDate,
         durationMonths: input.durationMonths,
+        payoutDurationYears: input.payoutDurationYears,
         equityReturnAssumption: input.equityReturnAssumption,
         debtReturnAssumption: input.debtReturnAssumption,
       });
@@ -332,7 +340,7 @@ const advisorTools = {
         initialMonthlySip: input.monthlySip,
         baseTargetNeed: input.baseTargetNeed,
         inflationRate: input.inflationRate,
-        payoutDurationYears: 1,
+        payoutDurationYears: input.payoutDurationYears,
         stepUpSchedule,
         equityReturnAssumption: input.equityReturnAssumption,
         debtReturnAssumption: input.debtReturnAssumption,
@@ -362,6 +370,8 @@ const advisorTools = {
 
       return {
         timeline: projection.timeline,
+        payoutDurationYears: input.payoutDurationYears,
+        depletionYear: projection.depletionYear,
         requiredTargetCorpus: projection.requiredRetirementCorpus,
         projectedCorpusAtTarget: projection.projectedCorpusAtTarget,
         minStartingMonthlySipRequired: projection.minStartingMonthlySipRequired,
@@ -369,12 +379,15 @@ const advisorTools = {
           projection.projectedCorpusAtTarget - projection.requiredRetirementCorpus,
         yearlyBreakdown: projection.rows.map((r) => ({
           periodLabel: r.periodLabel ?? String(r.year),
+          phase: r.phase,
           monthsInPeriod: r.monthsInPeriod ?? 12,
           plannedMonthlySip: r.plannedMonthlySip,
           plannedYearlySip: r.plannedYearlySip,
+          inflatedTargetNeed: r.inflatedTargetNeed,
           targetEquityPercent: r.targetEquityPercent,
           targetDebtPercent: r.targetDebtPercent,
           expectedTotalCorpus: r.expectedTotalCorpus,
+          projectedCorpusEnd: r.projectedCorpus,
           rebalanceDate: r.rebalanceDate ?? null,
         })),
         firstSip: schedule[0] ?? null,
@@ -500,9 +513,10 @@ const advisorTools = {
 
 export const portfolioAdvisorAgent = new ToolLoopAgent({
   id: 'glidepath-portfolio-advisor',
-  model: google('gemini-4-hydrogen'),
+  model: google('gemini-3.5-flash-lite'),
   tools: advisorTools,
   stopWhen: isStepCount(8),
+  maxRetries: 3,
   toolApproval: {
     createGoal: 'user-approval',
   },

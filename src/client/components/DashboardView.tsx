@@ -43,6 +43,7 @@ interface DashboardViewProps {
   currencyFormat: CurrencyFormat;
   onSelectGoal: (goalId: string) => void;
   onOpenNewGoal: () => void;
+  onAddLumpSum?: (goalId: string) => void;
   onNavigateCams: () => void;
   onNavigateReview?: () => void;
   onNavigateSips?: () => void;
@@ -57,6 +58,7 @@ export function DashboardView({
   currencyFormat,
   onSelectGoal,
   onOpenNewGoal,
+  onAddLumpSum,
   onNavigateCams,
   onNavigateReview,
   onNavigateSips,
@@ -817,11 +819,18 @@ export function DashboardView({
               const isAhead = item.status === 'AHEAD';
 
               return (
-                <button
+                <div
                   key={item.goal._id}
-                  type="button"
+                  role="button"
+                  tabIndex={0}
                   onClick={() => onSelectGoal(item.goal._id)}
-                  className="group text-left p-5 sm:p-6 bg-[var(--paper)] hover:bg-[var(--mint)] border-r-[3px] border-b-[3px] border-[var(--ink)] transition-colors flex flex-col justify-between gap-4"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onSelectGoal(item.goal._id);
+                    }
+                  }}
+                  className="group cursor-pointer text-left p-5 sm:p-6 bg-[var(--paper)] hover:bg-[var(--mint)] border-r-[3px] border-b-[3px] border-[var(--ink)] transition-colors flex flex-col justify-between gap-4"
                 >
                   <div className="flex items-start justify-between gap-4">
                     <div className="flex items-start gap-3.5 min-w-0">
@@ -834,7 +843,15 @@ export function DashboardView({
                           {item.investmentMonths}M)
                           {item.goal.type !== 'RETIREMENT' &&
                           (item.goal.payoutDurationYears ?? 1) > 1
-                            ? ` · ${item.goal.payoutDurationYears}Y SPEND`
+                            ? (() => {
+                                const drawdowns = item.projection.rows.filter(
+                                  (r) => r.phase === 'DRAWDOWN'
+                                );
+                                const lastDraw = drawdowns[drawdowns.length - 1];
+                                return ` · ${item.goal.payoutDurationYears}Y SPEND${
+                                  lastDraw ? ` → ${lastDraw.year}` : ''
+                                }`;
+                              })()
                             : ''}
                         </p>
                         <h3 className="mt-1 font-extrabold text-lg sm:text-xl leading-tight truncate">
@@ -906,7 +923,24 @@ export function DashboardView({
                       <span className="font-extrabold">FIX →</span>
                     </div>
                   )}
-                </button>
+
+                  {onAddLumpSum && (
+                    <div className="pt-2 border-t border-[var(--ink)]/25 flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onAddLumpSum(item.goal._id);
+                        }}
+                        className="px-3 py-1.5 border-2 border-[var(--ink)] bg-[var(--paper)] hover:bg-[var(--lime)] font-mono text-[11px] font-bold uppercase inline-flex items-center gap-1"
+                      >
+                        <Plus className="w-3 h-3 stroke-[3]" />
+                        ADD LUMP SUM
+                      </button>
+                      <span className="font-mono text-[11px] uppercase font-bold">OPEN PLANNER →</span>
+                    </div>
+                  )}
+                </div>
               );
             })}
           </div>

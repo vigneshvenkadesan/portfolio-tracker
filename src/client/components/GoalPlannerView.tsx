@@ -73,6 +73,7 @@ interface GoalPlannerViewProps {
   onSelectGoal: (goalId: string) => void;
   onBackToOverview: () => void;
   onOpenNewGoal: () => void;
+  onAddLumpSum?: (goalId: string) => void;
   onRefresh: () => Promise<void>;
 }
 
@@ -88,6 +89,7 @@ export function GoalPlannerView({
   onSelectGoal,
   onBackToOverview,
   onOpenNewGoal,
+  onAddLumpSum,
   onRefresh,
 }: GoalPlannerViewProps) {
   const activeGoal = useMemo(
@@ -563,15 +565,22 @@ export function GoalPlannerView({
     equitySip: r.targetEquityMonthlySip,
     debtSip: r.targetDebtMonthlySip,
   }));
-  const drawdownRows =
-    draftGoal.type === 'RETIREMENT'
-      ? projection.rows.filter((row) => row.phase === 'DRAWDOWN')
-      : [];
-  const drawdownChartData = drawdownRows.map((row) => {
+  const hasMultiYearSpend =
+    draftGoal.type === 'RETIREMENT' || (draftGoal.payoutDurationYears ?? 1) > 1;
+  const drawdownRows = hasMultiYearSpend
+    ? projection.rows.filter((row) => row.phase === 'DRAWDOWN')
+    : [];
+  const lastAccumRow = accumulationRows[accumulationRows.length - 1];
+  const drawdownChartData = drawdownRows.map((row, idx) => {
     const remainingCorpus = Math.max(0, row.projectedCorpus);
     const equityCorpus = Math.round((remainingCorpus * row.targetEquityPercent) / 100);
     return {
-      year: row.age !== undefined ? `${row.age} · ${row.year}` : String(row.year),
+      year:
+        row.age !== undefined
+          ? `${row.age} · ${row.year}`
+          : draftGoal.type === 'RETIREMENT'
+            ? String(row.year)
+            : `Y${idx + 1} · ${row.year}`,
       annualOutflow: row.inflatedTargetNeed,
       equityCorpus,
       debtCorpus: remainingCorpus - equityCorpus,
@@ -579,7 +588,20 @@ export function GoalPlannerView({
   });
   const firstDrawdown = drawdownRows[0];
   const lastDrawdown = drawdownRows[drawdownRows.length - 1];
-  const depletionRow = drawdownRows.find((row) => row.projectedCorpus <= 0);
+  const spendEndDateLabel = lastDrawdown?.periodEndDate
+    ? formatDateShort(lastDrawdown.periodEndDate)
+    : lastDrawdown
+      ? String(lastDrawdown.year)
+      : '';
+  const depletionRow = drawdownRows.find((row, idx) => {
+    if (row.isDepleted) return true;
+    if (draftGoal.type === 'RETIREMENT') return row.projectedCorpus <= 0;
+    const isFinal = idx === drawdownRows.length - 1;
+    return isFinal
+      ? row.projectedCorpus < -Math.max(500, row.inflatedTargetNeed * 0.005)
+      : row.projectedCorpus <= 0;
+  });
+  const totalDrawdownOutflow = drawdownRows.reduce((sum, r) => sum + r.inflatedTargetNeed, 0);
 
   const firstEntry = draftGoal.glidePath[0];
   const midEntry = draftGoal.glidePath[Math.floor(draftGoal.glidePath.length / 2)];
@@ -615,6 +637,16 @@ export function GoalPlannerView({
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 RESET
+              </button>
+            )}
+            {onAddLumpSum && (
+              <button
+                type="button"
+                onClick={() => onAddLumpSum(draftGoal._id)}
+                className="poster-btn-secondary inline-flex items-center gap-1.5 px-3.5 text-xs uppercase whitespace-nowrap"
+              >
+                <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                LUMP SUM
               </button>
             )}
             <button
@@ -686,7 +718,7 @@ export function GoalPlannerView({
                 {draftGoal.type === 'RETIREMENT'
                   ? ` / ${draftGoal.postRetirementInflationRate ?? draftGoal.inflationRate}% POST`
                   : (draftGoal.payoutDurationYears ?? 1) > 1
-                    ? ` · ${draftGoal.payoutDurationYears}Y SPEND`
+                    ? ` · ${draftGoal.payoutDurationYears}Y SPEND${spendEndDateLabel ? ` → ${spendEndDateLabel}` : ''}`
                     : ' · 1-TIME'}
               </p>
               <h1 className="mt-1 poster-display text-4xl sm:text-5xl uppercase leading-none">
@@ -744,18 +776,26 @@ export function GoalPlannerView({
           <div className="border-t-[3px] border-[var(--ink)] pt-3">
             <div className="flex items-baseline justify-between gap-2">
               <span className="font-mono text-xs uppercase">
-                {draftGoal.type === 'RETIREMENT' ? '1ST-YR EXPENSE' : 'EXISTING FV'}
+                {draftGoal.type === 'RETIREMENT'
+                  ? '1ST-YR EXPENSE'
+                  : (draftGoal.payoutDurationYears ?? 1) > 1 && firstDrawdown
+                    ? 'YR 1 WITHDRAWAL'
+                    : 'EXISTING FV'}
               </span>
               <span className="poster-stat-value">
                 {draftGoal.type === 'RETIREMENT'
                   ? formatINR(projection.firstYearRetirementExpense, currencyFormat)
-                  : formatINR(projection.existingCorpusFutureValue, currencyFormat)}
+                  : (draftGoal.payoutDurationYears ?? 1) > 1 && firstDrawdown
+                    ? formatINR(firstDrawdown.inflatedTargetNeed, currencyFormat)
+                    : formatINR(projection.existingCorpusFutureValue, currencyFormat)}
               </span>
             </div>
             <p className="mt-1 font-mono text-xs tabular-nums">
               {draftGoal.type === 'RETIREMENT'
                 ? `REAL RET ${projection.postRetirementRealReturn >= 0 ? '+' : ''}${projection.postRetirementRealReturn.toFixed(2)}%`
-                : `NET GAP ${formatINR(projection.netCorpusGap, currencyFormat)}`}
+                : (draftGoal.payoutDurationYears ?? 1) > 1 && drawdownRows.length > 0
+                  ? `${draftGoal.payoutDurationYears}Y TOTAL OUTFLOW ${formatINR(totalDrawdownOutflow, currencyFormat)}`
+                  : `NET GAP ${formatINR(projection.netCorpusGap, currencyFormat)}`}
             </p>
           </div>
 
@@ -1028,12 +1068,18 @@ export function GoalPlannerView({
         </div>
       </section>
 
-      {draftGoal.type === 'RETIREMENT' && (
+      {hasMultiYearSpend && (
         <section className="poster-band bg-[var(--paper)] text-[var(--ink)]">
           <div className="mb-5">
-            <h2 className="poster-section-title">RETIREMENT OUTFLOW &amp; ALLOCATION</h2>
-            <p className="mt-1 font-mono text-xs uppercase">
-              SIP inflow stops at retirement · Inflation-adjusted spending and projected balance
+            <h2 className="poster-section-title">
+              {draftGoal.type === 'RETIREMENT'
+                ? 'RETIREMENT OUTFLOW & ALLOCATION'
+                : `${draftGoal.payoutDurationYears ?? drawdownRows.length}-YEAR WITHDRAWAL & SPEND SCHEDULE`}
+            </h2>
+            <p className="mt-1 font-mono text-xs uppercase tabular-nums">
+              {draftGoal.type === 'RETIREMENT'
+                ? 'SIP inflow stops at retirement · Inflation-adjusted spending and projected balance'
+                : `SIP ends ${resolvedTimeline ? formatDateShort(resolvedTimeline.endDate) : draftGoal.targetYear} · Annual withdrawals deducted across ${drawdownRows.length} years${spendEndDateLabel ? ` through ${spendEndDateLabel}` : ''}`}
             </p>
           </div>
 
@@ -1041,19 +1087,27 @@ export function GoalPlannerView({
             <>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6">
                 <div className="border-t-[3px] border-[var(--ink)] pt-2">
-                  <p className="font-mono text-[11px] uppercase">CORPUS AT RETIREMENT</p>
+                  <p className="font-mono text-[11px] uppercase">
+                    {draftGoal.type === 'RETIREMENT'
+                      ? 'CORPUS AT RETIREMENT'
+                      : `CORPUS AFTER ${draftGoal.targetYear}`}
+                  </p>
                   <p className="mt-1 poster-display text-xl tabular-nums">
                     {formatINR(firstDrawdown.openingCorpus, currencyFormat)}
                   </p>
                 </div>
                 <div className="border-t-[3px] border-[var(--ink)] pt-2">
-                  <p className="font-mono text-[11px] uppercase">FIRST-YEAR OUTFLOW</p>
+                  <p className="font-mono text-[11px] uppercase">
+                    {draftGoal.type === 'RETIREMENT' ? 'FIRST-YEAR OUTFLOW' : 'YEAR 1 WITHDRAWAL'}
+                  </p>
                   <p className="mt-1 poster-display text-xl tabular-nums">
                     {formatINR(firstDrawdown.inflatedTargetNeed, currencyFormat)}
                   </p>
                 </div>
                 <div className="border-t-[3px] border-[var(--ink)] pt-2">
-                  <p className="font-mono text-[11px] uppercase">RETIREMENT START MIX</p>
+                  <p className="font-mono text-[11px] uppercase">
+                    {draftGoal.type === 'RETIREMENT' ? 'RETIREMENT START MIX' : 'PAYOUT ALLOCATION'}
+                  </p>
                   <p className="mt-1 poster-display text-xl tabular-nums">
                     {firstDrawdown.targetEquityPercent}% EQ / {firstDrawdown.targetDebtPercent}% DEBT
                   </p>
@@ -1061,7 +1115,9 @@ export function GoalPlannerView({
                 <div className="border-t-[3px] border-[var(--ink)] pt-2">
                   <p className="font-mono text-[11px] uppercase">PROJECTED RUNWAY</p>
                   <p className="mt-1 poster-display text-xl tabular-nums">
-                    {depletionRow ? `DEPLETES ${depletionRow.year}` : `THROUGH ${lastDrawdown.year}`}
+                    {depletionRow
+                      ? `DEPLETES ${depletionRow.year}`
+                      : `FUNDED THROUGH ${lastDrawdown.year}`}
                   </p>
                 </div>
               </div>
@@ -1144,7 +1200,11 @@ export function GoalPlannerView({
                     <Bar
                       yAxisId="outflow"
                       dataKey="annualOutflow"
-                      name="Annual retirement outflow"
+                      name={
+                        draftGoal.type === 'RETIREMENT'
+                          ? 'Annual retirement outflow'
+                          : 'Annual withdrawal'
+                      }
                       fill="#D7FF3E"
                       stroke="#2A2A27"
                       barSize={14}
@@ -1152,15 +1212,77 @@ export function GoalPlannerView({
                   </ComposedChart>
                 </ResponsiveContainer>
               </div>
+              {draftGoal.type !== 'RETIREMENT' && drawdownRows.length <= 12 && (
+                <div className="mt-6 overflow-x-auto border-[3px] border-[var(--ink)] bg-[var(--paper)]">
+                  <table className="w-full text-left border-collapse text-xs font-mono tabular-nums min-w-[600px]">
+                    <thead className="bg-[var(--yellow)] border-b-[3px] border-[var(--ink)] uppercase">
+                      <tr>
+                        <th className="py-2.5 px-3">SPEND YEAR</th>
+                        <th className="py-2.5 px-3 text-right">OPENING BALANCE</th>
+                        <th className="py-2.5 px-3 text-right">WITHDRAWAL</th>
+                        <th className="py-2.5 px-3 text-right">PAYOUT RETURN</th>
+                        <th className="py-2.5 px-3 text-right">REMAINING BALANCE</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {drawdownRows.map((row, idx) => {
+                        const isFinal = idx === drawdownRows.length - 1;
+                        const hasShortfall = isFinal
+                          ? row.projectedCorpus < -Math.max(500, row.inflatedTargetNeed * 0.005)
+                          : row.projectedCorpus <= 0;
+                        return (
+                          <tr key={row.year} className="border-b-2 border-[var(--ink)]">
+                            <td className="py-2 px-3 font-extrabold whitespace-nowrap">
+                              YR {idx + 1} · {row.periodLabel ?? row.year}
+                            </td>
+                            <td className="py-2 px-3 text-right whitespace-nowrap">
+                              {formatINR(row.openingCorpus, currencyFormat)}
+                            </td>
+                            <td className="py-2 px-3 text-right font-extrabold text-[var(--loss)] whitespace-nowrap">
+                              – {formatINR(row.inflatedTargetNeed, currencyFormat)}
+                            </td>
+                            <td className="py-2 px-3 text-right whitespace-nowrap">
+                              {row.blendedReturnPercent.toFixed(1)}% ({row.targetDebtPercent}% DEBT)
+                            </td>
+                            <td
+                              className={`py-2 px-3 text-right font-extrabold whitespace-nowrap ${
+                                hasShortfall ? 'text-[var(--loss)]' : 'text-[var(--ink)]'
+                              }`}
+                            >
+                              {formatINR(
+                                hasShortfall ? row.projectedCorpus : Math.max(0, row.projectedCorpus),
+                                currencyFormat,
+                                { signed: hasShortfall }
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                      <tr className="bg-[var(--ink)] text-[var(--lime)] font-extrabold">
+                        <td className="py-2.5 px-3">TOTAL SPEND ({drawdownRows.length} YRS)</td>
+                        <td className="py-2.5 px-3 text-right">
+                          {formatINR(firstDrawdown.openingCorpus, currencyFormat)}
+                        </td>
+                        <td className="py-2.5 px-3 text-right">
+                          – {formatINR(totalDrawdownOutflow, currencyFormat)}
+                        </td>
+                        <td className="py-2.5 px-3 text-right">0E / 100D</td>
+                        <td className="py-2.5 px-3 text-right">
+                          {formatINR(Math.max(0, lastDrawdown.projectedCorpus), currencyFormat)}
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              )}
               <p className="mt-3 font-mono text-[11px] uppercase leading-relaxed">
-                Each annual outflow is deducted before that year&apos;s blended return is applied.
-                The equity/debt bands show the planned allocation of the remaining corpus; they do
-                not represent separate cash or debt withdrawal buckets.
+                Each annual withdrawal is deducted at the start of the payout year, and the
+                remaining corpus earns that year&apos;s blended debt-heavy return.
               </p>
             </>
           ) : (
             <p className="font-mono text-xs uppercase">
-              Retirement outflow projection is not available for this goal timeline.
+              Withdrawal projection is not available for this goal timeline.
             </p>
           )}
         </section>
@@ -1173,8 +1295,8 @@ export function GoalPlannerView({
             <h2 className="poster-section-title">WHAT-IF SIMULATOR</h2>
 
             {draftGoal.type !== 'RETIREMENT' ? (
-              <div className="flex items-center gap-1.5">
-                {[1, 2, 3, 4].map((yrs) => (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[1, 2, 3, 4, 5].map((yrs) => (
                   <button
                     key={yrs}
                     type="button"
@@ -1816,6 +1938,34 @@ export function GoalPlannerView({
                         />
                       </div>
                     </div>
+                    {draftGoal.type !== 'RETIREMENT' && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--ink)]/25 font-mono text-[11px] uppercase">
+                        <div className="flex items-center gap-2">
+                          <span>SPEND / WITHDRAWAL WINDOW (AFTER END DATE):</span>
+                          <select
+                            aria-label="Spend duration years"
+                            value={draftGoal.payoutDurationYears ?? 1}
+                            onChange={(e) => handlePayoutDurationChange(Number(e.target.value) || 1)}
+                            className="poster-input px-2 py-1 text-xs font-mono"
+                          >
+                            {[1, 2, 3, 4, 5, 6, 8, 10].map((y) => (
+                              <option key={y} value={y}>
+                                {y === 1 ? '1-TIME (NO SPEND)' : `${y} YEARS`}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        {firstDrawdown && lastDrawdown && (draftGoal.payoutDurationYears ?? 1) > 1 && (
+                          <span className="tabular-nums font-extrabold">
+                            WITHDRAW:{' '}
+                            {firstDrawdown.periodStartDate
+                              ? formatDateShort(firstDrawdown.periodStartDate)
+                              : firstDrawdown.year}{' '}
+                            → {spendEndDateLabel}
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )}
                 <div>
@@ -2068,6 +2218,68 @@ export function GoalPlannerView({
                 </span>
               </div>
             </div>
+
+            {/* Active Portfolios & Lump Sums Tagged to This Goal */}
+            {(() => {
+              const goalHoldings = dashboard.holdings.filter(
+                (h) => h.goalId === draftGoal._id && h.status === 'ACTIVE'
+              );
+              return (
+                <div className="border-t-[3px] border-[var(--ink)] pt-4 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-mono text-xs font-extrabold uppercase">
+                      GOAL PORTFOLIOS &amp; LUMP SUMS ({goalHoldings.length})
+                    </span>
+                    {onAddLumpSum && (
+                      <button
+                        type="button"
+                        onClick={() => onAddLumpSum(draftGoal._id)}
+                        className="px-3 py-1 border-2 border-[var(--ink)] bg-[var(--paper)] hover:bg-[var(--lime)] font-mono text-[11px] font-bold uppercase inline-flex items-center gap-1"
+                      >
+                        <Plus className="w-3 h-3 stroke-[3]" />
+                        ADD LUMP SUM
+                      </button>
+                    )}
+                  </div>
+                  {goalHoldings.length === 0 ? (
+                    <p className="font-mono text-[11px] uppercase text-[var(--ink)]/75">
+                      NO PORTFOLIOS TAGGED YET — ADD A LUMP SUM OR IMPORT A CAMS STATEMENT.
+                    </p>
+                  ) : (
+                    <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
+                      {goalHoldings.map((h) => (
+                        <div
+                          key={h.key}
+                          className="p-2 bg-[var(--paper)] border-2 border-[var(--ink)] flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] tabular-nums"
+                        >
+                          <div className="min-w-0">
+                            <span
+                              className={`inline-block px-1.5 py-0.5 mr-1.5 border border-[var(--ink)] font-bold text-[10px] ${
+                                h.assetClass === 'EQUITY'
+                                  ? 'bg-[var(--vermilion)]'
+                                  : 'bg-[var(--lilac)]'
+                              }`}
+                            >
+                              {h.assetClass}
+                            </span>
+                            <strong className="truncate">{h.schemeName}</strong>
+                            <span className="ml-1.5 text-[10px] text-[var(--ink)]/70">
+                              ({h.category} · {h.folioNumber})
+                            </span>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <strong>{formatINR(h.currentValue, currencyFormat)}</strong>
+                            <span className="ml-1.5 text-[10px] text-[var(--ink)]/75">
+                              INV {formatINR(h.netInvested, currencyFormat)}
+                            </span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
           </div>
         </div>
       </section>
@@ -2162,7 +2374,11 @@ export function GoalPlannerView({
                       {draftGoal.currentAge !== undefined ? 'AGE · YEAR' : 'YEAR'}
                     </th>
                     <th className="py-3 px-3 text-right whitespace-nowrap">
-                      {draftGoal.type === 'RETIREMENT' ? 'YEARLY EXPENSE' : 'INFLATED TARGET'}
+                      {draftGoal.type === 'RETIREMENT'
+                        ? 'YEARLY EXPENSE'
+                        : (draftGoal.payoutDurationYears ?? 1) > 1
+                          ? 'TARGET / WITHDRAW'
+                          : 'INFLATED TARGET'}
                     </th>
                     <th className="py-3 px-2.5 text-right whitespace-nowrap">STEP-UP</th>
                     <th className="py-3 px-3 text-right whitespace-nowrap">MIN MONTHLY SIP</th>
@@ -2170,7 +2386,7 @@ export function GoalPlannerView({
                     <th className="py-3 px-3 text-right whitespace-nowrap">EXP RET %</th>
                     <th className="py-3 px-3 text-right whitespace-nowrap">MIN CORPUS REQ</th>
                     <th className="py-3 pl-3 text-right whitespace-nowrap">
-                      {draftGoal.type === 'RETIREMENT' ? 'ACTUAL / DRAWDOWN' : 'ACTUAL / PROJ'}
+                      {hasMultiYearSpend ? 'ACTUAL / BALANCE' : 'ACTUAL / PROJ'}
                     </th>
                   </tr>
                 </thead>
@@ -2179,11 +2395,19 @@ export function GoalPlannerView({
                     const entry = glideEntryByYear.get(row.year);
                     const isDrawdown = row.phase === 'DRAWDOWN';
                     const isRetStart = draftGoal.type === 'RETIREMENT' && row.year === draftGoal.targetYear;
+                    const drawdownIdx = isDrawdown
+                      ? drawdownRows.findIndex((d) => d.year === row.year)
+                      : -1;
+                    const isFiniteAccumEnd =
+                      !isDrawdown &&
+                      draftGoal.type !== 'RETIREMENT' &&
+                      (draftGoal.payoutDurationYears ?? 1) > 1 &&
+                      lastAccumRow?.year === row.year;
                     return (
                       <tr
                         key={row.year}
                         className={`border-b-2 border-[var(--ink)] ${
-                          row.isDepleted ? 'bg-[var(--yellow)]' : ''
+                          row.isDepleted ? 'bg-[var(--yellow)]' : isDrawdown ? 'bg-[var(--paper)]/70' : ''
                         }`}
                       >
                         <td className="py-2.5 pr-3 whitespace-nowrap font-extrabold">
@@ -2194,6 +2418,12 @@ export function GoalPlannerView({
                             : ''}
                           {row.isCurrentYear && <span className="ml-2 uppercase">● NOW</span>}
                           {isRetStart && <span className="ml-2 uppercase">▲ RETIRE</span>}
+                          {isFiniteAccumEnd && <span className="ml-2 uppercase">▲ END ACCUM</span>}
+                          {isDrawdown && draftGoal.type !== 'RETIREMENT' && drawdownIdx >= 0 && (
+                            <span className="ml-2 uppercase px-1.5 py-0.5 bg-[var(--yellow)] border border-[var(--ink)] text-[10px]">
+                              ▼ WITHDRAW Y{drawdownIdx + 1}
+                            </span>
+                          )}
                           {row.rebalanceDate && (
                             <span
                               className="ml-1.5 text-[10px] font-normal uppercase text-[var(--ink)]/70"
@@ -2203,8 +2433,16 @@ export function GoalPlannerView({
                             </span>
                           )}
                         </td>
-                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                          {formatINR(row.inflatedTargetNeed, currencyFormat)}
+                        <td
+                          className={`py-2.5 px-3 text-right whitespace-nowrap ${
+                            isDrawdown && draftGoal.type !== 'RETIREMENT'
+                              ? 'font-extrabold text-[var(--loss)]'
+                              : ''
+                          }`}
+                        >
+                          {isDrawdown && draftGoal.type !== 'RETIREMENT'
+                            ? `– ${formatINR(row.inflatedTargetNeed, currencyFormat)}`
+                            : formatINR(row.inflatedTargetNeed, currencyFormat)}
                         </td>
                         <td className="py-2.5 px-2.5 text-right whitespace-nowrap">
                           {row.stepUpPercent > 0 ? `${row.stepUpPercent.toFixed(1)}%` : '—'}

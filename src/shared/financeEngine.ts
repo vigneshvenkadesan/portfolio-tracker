@@ -1479,7 +1479,13 @@ export function calculateGoalProjection(params: {
       minPlanCorpusEnd = (minPlanCorpusPrev - inflatedNeed) * growthFactor;
     }
 
-    const isDepleted = isDrawdown && anchoredCorpusEnd <= 0;
+    const isFinalFiniteDrawdown =
+      !isRetirement && hasMultiYearDrawdown && i === glidePath.length - 1;
+    const isDepleted =
+      isDrawdown &&
+      (isFinalFiniteDrawdown
+        ? anchoredCorpusEnd < -Math.max(500, inflatedNeed * 0.005)
+        : anchoredCorpusEnd <= 0);
     if (isDepleted && depletionYear === null) {
       depletionYear = entry.year;
     }

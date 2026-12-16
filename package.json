@@ -4,7 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "NODE_ENV=development tsx server.ts",
+    "dev": "tsx server.ts --dev",
     "start": "node server.ts",
     "build": "next build",
     "clean": "rm -rf .next dist server.js",

@@ -812,6 +812,268 @@ test('Mid-year custom start date aligns step-ups, annual inflows, rebalancing bo
   assert.equal(extended.endDate, '2029-12-31');
 });
 
+test('Goal lump sum PURCHASE treated identically to CAMS portfolio import for FIFO cost, valuation, and allocation', () => {
+  const goal: GoalDoc = {
+    _id: 'g-lumpsum',
+    name: 'Home Fund',
+    type: 'HOME',
+    startYear: 2026,
+    targetYear: 2030,
+    startDate: '2026-01-01',
+    endDate: '2030-12-31',
+    durationMonths: 60,
+    durationYears: 5,
+    startingCorpus: 0,
+    initialMonthlySip: 20000,
+    baseTargetNeed: 2000000,
+    inflationRate: 6,
+    payoutDurationYears: 1,
+    stepUpSchedule: [{ fromYear: 2026, toYear: 2030, stepUpPercent: 8 }],
+    equityReturnAssumption: 12,
+    debtReturnAssumption: 6.5,
+    rebalanceDriftThreshold: 5,
+    glidePath: buildDefaultGlidePath({
+      type: 'HOME',
+      startYear: 2026,
+      targetYear: 2030,
+      startDate: '2026-01-01',
+      endDate: '2030-12-31',
+      durationMonths: 60,
+      equityReturnAssumption: 12,
+      debtReturnAssumption: 6.5,
+    }),
+    createdAt: '2026-01-01',
+    updatedAt: '2026-01-01',
+  };
+
+  const lumpEqInv: InvestmentDoc = {
+    _id: 'inv-ls-eq',
+    date: '2026-03-15',
+    goalId: 'g-lumpsum',
+    fundHouse: 'PPFAS Mutual Fund',
+    fundType: 'EQUITY',
+    category: 'Flexi Cap',
+    schemeName: 'Parag Parikh Flexi Cap Fund Direct Growth',
+    folioNumber: 'LUMPSUM',
+    isin: '',
+    transactionType: 'PURCHASE',
+    amount: 200000,
+    units: 2000,
+    nav: 100,
+    accountHolder: 'Primary',
+    notes: 'Lump Sum EQUITY Portfolio Addition',
+    source: 'CAMS_AI',
+    executionStatus: 'EXECUTED',
+  };
+
+  const lumpDebtInv: InvestmentDoc = {
+    _id: 'inv-ls-dt',
+    date: '2026-04-10',
+    goalId: 'g-lumpsum',
+    fundHouse: 'HDFC Mutual Fund',
+    fundType: 'DEBT',
+    category: 'Arbitrage',
+    schemeName: 'HDFC Arbitrage Fund Direct Growth',
+    folioNumber: 'LUMPSUM',
+    isin: '',
+    transactionType: 'PURCHASE',
+    amount: 100000,
+    units: 10000,
+    nav: 10,
+    accountHolder: 'Primary',
+    notes: 'Lump Sum DEBT Portfolio Addition',
+    source: 'CAMS_AI',
+    executionStatus: 'EXECUTED',
+  };
+
+  const holdings: HoldingDoc[] = [
+    {
+      _id: 'h-eq',
+      goalId: 'g-lumpsum',
+      fundHouse: 'PPFAS Mutual Fund',
+      fundType: 'EQUITY',
+      category: 'Flexi Cap',
+      schemeName: 'Parag Parikh Flexi Cap Fund Direct Growth',
+      folioNumber: 'LUMPSUM',
+      isin: '',
+      currentNav: 112,
+      currentValueOverride: null,
+      status: 'ACTIVE',
+      notes: '',
+      updatedAt: '2026-12-16',
+    },
+    {
+      _id: 'h-dt',
+      goalId: 'g-lumpsum',
+      fundHouse: 'HDFC Mutual Fund',
+      fundType: 'DEBT',
+      category: 'Arbitrage',
+      schemeName: 'HDFC Arbitrage Fund Direct Growth',
+      folioNumber: 'LUMPSUM',
+      isin: '',
+      currentNav: 10.6,
+      currentValueOverride: null,
+      status: 'ACTIVE',
+      notes: '',
+      updatedAt: '2026-12-16',
+    },
+  ];
+
+  const fifo = calculateFifoHoldings({
+    goals: [goal],
+    investments: [lumpEqInv, lumpDebtInv],
+    redemptions: [],
+    holdingsValuations: holdings,
+  });
+
+  const eqHolding = fifo.find((h) => h.assetClass === 'EQUITY')!;
+  const dtHolding = fifo.find((h) => h.assetClass === 'DEBT')!;
+  assert.equal(eqHolding.netInvested, 200000);
+  assert.equal(eqHolding.currentValue, 224000);
+  assert.equal(eqHolding.unrealizedGains, 24000);
+  assert.equal(dtHolding.netInvested, 100000);
+  assert.equal(dtHolding.currentValue, 106000);
+
+  const inflows = aggregateGoalAnnualInflows(goal, [lumpEqInv, lumpDebtInv]);
+  assert.equal(inflows[2026], 300000);
+
+  const proj = calculateGoalProjection({
+    goal,
+    actualAnnualInflowsByYear: inflows,
+    actualEquityValue: eqHolding.currentValue,
+    actualDebtValue: dtHolding.currentValue,
+    currentYear: 2026,
+  });
+  assert.equal(proj.rows[0].actualYearlySip, 300000);
+  assert.equal(proj.rebalancing.actualEquityValue, 224000);
+  assert.equal(proj.rebalancing.actualDebtValue, 106000);
+});
+
+test('Child Education goal ending 2046 withdraws over 4 years through 2050 cleanly without false depletion', () => {
+  const startDate = '2027-01-01';
+  const durationMonths = 240; // 20 years: Jan 2027 -> Dec 2046
+  const endDate = calculateGoalEndDate(startDate, durationMonths);
+  assert.equal(endDate, '2046-12-31');
+
+  const glidePath = buildDefaultGlidePath({
+    type: 'EDUCATION',
+    startYear: 2027,
+    targetYear: 2046,
+    startDate,
+    endDate,
+    durationMonths,
+    payoutDurationYears: 4,
+    equityReturnAssumption: 12,
+    debtReturnAssumption: 7,
+  });
+
+  // 20 accumulation periods (2027..2046) + 4 withdrawal periods (2047..2050)
+  assert.equal(glidePath.length, 24);
+  assert.equal(glidePath[19].year, 2046);
+  assert.equal(glidePath[20].year, 2047);
+  assert.equal(glidePath[23].year, 2050);
+
+  const eduGoal: GoalDoc = {
+    _id: 'edu-2046-2050',
+    name: 'Child UG Education',
+    type: 'EDUCATION',
+    startYear: 2027,
+    targetYear: 2046,
+    startDate,
+    endDate,
+    durationMonths,
+    durationYears: 20,
+    startingCorpus: 0,
+    initialMonthlySip: 10000,
+    baseTargetNeed: 500000,
+    inflationRate: 8,
+    payoutDurationYears: 4,
+    stepUpSchedule: [{ fromYear: 2027, toYear: 2046, stepUpPercent: 8 }],
+    equityReturnAssumption: 12,
+    debtReturnAssumption: 7,
+    rebalanceDriftThreshold: 5,
+    glidePath,
+    sipControl: {
+      status: 'ACTIVE',
+      currentMonthlySip: 10000,
+      sipDayOfMonth: 5,
+      effectiveFromDate: '2027-01-01',
+      pausedFrom: null,
+      pausedUntil: null,
+      skippedMonths: [],
+    },
+    createdAt: '2026-12-16',
+    updatedAt: '2026-12-16',
+  };
+
+  const baseProj = calculateGoalProjection({
+    goal: eduGoal,
+    actualAnnualInflowsByYear: {},
+    actualEquityValue: 0,
+    actualDebtValue: 0,
+    currentYear: 2026,
+  });
+
+  assert.equal(baseProj.timeline?.investmentMonths, 240);
+  assert.equal(baseProj.timeline?.periods.length, 20);
+  assert.equal(baseProj.timeline?.drawdownPeriods.length, 4);
+  assert.equal(baseProj.timeline?.drawdownPeriods[0].periodStartDate, '2047-01-01');
+  assert.equal(baseProj.timeline?.drawdownPeriods[3].periodEndDate, '2050-12-31');
+
+  const accumRows = baseProj.rows.filter((r) => r.phase === 'ACCUMULATION');
+  const drawdownRows = baseProj.rows.filter((r) => r.phase === 'DRAWDOWN');
+  assert.equal(accumRows.length, 20);
+  assert.equal(drawdownRows.length, 4);
+  assert.equal(drawdownRows[0].year, 2047);
+  assert.equal(drawdownRows[3].year, 2050);
+
+  // Zero SIPs scheduled during drawdown; withdrawals increase with inflation each year
+  for (let idx = 0; idx < drawdownRows.length; idx++) {
+    assert.equal(drawdownRows[idx].plannedMonthlySip, 0);
+    assert.equal(drawdownRows[idx].plannedYearlySip, 0);
+    assert.equal(drawdownRows[idx].targetEquityPercent, 0);
+    assert.equal(drawdownRows[idx].targetDebtPercent, 100);
+    if (idx > 0) {
+      assert.ok(drawdownRows[idx].inflatedTargetNeed > drawdownRows[idx - 1].inflatedTargetNeed);
+    }
+  }
+
+  // Monthly schedule must stop at accumulation end (2046) — 240 SIP installments total
+  const schedule = buildGoalMonthlySchedule(eduGoal, baseProj);
+  assert.equal(schedule.length, 240);
+  assert.equal(schedule[0].date, '2027-01-05');
+  assert.equal(schedule[239].date, '2046-12-05');
+
+  // When funded at the exact minimum SIP required, all 4 years (2047..2050) are covered cleanly
+  const fundedProj = calculateGoalProjection({
+    goal: {
+      ...eduGoal,
+      initialMonthlySip: baseProj.minStartingMonthlySipRequired,
+    },
+    actualAnnualInflowsByYear: {},
+    actualEquityValue: 0,
+    actualDebtValue: 0,
+    currentYear: 2026,
+  });
+  assert.equal(fundedProj.depletionYear, null);
+  const fundedDrawdowns = fundedProj.rows.filter((r) => r.phase === 'DRAWDOWN');
+  assert.equal(fundedDrawdowns[3].isDepleted, false);
+  assert.ok(fundedDrawdowns[2].projectedCorpus > fundedDrawdowns[3].inflatedTargetNeed * 0.99);
+
+  // Severely underfunding triggers genuine depletion before finishing all 4 spend years
+  const underfundedProj = calculateGoalProjection({
+    goal: {
+      ...eduGoal,
+      initialMonthlySip: Math.max(1000, Math.round(baseProj.minStartingMonthlySipRequired * 0.4)),
+    },
+    actualAnnualInflowsByYear: {},
+    actualEquityValue: 0,
+    actualDebtValue: 0,
+    currentYear: 2026,
+  });
+  assert.notEqual(underfundedProj.depletionYear, null);
+});
+
 
 
 

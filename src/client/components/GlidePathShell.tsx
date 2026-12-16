@@ -25,6 +25,7 @@ import type {
 } from '../../shared/types.ts';
 import { api, type SettingsResponse } from '../api.ts';
 import { AddGoalWizard } from './AddGoalWizard.tsx';
+import { AddLumpSumModal } from './AddLumpSumModal.tsx';
 import { AdvisorView } from './AdvisorView.tsx';
 import { AnnualReviewView } from './AnnualReviewView.tsx';
 import { CamsImportView } from './CamsImportView.tsx';
@@ -84,6 +85,7 @@ export function GlidePathShell() {
 
   const [selectedGoalId, setSelectedGoalId] = useState<string | null>(null);
   const [wizardOpen, setWizardOpen] = useState(false);
+  const [lumpSumGoalId, setLumpSumGoalId] = useState<string | null>(null);
 
   const [dashboard, setDashboard] = useState<DashboardSummary | null>(null);
   const [goals, setGoals] = useState<GoalDoc[]>([]);
@@ -288,6 +290,7 @@ export function GlidePathShell() {
                 currencyFormat={currencyFormat}
                 onSelectGoal={handleOpenGoal}
                 onOpenNewGoal={() => setWizardOpen(true)}
+                onAddLumpSum={(gid) => setLumpSumGoalId(gid)}
                 onNavigateCams={() => navigateTab('cams')}
                 onNavigateReview={() => navigateTab('review')}
                 onNavigateSips={() => navigateTab('sips')}
@@ -305,6 +308,7 @@ export function GlidePathShell() {
                 onSelectGoal={(id) => setSelectedGoalId(id)}
                 onBackToOverview={() => navigateTab('overview')}
                 onOpenNewGoal={() => setWizardOpen(true)}
+                onAddLumpSum={(gid) => setLumpSumGoalId(gid)}
                 onRefresh={fetchAll}
               />
             )}
@@ -416,6 +420,17 @@ export function GlidePathShell() {
         onClose={() => setWizardOpen(false)}
         onCreated={handleGoalCreated}
         currencyFormat={currencyFormat}
+      />
+
+      {/* Goal-Level Lump Sum Investment Modal (Stored identically to CAMS Import) */}
+      <AddLumpSumModal
+        open={Boolean(lumpSumGoalId)}
+        initialGoalId={lumpSumGoalId}
+        goals={goals}
+        existingHoldings={dashboard?.holdings ?? []}
+        currencyFormat={currencyFormat}
+        onClose={() => setLumpSumGoalId(null)}
+        onImported={fetchAll}
       />
     </div>
   );
