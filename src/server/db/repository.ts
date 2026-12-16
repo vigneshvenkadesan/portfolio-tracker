@@ -539,6 +539,52 @@ export const repository = {
     return createdGoal;
   },
 
+  async syncLinkedSipScheduleAmounts(
+    goal: GoalDoc,
+    ownerId: string,
+    effectiveDateIso?: string,
+    action: 'MODIFY' | 'PAUSE' | 'RESUME' = 'MODIFY'
+  ): Promise<void> {
+    const linkedSchedules = (await this.listSipSchedules(ownerId)).filter(
+      (s) => s.goalId === goal._id && s.isGoalTimelineLinked && s.status !== 'CANCELLED'
+    );
+    if (linkedSchedules.length === 0) return;
+
+    const refDate = effectiveDateIso ?? new Date().toISOString().slice(0, 10);
+    const targetYearNow = Number(refDate.slice(0, 4)) || new Date().getFullYear();
+    const glideForMix =
+      goal.glidePath?.find((g) => g.year === targetYearNow) ??
+      goal.glidePath?.find((g) => g.year >= targetYearNow) ??
+      goal.glidePath?.[0];
+    const eqPct = Math.max(0, Math.min(100, Number(glideForMix?.equityPercent ?? 60)));
+    const nextSipTotal = Math.max(
+      0,
+      Math.round(goal.sipControl?.currentMonthlySip ?? goal.initialMonthlySip ?? 0)
+    );
+    const eqSip = Math.round((nextSipTotal * eqPct) / 100);
+    const dtSip = Math.max(0, nextSipTotal - eqSip);
+
+    for (const sched of linkedSchedules) {
+      if (action === 'PAUSE' || goal.sipControl?.status === 'PAUSED') {
+        await this.updateSipSchedule(sched._id, ownerId, { status: 'PAUSED' });
+        continue;
+      }
+      const nextMonthly =
+        linkedSchedules.length === 1
+          ? nextSipTotal
+          : sched.assetAllocation === 'EQUITY'
+            ? eqSip
+            : dtSip;
+      const freqMult =
+        sched.frequency === 'YEARLY' ? 12 : sched.frequency === 'QUARTERLY' ? 3 : 1;
+      const nextAmount = Math.round(nextMonthly * freqMult);
+      await this.updateSipSchedule(sched._id, ownerId, {
+        status: nextAmount > 0 ? 'ACTIVE' : 'PAUSED',
+        amount: nextAmount > 0 ? nextAmount : sched.amount,
+      });
+    }
+  },
+
   async syncTimelineSipSchedulesForGoal(goal: GoalDoc, createIfMissing = false): Promise<void> {
     if (!goal.startDate || !goal.endDate) return;
     const ownerId = goal.ownerId ?? DEFAULT_OWNER_ID;
@@ -818,11 +864,26 @@ export const repository = {
 
     if (
       savedGoal &&
-      (timelineChanged || patch.sipControl !== undefined || patch.payoutDurationYears !== undefined) &&
+      (timelineChanged ||
+        patch.sipControl !== undefined ||
+        patch.payoutDurationYears !== undefined ||
+        patch.initialMonthlySip !== undefined ||
+        patch.glidePath !== undefined) &&
       savedGoal.startDate &&
       savedGoal.endDate
     ) {
       await this.syncTimelineSipSchedulesForGoal(savedGoal, false);
+      if (
+        patch.sipControl !== undefined ||
+        patch.initialMonthlySip !== undefined ||
+        patch.glidePath !== undefined
+      ) {
+        await this.syncLinkedSipScheduleAmounts(
+          savedGoal,
+          savedGoal.ownerId ?? DEFAULT_OWNER_ID,
+          savedGoal.sipControl?.effectiveFromDate
+        );
+      }
     }
 
     return savedGoal;
@@ -2155,34 +2216,19 @@ export const repository = {
     if (!updated) return null;
 
     // Keep timeline-linked automated SIP schedules synchronized when monthly SIP is modified/paused/resumed
-    const linkedSchedules = (await this.listSipSchedules(ownerId)).filter(
-      (s) => s.goalId === goalId && s.isGoalTimelineLinked && s.status !== 'CANCELLED'
-    );
-    if (linkedSchedules.length > 0 && effectiveInput.action !== 'SKIP_MONTHS') {
-      const targetYearNow = Number(effectiveInput.effectiveDate.slice(0, 4)) || new Date().getFullYear();
-      const glideForMix =
-        modifiedGoal.glidePath.find((g) => g.year === targetYearNow) ?? modifiedGoal.glidePath[0];
-      const eqPct = Math.max(0, Math.min(100, Number(glideForMix?.equityPercent ?? 60)));
-      const nextSipTotal = Math.max(0, Math.round(modifiedGoal.sipControl?.currentMonthlySip ?? 0));
-      const eqSip = Math.round((nextSipTotal * eqPct) / 100);
-      const dtSip = Math.max(0, nextSipTotal - eqSip);
-
-      for (const sched of linkedSchedules) {
-        if (effectiveInput.action === 'PAUSE') {
-          await this.updateSipSchedule(sched._id, ownerId, { status: 'PAUSED' });
-          continue;
-        }
-        const nextAmount =
-          linkedSchedules.length === 1
-            ? nextSipTotal
-            : sched.assetAllocation === 'EQUITY'
-              ? eqSip
-              : dtSip;
-        await this.updateSipSchedule(sched._id, ownerId, {
-          status: nextAmount > 0 ? 'ACTIVE' : 'PAUSED',
-          amount: nextAmount > 0 ? nextAmount : sched.amount,
-        });
-      }
+    if (effectiveInput.action !== 'SKIP_MONTHS') {
+      const actionType =
+        effectiveInput.action === 'PAUSE'
+          ? 'PAUSE'
+          : effectiveInput.action === 'RESUME'
+            ? 'RESUME'
+            : 'MODIFY';
+      await this.syncLinkedSipScheduleAmounts(
+        updated,
+        ownerId,
+        effectiveInput.effectiveDate,
+        actionType
+      );
     }
 
     return { goal: updated, impact: finalImpact };
@@ -2240,10 +2286,12 @@ export const repository = {
       throw new Error('End date cannot be earlier than start date');
     }
 
-    const portfolioName =
+    const fallbackLabel = `${goal.name} ${assetAllocation === 'EQUITY' ? 'Equity' : 'Debt'} SIP`;
+    const schemeName =
+      String(input.schemeName ?? '').trim() ||
       String(input.portfolioName ?? '').trim() ||
-      `${goal.name} ${assetAllocation === 'EQUITY' ? 'Equity' : 'Debt'} Portfolio`;
-    const schemeName = String(input.schemeName ?? '').trim() || portfolioName;
+      fallbackLabel;
+    const portfolioName = String(input.portfolioName ?? '').trim() || schemeName;
     const fundHouse = String(input.fundHouse ?? '').trim() || 'Goal Portfolio';
     const folioNumber = String(input.folioNumber ?? '').trim() || 'AUTO-SIP';
 
@@ -2457,7 +2505,7 @@ export const repository = {
               units: 0,
               nav: 0,
               accountHolder: 'Primary',
-              notes: `Auto-scheduled ${sched.frequency.toLowerCase()} SIP (${sched.portfolioName}) — pending execution confirmation`,
+              notes: `Auto-scheduled ${sched.frequency.toLowerCase()} SIP (${sched.schemeName || sched.portfolioName}) — pending execution confirmation`,
               source: 'SIP_SCHEDULER',
               executionStatus: 'PENDING',
               sipScheduleId: sched._id,
@@ -2546,7 +2594,7 @@ export const repository = {
           units: 0,
           nav: 0,
           accountHolder: 'Primary',
-          notes: `Auto-scheduled ${sched.frequency.toLowerCase()} SIP (${sched.portfolioName}) — pending execution confirmation`,
+          notes: `Auto-scheduled ${sched.frequency.toLowerCase()} SIP (${sched.schemeName || sched.portfolioName}) — pending execution confirmation`,
           source: 'SIP_SCHEDULER',
           executionStatus: 'PENDING',
           sipScheduleId: sched._id,

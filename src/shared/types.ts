@@ -525,6 +525,8 @@ export interface GoalProjectionRow {
   plannedYearlySip: number;
   actualMonthlySip: number;
   actualYearlySip: number;
+  lumpSumAdded?: number;
+  preStartLumpSumAdded?: number;
   inflatedTargetNeed: number;
   targetEquityPercent: number;
   targetDebtPercent: number;
@@ -662,6 +664,110 @@ export interface ExtractedCamsRow {
   isDuplicate: boolean;
   duplicateReason?: string;
   selected: boolean;
+}
+
+export interface GoalSipScheduleBreakdownRow {
+  scheduleId: string;
+  displayFundName: string;
+  portfolioName: string;
+  schemeName: string;
+  folioNumber: string;
+  assetAllocation: 'EQUITY' | 'DEBT';
+  fundType: FundType;
+  frequency: SipScheduleDoc['frequency'];
+  rawAmount: number;
+  monthlyEquivalentAmount: number;
+  shareOfTotalSipPercent: number;
+  suggestedMonthlyAmount: number;
+  deltaMonthlyAmount: number;
+  status: SipScheduleDoc['status'];
+  dayOfMonth: number;
+  startDate: string;
+  endDate: string | null;
+}
+
+export interface GoalFundHoldingBreakdownRow {
+  key: string;
+  schemeName: string;
+  fundHouse: string;
+  folioNumber: string;
+  category: string;
+  assetClass: 'EQUITY' | 'DEBT';
+  currentValue: number;
+  netInvested: number;
+  unrealizedGains: number;
+  holdingSharePercent: number;
+  monthlySipAmount: number;
+  sipSharePercent: number;
+}
+
+export interface GoalSipAlignmentAnalysis {
+  analysisYear: number;
+  rebalanceHorizonMonths: number;
+  horizonLabel: string;
+  activeScheduleCount: number;
+  pausedScheduleCount: number;
+  goalPlannedMonthlySip: number;
+  scheduledMonthlyTotal: number;
+  scheduledEquityMonthly: number;
+  scheduledDebtMonthly: number;
+  scheduledEquityPercent: number;
+  scheduledDebtPercent: number;
+  sipVsPlannedGapMonthly: number;
+  actualCorpusHeld: number;
+  actualEquityHeld: number;
+  actualDebtHeld: number;
+  actualEquityPercent: number;
+  actualDebtPercent: number;
+  targetEquityPercent: number;
+  targetDebtPercent: number;
+  recommendedEquityMonthly: number;
+  recommendedDebtMonthly: number;
+  recommendedEquityPercent: number;
+  recommendedDebtPercent: number;
+  equityDeltaMonthly: number;
+  debtDeltaMonthly: number;
+  projectedYearEndWithCurrentSip: {
+    equityPercent: number;
+    debtPercent: number;
+    driftPercent: number;
+  };
+  projectedYearEndWithAdjustedSip: {
+    equityPercent: number;
+    debtPercent: number;
+    driftPercent: number;
+  };
+  alignmentStatus: 'NO_SCHEDULES' | 'ALIGNED' | 'NEEDS_ADJUSTMENT';
+  alignmentHeadline: string;
+  adjustmentActionSummary: string;
+  missingAssetLeg: 'EQUITY' | 'DEBT' | null;
+  scheduleRows: GoalSipScheduleBreakdownRow[];
+  fundHoldings: GoalFundHoldingBreakdownRow[];
+}
+
+export interface GoalPeriodLumpSumDetail {
+  date: string;
+  schemeName: string;
+  fundType: FundType;
+  amount: number;
+  isPreStart: boolean;
+}
+
+export interface GoalPeriodBreakdown {
+  totalInflowsByYear: Record<number, number>;
+  sipOnlyInflowsByYear: Record<number, number>;
+  sipMonthsCountByYear: Record<number, number>;
+  lumpSumAddedByYear: Record<number, number>;
+  preStartLumpSumByYear: Record<number, number>;
+  lumpSumDetailsByYear: Record<number, GoalPeriodLumpSumDetail[]>;
+  totalLumpSumAdded: number;
+}
+
+export interface CurrentYearActualSipResolution {
+  currentYearRowYear: number | null;
+  fetchedCurrentYearMonthlySip: number;
+  scheduledCurrentYearMonthlySip: number;
+  executedSipMonthly: number;
 }
 
 export interface CamsExtractionResponse {

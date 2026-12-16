@@ -31,8 +31,10 @@ import {
   YAxis,
 } from 'recharts';
 import {
-  aggregateGoalAnnualInflows,
+  aggregateGoalPeriodBreakdown,
+  analyzeGoalSipAlignment,
   applyAllocationBlocksToGlidePath,
+  applySipModificationToGoal,
   buildDefaultGlidePath,
   buildDefaultStepUpSchedule,
   buildGoalMonthlySchedule,
@@ -45,16 +47,20 @@ import {
   getEffectiveGoalCoverage,
   getStepUpForYear,
   reconstructOriginalGoal,
+  resolveCurrentYearActualSip,
   resolveGoalTimeline,
+  solveRequiredMonthlySipFromCurrentCorpus,
 } from '../../shared/financeEngine.ts';
 import { formatDateShort, formatINR } from '../../shared/formatters.ts';
 import type {
   AllocationBlock,
   CurrencyFormat,
   DashboardSummary,
+  FundType,
   GlidePathEntry,
   GoalDoc,
   InvestmentDoc,
+  SipScheduleDoc,
 } from '../../shared/types.ts';
 import { api } from '../api.ts';
 import {
@@ -70,12 +76,14 @@ interface GoalPlannerViewProps {
   goals: GoalDoc[];
   dashboard: DashboardSummary;
   investments: InvestmentDoc[];
+  sipSchedules?: SipScheduleDoc[];
   selectedGoalId: string | null;
   currencyFormat: CurrencyFormat;
   onSelectGoal: (goalId: string) => void;
   onBackToOverview: () => void;
   onOpenNewGoal: () => void;
   onAddLumpSum?: (goalId: string) => void;
+  onNavigateSips?: () => void;
   onRefresh: () => Promise<void>;
 }
 
@@ -86,12 +94,14 @@ export function GoalPlannerView({
   goals,
   dashboard,
   investments,
+  sipSchedules = [],
   selectedGoalId,
   currencyFormat,
   onSelectGoal,
   onBackToOverview,
   onOpenNewGoal,
   onAddLumpSum,
+  onNavigateSips,
   onRefresh,
 }: GoalPlannerViewProps) {
   const activeGoal = useMemo(
@@ -110,14 +120,18 @@ export function GoalPlannerView({
   const [showSimulator, setShowSimulator] = useState(true);
   const [showGlideEditor, setShowGlideEditor] = useState(false);
   const [glideEditMode, setGlideEditMode] = useState<'BLOCKS' | 'YEARLY'>('BLOCKS');
+  const [autoAlignSipOnRatioChange, setAutoAlignSipOnRatioChange] = useState(true);
   const [showStepUpEditor, setShowStepUpEditor] = useState(false);
   const [showSheetWorkbook, setShowSheetWorkbook] = useState(true);
   const [sheetTab, setSheetTab] = useState<SheetTab>('CALCULATOR');
+  const [applyingSipRebalance, setApplyingSipRebalance] = useState(false);
+  const [sipRebalanceMessage, setSipRebalanceMessage] = useState<string | null>(null);
 
   useEffect(() => {
     setDraftGoal(activeGoal ? JSON.parse(JSON.stringify(activeGoal)) : null);
     setHasUnsavedChanges(false);
     setSaveMessage(null);
+    setSipRebalanceMessage(null);
   }, [activeGoal]);
 
   const goalSummary = useMemo(
@@ -125,10 +139,15 @@ export function GoalPlannerView({
     [dashboard.goalSummaries, draftGoal?._id]
   );
 
-  const actualInflowsByYear = useMemo(() => {
-    if (!draftGoal) return {};
-    return aggregateGoalAnnualInflows(draftGoal, investments, draftGoal._id);
+  const periodBreakdown = useMemo(() => {
+    if (!draftGoal) return null;
+    return aggregateGoalPeriodBreakdown(draftGoal, investments, draftGoal._id);
   }, [investments, draftGoal]);
+
+  const actualInflowsByYear = useMemo(
+    () => periodBreakdown?.totalInflowsByYear ?? {},
+    [periodBreakdown]
+  );
 
   const resolvedTimeline = useMemo(
     () =>
@@ -157,13 +176,45 @@ export function GoalPlannerView({
       actualAnnualInflowsByYear: actualInflowsByYear,
       actualEquityValue: goalSummary?.equityValue ?? 0,
       actualDebtValue: goalSummary?.debtValue ?? 0,
+      lumpSumAddedByYear: periodBreakdown?.lumpSumAddedByYear,
+      preStartLumpSumByYear: periodBreakdown?.preStartLumpSumByYear,
     });
-  }, [draftGoal, actualInflowsByYear, goalSummary]);
+  }, [draftGoal, actualInflowsByYear, goalSummary, periodBreakdown]);
+
+  const currentYearActualSip = useMemo(() => {
+    if (!draftGoal || !projection || !periodBreakdown) return null;
+    return resolveCurrentYearActualSip({
+      goal: draftGoal,
+      rows: projection.rows,
+      sipSchedules,
+      periodBreakdown,
+    });
+  }, [draftGoal, projection, sipSchedules, periodBreakdown]);
 
   const monthlySchedule = useMemo(() => {
     if (!draftGoal || !projection) return [];
     return buildGoalMonthlySchedule(draftGoal, projection);
   }, [draftGoal, projection]);
+
+  const sipAlignment = useMemo(() => {
+    if (!draftGoal || !projection) return null;
+    return analyzeGoalSipAlignment({
+      goal: draftGoal,
+      projection,
+      sipSchedules,
+      holdings: dashboard.holdings,
+    });
+  }, [draftGoal, projection, sipSchedules, dashboard.holdings]);
+
+  const sipTargetSolver = useMemo(() => {
+    if (!draftGoal) return null;
+    return solveRequiredMonthlySipFromCurrentCorpus({
+      goal: draftGoal,
+      actualAnnualInflowsByYear: actualInflowsByYear,
+      actualEquityValue: goalSummary?.equityValue ?? 0,
+      actualDebtValue: goalSummary?.debtValue ?? 0,
+    });
+  }, [draftGoal, actualInflowsByYear, goalSummary]);
 
   const originalProjection = useMemo(() => {
     if (!draftGoal?.originalPlan) return null;
@@ -399,6 +450,36 @@ export function GoalPlannerView({
     });
   };
 
+  const alignGoalSipToTargetWithStepUp = (
+    candidateGoal: GoalDoc,
+    messagePrefix?: string
+  ) => {
+    const solved = solveRequiredMonthlySipFromCurrentCorpus({
+      goal: candidateGoal,
+      actualAnnualInflowsByYear: actualInflowsByYear,
+      actualEquityValue: goalSummary?.equityValue ?? 0,
+      actualDebtValue: goalSummary?.debtValue ?? 0,
+    });
+    const aligned = applySipModificationToGoal(candidateGoal, {
+      action: 'MODIFY',
+      newMonthlySip: solved.recommendedMonthlySip,
+      effectiveDate: solved.effectiveDate,
+      applyForwardYears: true,
+    });
+    const stepUpText =
+      aligned.stepUpSchedule.length > 0
+        ? aligned.stepUpSchedule.map((t) => `${t.stepUpPercent}%`).join('/')
+        : '0%';
+    setDraftGoal(aligned);
+    setHasUnsavedChanges(true);
+    setSaveMessage(
+      `${messagePrefix ? `${messagePrefix} · ` : ''}SIP aligned to ${formatINR(
+        solved.recommendedMonthlySip,
+        'FULL'
+      )}/mo (${stepUpText} step-up) · Save to commit`
+    );
+  };
+
   const updateGlideRowByYear = (year: number, patch: Partial<GlidePathEntry>) => {
     if (!draftGoal) return;
     const idx = draftGoal.glidePath.findIndex((e) => e.year === year);
@@ -411,7 +492,18 @@ export function GoalPlannerView({
       current.debtPercent = 100 - clamped;
     }
     next[idx] = current;
-    patchDraft({ glidePath: next });
+    const isAllocationOrReturnChange =
+      patch.equityPercent !== undefined ||
+      patch.equityReturnPercent !== undefined ||
+      patch.debtReturnPercent !== undefined;
+    if (isAllocationOrReturnChange && autoAlignSipOnRatioChange) {
+      alignGoalSipToTargetWithStepUp(
+        { ...draftGoal, glidePath: next },
+        `${year} Eq/Debt adjusted`
+      );
+    } else {
+      patchDraft({ glidePath: next });
+    }
   };
 
   const updateAllocationBlock = (blockIndex: number, patch: Partial<AllocationBlock>) => {
@@ -420,7 +512,15 @@ export function GoalPlannerView({
       i === blockIndex ? { ...b, ...patch } : b
     );
     const updatedGlide = applyAllocationBlocksToGlidePath(draftGoal.glidePath, updatedBlocks);
-    patchDraft({ glidePath: updatedGlide });
+    if (autoAlignSipOnRatioChange) {
+      const blk = updatedBlocks[blockIndex];
+      alignGoalSipToTargetWithStepUp(
+        { ...draftGoal, glidePath: updatedGlide },
+        blk ? `${blk.fromYear}–${blk.toYear} (${blk.equityPercent}E/${100 - blk.equityPercent}D)` : 'Ratio adjusted'
+      );
+    } else {
+      patchDraft({ glidePath: updatedGlide });
+    }
   };
 
   const handleSyncLiveHoldingsToCurrentYear = () => {
@@ -452,7 +552,14 @@ export function GoalPlannerView({
       equityReturnAssumption: draftGoal.equityReturnAssumption,
       debtReturnAssumption: draftGoal.debtReturnAssumption,
     });
-    patchDraft({ glidePath: generated });
+    if (autoAlignSipOnRatioChange) {
+      alignGoalSipToTargetWithStepUp(
+        { ...draftGoal, glidePath: generated },
+        'Glide path reset'
+      );
+    } else {
+      patchDraft({ glidePath: generated });
+    }
   };
 
   const handleSaveGoal = async () => {
@@ -499,6 +606,82 @@ export function GoalPlannerView({
       </div>
     );
   }
+
+  const handleApplySipRebalance = async () => {
+    if (!draftGoal || !sipAlignment || sipAlignment.alignmentStatus !== 'NEEDS_ADJUSTMENT') return;
+    setApplyingSipRebalance(true);
+    setSipRebalanceMessage(null);
+    try {
+      for (const row of sipAlignment.scheduleRows) {
+        if (row.deltaMonthlyAmount === 0) continue;
+        const mult = row.frequency === 'YEARLY' ? 12 : row.frequency === 'QUARTERLY' ? 3 : 1;
+        if (row.suggestedMonthlyAmount <= 0) {
+          await api.updateSipSchedule(row.scheduleId, { status: 'PAUSED' });
+        } else {
+          await api.updateSipSchedule(row.scheduleId, {
+            status: 'ACTIVE',
+            amount: Math.max(100, Math.round(row.suggestedMonthlyAmount * mult)),
+          });
+        }
+      }
+
+      if (sipAlignment.missingAssetLeg) {
+        const missingAsset = sipAlignment.missingAssetLeg;
+        const neededMonthly =
+          missingAsset === 'DEBT'
+            ? sipAlignment.recommendedDebtMonthly
+            : sipAlignment.recommendedEquityMonthly;
+        if (neededMonthly > 0) {
+          const matchedHolding = dashboard.holdings.find(
+            (h) =>
+              h.goalId === draftGoal._id &&
+              h.status === 'ACTIVE' &&
+              h.assetClass === missingAsset
+          );
+          const todayDate = new Date().toISOString().slice(0, 10);
+          const schedStart =
+            draftGoal.startDate && draftGoal.startDate > todayDate
+              ? draftGoal.startDate
+              : todayDate;
+          const schedEnd =
+            resolvedTimeline?.sipEndDate ??
+            resolvedTimeline?.endDate ??
+            draftGoal.endDate ??
+            `${draftGoal.targetYear}-12-31`;
+          const schemeName =
+            matchedHolding?.schemeName ??
+            `${draftGoal.name} ${missingAsset === 'DEBT' ? 'Debt' : 'Equity'} Rebalance SIP`;
+          await api.createSipSchedule({
+            goalId: draftGoal._id,
+            assetAllocation: missingAsset,
+            fundType: (matchedHolding?.fundType ?? missingAsset) as FundType,
+            portfolioName: schemeName,
+            schemeName,
+            fundHouse: matchedHolding?.fundHouse ?? 'Goal Rebalance SIP',
+            folioNumber: matchedHolding?.folioNumber ?? 'REBALANCE-SIP',
+            amount: neededMonthly,
+            dayOfMonth: draftGoal.sipControl?.sipDayOfMonth ?? 5,
+            startDate: schedStart,
+            endDate: schedEnd >= schedStart ? schedEnd : null,
+            frequency: 'MONTHLY',
+            isGoalTimelineLinked: true,
+            notes: `Added to rebalance ${missingAsset} allocation over ${sipAlignment.rebalanceHorizonMonths}M`,
+          });
+        }
+      }
+
+      await onRefresh();
+      setSipRebalanceMessage(
+        `Applied rebalanced SIP split: ${formatINR(sipAlignment.recommendedEquityMonthly, 'FULL')}/mo Equity + ${formatINR(sipAlignment.recommendedDebtMonthly, 'FULL')}/mo Debt.`
+      );
+    } catch (err) {
+      setSipRebalanceMessage(
+        err instanceof Error ? err.message : 'Unable to update automated SIP schedules.'
+      );
+    } finally {
+      setApplyingSipRebalance(false);
+    }
+  };
 
   const currentYear = new Date().getFullYear();
   const todayIso = new Date().toISOString().slice(0, 10);
@@ -845,7 +1028,9 @@ export function GoalPlannerView({
               <span className="font-mono text-xs tabular-nums">
                 DAY {draftGoal.sipControl?.sipDayOfMonth ?? 5} · MIN{' '}
                 {formatINR(
-                  currentRow?.minMonthlySipRequired ?? projection.minStartingMonthlySipRequired,
+                  sipTargetSolver?.recommendedMonthlySip ??
+                    currentRow?.minMonthlySipRequired ??
+                    projection.minStartingMonthlySipRequired,
                   'FULL'
                 )}
                 {(draftGoal.sipControl?.skippedMonths?.length ?? 0) > 0
@@ -853,17 +1038,16 @@ export function GoalPlannerView({
                   : ''}
               </span>
               <div className="flex items-center gap-1.5">
-                {draftGoal.initialMonthlySip < projection.minStartingMonthlySipRequired && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      patchDraft({ initialMonthlySip: projection.minStartingMonthlySipRequired })
-                    }
-                    className="px-2.5 py-1 bg-[var(--lime)] border-2 border-[var(--ink)] text-[11px] font-extrabold uppercase whitespace-nowrap"
-                  >
-                    APPLY MIN
-                  </button>
-                )}
+                {sipTargetSolver &&
+                  Math.abs(currentMonthlySip - sipTargetSolver.recommendedMonthlySip) >= 50 && (
+                    <button
+                      type="button"
+                      onClick={() => alignGoalSipToTargetWithStepUp(draftGoal)}
+                      className="px-2.5 py-1 bg-[var(--lime)] border-2 border-[var(--ink)] text-[11px] font-extrabold uppercase whitespace-nowrap"
+                    >
+                      ALIGN SIP
+                    </button>
+                  )}
                 <button
                   type="button"
                   onClick={() => setSipModalOpen(true)}
@@ -1550,6 +1734,47 @@ export function GoalPlannerView({
         {/* Expandable Glide Editor */}
         {showGlideEditor && (
           <div className="mt-5 p-4 sm:p-5 bg-[var(--mint)] border-[3px] border-[var(--ink)] space-y-4">
+            {/* SIP Auto-Alignment Strip for Ratio Adjustments */}
+            <div className="p-3 bg-[var(--yellow)] border-2 border-[var(--ink)] flex flex-wrap items-center justify-between gap-3 font-mono text-xs">
+              <div className="space-y-1">
+                <label className="inline-flex items-center gap-2 cursor-pointer font-extrabold uppercase">
+                  <input
+                    type="checkbox"
+                    checked={autoAlignSipOnRatioChange}
+                    onChange={(e) => setAutoAlignSipOnRatioChange(e.target.checked)}
+                    className="w-4 h-4 accent-[var(--ink)]"
+                  />
+                  AUTO-ALIGN SIP FOR TARGET CORPUS ON EQ / DEBT CHANGE
+                </label>
+                <div className="text-[11px] uppercase tabular-nums">
+                  TARGET: <strong>{formatINR(targetCorpus, currencyFormat)}</strong> · STEP-UP:{' '}
+                  <strong>
+                    {draftGoal.stepUpSchedule.length > 0
+                      ? draftGoal.stepUpSchedule
+                          .map((t) => `${t.stepUpPercent}% (${t.fromYear}–${t.toYear})`)
+                          .join(', ')
+                      : '0%'}
+                  </strong>{' '}
+                  {sipTargetSolver && (
+                    <>
+                      · REQUIRED SIP:{' '}
+                      <strong>{formatINR(sipTargetSolver.recommendedMonthlySip, 'FULL')}/MO</strong>
+                    </>
+                  )}
+                </div>
+              </div>
+              {sipTargetSolver &&
+                Math.abs(currentMonthlySip - sipTargetSolver.recommendedMonthlySip) >= 50 && (
+                  <button
+                    type="button"
+                    onClick={() => alignGoalSipToTargetWithStepUp(draftGoal)}
+                    className="poster-btn-ink px-3.5 text-xs uppercase whitespace-nowrap"
+                  >
+                    ALIGN SIP TO {formatINR(sipTargetSolver.recommendedMonthlySip, 'FULL')}/MO
+                  </button>
+                )}
+            </div>
+
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -2063,30 +2288,42 @@ export function GoalPlannerView({
               </div>
 
               <div className="space-y-2.5 border-t-2 border-[var(--ink)] pt-4">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-mono font-extrabold uppercase">STEP-UP TIERS</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const lastTo =
-                        draftGoal.stepUpSchedule[draftGoal.stepUpSchedule.length - 1]?.toYear ??
-                        draftGoal.startYear;
-                      patchDraft({
-                        stepUpSchedule: [
-                          ...draftGoal.stepUpSchedule,
-                          {
-                            fromYear: Math.min(draftGoal.targetYear, lastTo + 1),
-                            toYear: draftGoal.targetYear,
-                            stepUpPercent: 5,
-                          },
-                        ],
-                      });
-                    }}
-                    className="poster-btn-primary inline-flex items-center gap-1 px-3 text-xs uppercase"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    ADD TIER
-                  </button>
+                  <div className="flex items-center gap-2">
+                    {sipTargetSolver &&
+                      Math.abs(currentMonthlySip - sipTargetSolver.recommendedMonthlySip) >= 50 && (
+                        <button
+                          type="button"
+                          onClick={() => alignGoalSipToTargetWithStepUp(draftGoal, 'Step-up applied')}
+                          className="poster-btn-ink px-3 text-xs uppercase whitespace-nowrap"
+                        >
+                          ALIGN SIP ({formatINR(sipTargetSolver.recommendedMonthlySip, 'FULL')})
+                        </button>
+                      )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const lastTo =
+                          draftGoal.stepUpSchedule[draftGoal.stepUpSchedule.length - 1]?.toYear ??
+                          draftGoal.startYear;
+                        patchDraft({
+                          stepUpSchedule: [
+                            ...draftGoal.stepUpSchedule,
+                            {
+                              fromYear: Math.min(draftGoal.targetYear, lastTo + 1),
+                              toYear: draftGoal.targetYear,
+                              stepUpPercent: 5,
+                            },
+                          ],
+                        });
+                      }}
+                      className="poster-btn-primary inline-flex items-center gap-1 px-3 text-xs uppercase"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      ADD TIER
+                    </button>
+                  </div>
                 </div>
 
                 {draftGoal.stepUpSchedule.map((tier, idx) => (
@@ -2335,13 +2572,455 @@ export function GoalPlannerView({
         </div>
       </section>
 
+      {/* BAND 4.5: AUTOMATED SIP ANALYSIS, YEAR-END REBALANCE & FUND HOLDINGS (PAPER) */}
+      {sipAlignment && (
+        <section className="poster-band bg-[var(--paper)] text-[var(--ink)] space-y-6">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div>
+              <h2 className="poster-section-title">
+                AUTOMATED SIP &amp; FUND BREAKDOWN ({sipAlignment.analysisYear})
+              </h2>
+              <p className="mt-1 font-mono text-xs uppercase tabular-nums">
+                EQUITY / DEBT SIP SPLIT VS REBALANCING TARGET · {sipAlignment.horizonLabel} ·
+                PER-FUND HOLDINGS
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <span
+                className={`px-3 py-1.5 border-2 border-[var(--ink)] font-mono text-xs font-extrabold uppercase ${
+                  sipAlignment.alignmentStatus === 'ALIGNED'
+                    ? 'bg-[var(--lime)]'
+                    : sipAlignment.alignmentStatus === 'NEEDS_ADJUSTMENT'
+                      ? 'bg-[var(--yellow)]'
+                      : 'bg-[var(--paper)]'
+                }`}
+              >
+                {sipAlignment.alignmentStatus === 'ALIGNED'
+                  ? '● REBALANCE ALIGNED'
+                  : sipAlignment.alignmentStatus === 'NEEDS_ADJUSTMENT'
+                    ? '▲ ADJUST EQ / DEBT SIP'
+                    : '○ NO AUTOMATED SIPS'}
+              </span>
+              {onNavigateSips && (
+                <button
+                  type="button"
+                  onClick={onNavigateSips}
+                  className="poster-btn-secondary px-3.5 text-xs uppercase whitespace-nowrap"
+                >
+                  MANAGE SIPS →
+                </button>
+              )}
+            </div>
+          </div>
+
+          {sipRebalanceMessage && (
+            <div className="p-3 bg-[var(--lime)] border-2 border-[var(--ink)] font-mono text-xs font-bold uppercase">
+              ▲ {sipRebalanceMessage}
+            </div>
+          )}
+
+          {/* Alignment Callout + Adjustment Action */}
+          <div
+            className={`p-4 border-[3px] border-[var(--ink)] space-y-2 font-mono text-xs ${
+              sipAlignment.alignmentStatus === 'ALIGNED'
+                ? 'bg-[var(--lime)]/65'
+                : sipAlignment.alignmentStatus === 'NEEDS_ADJUSTMENT'
+                  ? 'bg-[var(--yellow)]/75'
+                  : 'bg-[var(--mint)]/45'
+            }`}
+          >
+            <p className="font-extrabold uppercase">{sipAlignment.alignmentHeadline}</p>
+            <p className="tabular-nums">{sipAlignment.adjustmentActionSummary}</p>
+            {Math.abs(sipAlignment.sipVsPlannedGapMonthly) >= 500 &&
+              sipAlignment.activeScheduleCount > 0 && (
+                <p className="text-[11px] uppercase tabular-nums font-bold">
+                  GOAL PLAN COMPARISON: AUTOMATED {formatINR(sipAlignment.scheduledMonthlyTotal, 'FULL')}/MO VS GOAL PLAN {formatINR(sipAlignment.goalPlannedMonthlySip, 'FULL')}/MO (
+                  {formatINR(sipAlignment.sipVsPlannedGapMonthly, 'FULL', { signed: true })}/MO)
+                </p>
+              )}
+          </div>
+
+          {/* 4 Summary Metrics */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="border-t-[3px] border-[var(--ink)] pt-2.5">
+              <span className="block font-mono text-[11px] uppercase">AUTOMATED SIP TOTAL</span>
+              <strong className="mt-1 block poster-display text-2xl tabular-nums">
+                {formatINR(sipAlignment.scheduledMonthlyTotal, 'FULL')}
+                <span className="font-mono text-xs font-normal">/mo</span>
+              </strong>
+              <span className="font-mono text-[11px] uppercase tabular-nums">
+                {sipAlignment.activeScheduleCount} ACTIVE
+                {sipAlignment.pausedScheduleCount > 0
+                  ? ` · ${sipAlignment.pausedScheduleCount} PAUSED`
+                  : ''}
+              </span>
+            </div>
+
+            <div className="border-t-[3px] border-[var(--ink)] pt-2.5">
+              <span className="block font-mono text-[11px] uppercase">CURRENT SIP SPLIT</span>
+              <strong className="mt-1 block poster-display text-2xl tabular-nums">
+                {sipAlignment.scheduledEquityPercent.toFixed(0)}E /{' '}
+                {sipAlignment.scheduledDebtPercent.toFixed(0)}D
+              </strong>
+              <span className="font-mono text-[11px] uppercase tabular-nums">
+                {formatINR(sipAlignment.scheduledEquityMonthly, currencyFormat)} EQ ·{' '}
+                {formatINR(sipAlignment.scheduledDebtMonthly, currencyFormat)} DT
+              </span>
+            </div>
+
+            <div className="border-t-[3px] border-[var(--ink)] pt-2.5">
+              <span className="block font-mono text-[11px] uppercase">
+                REBALANCE SPLIT ({sipAlignment.rebalanceHorizonMonths}M)
+              </span>
+              <strong className="mt-1 block poster-display text-2xl tabular-nums">
+                {sipAlignment.recommendedEquityPercent.toFixed(0)}E /{' '}
+                {sipAlignment.recommendedDebtPercent.toFixed(0)}D
+              </strong>
+              <span className="font-mono text-[11px] uppercase tabular-nums">
+                {formatINR(sipAlignment.recommendedEquityMonthly, currencyFormat)} EQ ·{' '}
+                {formatINR(sipAlignment.recommendedDebtMonthly, currencyFormat)} DT
+              </span>
+            </div>
+
+            <div className="border-t-[3px] border-[var(--ink)] pt-2.5">
+              <span className="block font-mono text-[11px] uppercase">HORIZON END DRIFT</span>
+              <strong className="mt-1 block poster-display text-2xl tabular-nums">
+                {sipAlignment.projectedYearEndWithCurrentSip.driftPercent.toFixed(1)}% →{' '}
+                {sipAlignment.projectedYearEndWithAdjustedSip.driftPercent.toFixed(1)}%
+              </strong>
+              <span className="font-mono text-[11px] uppercase tabular-nums">
+                CURRENT SIP VS ADJUSTED
+              </span>
+            </div>
+          </div>
+
+          {/* Stacked Visual Bars: Held Corpus vs Current SIP vs Rebalanced SIP */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 p-4 border-[3px] border-[var(--ink)] bg-[var(--mint)]/35 font-mono text-xs">
+            {[
+              {
+                title: `HELD CORPUS (${formatINR(sipAlignment.actualCorpusHeld, currencyFormat)})`,
+                eqPct: sipAlignment.actualEquityPercent,
+                dtPct: sipAlignment.actualDebtPercent,
+              },
+              {
+                title: `CURRENT SIP (${formatINR(sipAlignment.scheduledMonthlyTotal, 'FULL')}/MO)`,
+                eqPct: sipAlignment.scheduledEquityPercent,
+                dtPct: sipAlignment.scheduledDebtPercent,
+              },
+              {
+                title: `ADJUSTED SIP (${formatINR(
+                  sipAlignment.recommendedEquityMonthly + sipAlignment.recommendedDebtMonthly,
+                  'FULL'
+                )}/MO)`,
+                eqPct: sipAlignment.recommendedEquityPercent,
+                dtPct: sipAlignment.recommendedDebtPercent,
+              },
+            ].map((bar) => (
+              <div key={bar.title} className="space-y-1.5">
+                <div className="flex justify-between gap-2 text-[11px] uppercase tabular-nums">
+                  <span className="truncate">{bar.title}</span>
+                  <strong>
+                    {bar.eqPct.toFixed(0)}/{bar.dtPct.toFixed(0)}
+                  </strong>
+                </div>
+                <div className="h-7 w-full border-2 border-[var(--ink)] bg-[var(--paper)] flex">
+                  {bar.eqPct > 0 && (
+                    <div
+                      className="h-full bg-[var(--vermilion)] flex items-center px-1.5 text-[10px] font-extrabold overflow-hidden"
+                      style={{ width: `${bar.eqPct}%` }}
+                    >
+                      {bar.eqPct >= 22 ? `${bar.eqPct.toFixed(0)}% EQ` : ''}
+                    </div>
+                  )}
+                  {bar.dtPct > 0 && (
+                    <div
+                      className={`h-full bg-[var(--lilac)] flex items-center justify-end px-1.5 text-[10px] font-extrabold overflow-hidden ${
+                        bar.eqPct > 0 ? 'border-l-2 border-[var(--ink)]' : ''
+                      }`}
+                      style={{ width: `${bar.dtPct}%` }}
+                    >
+                      {bar.dtPct >= 22 ? `${bar.dtPct.toFixed(0)}% DT` : ''}
+                    </div>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Automated SIP Schedules Table + Rebalance Action */}
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-mono text-xs sm:text-sm font-extrabold uppercase">
+                HOW AUTOMATED SIPS ARE SPLITTED ({sipAlignment.scheduleRows.length})
+              </h3>
+              {sipAlignment.alignmentStatus === 'NEEDS_ADJUSTMENT' &&
+                sipAlignment.scheduleRows.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={applyingSipRebalance}
+                    onClick={handleApplySipRebalance}
+                    className="poster-btn-primary px-4 text-xs uppercase whitespace-nowrap"
+                  >
+                    {applyingSipRebalance
+                      ? 'APPLYING SPLIT...'
+                      : sipAlignment.missingAssetLeg
+                        ? `APPLY SPLIT & ADD ${sipAlignment.missingAssetLeg} SIP`
+                        : 'APPLY REBALANCED SPLIT TO SIPS'}
+                  </button>
+                )}
+            </div>
+
+            {sipAlignment.scheduleRows.length === 0 ? (
+              <div className="p-4 border-2 border-[var(--ink)] font-mono text-xs uppercase flex flex-wrap items-center justify-between gap-3">
+                <span>
+                  NO ACTIVE AUTOMATED SIP SCHEDULES TAGGED TO THIS GOAL YET.
+                </span>
+                {onNavigateSips && (
+                  <button
+                    type="button"
+                    onClick={onNavigateSips}
+                    className="poster-btn-ink px-3.5 text-xs uppercase"
+                  >
+                    SET UP SIP SCHEDULES →
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="overflow-x-auto border-[3px] border-[var(--ink)] bg-[var(--paper)]">
+                <table className="w-full text-left border-collapse text-xs font-mono tabular-nums min-w-[680px]">
+                  <thead className="bg-[var(--mint)] border-b-[3px] border-[var(--ink)] uppercase">
+                    <tr>
+                      <th className="py-2.5 px-3">FUND NAME · FOLIO</th>
+                      <th className="py-2.5 px-3">ASSET</th>
+                      <th className="py-2.5 px-3">CADENCE</th>
+                      <th className="py-2.5 px-3 text-right">CURRENT SIP / MO</th>
+                      <th className="py-2.5 px-3 text-right">SIP SHARE %</th>
+                      <th className="py-2.5 px-3 text-right">SUGGESTED / MO</th>
+                      <th className="py-2.5 px-3 text-right">ADJUSTMENT</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {sipAlignment.scheduleRows.map((sr) => (
+                      <tr key={sr.scheduleId} className="border-b-2 border-[var(--ink)]">
+                        <td className="py-2.5 px-3">
+                          <div className="font-sans font-extrabold text-xs sm:text-sm">
+                            {sr.displayFundName}
+                          </div>
+                          <div className="text-[10px] text-[var(--ink)]/75">
+                            FOLIO {sr.folioNumber} · DAY {sr.dayOfMonth}
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          <span
+                            className={`inline-block px-2 py-0.5 border border-[var(--ink)] font-bold text-[10px] ${
+                              sr.assetAllocation === 'EQUITY'
+                                ? 'bg-[var(--vermilion)]'
+                                : 'bg-[var(--lilac)]'
+                            }`}
+                          >
+                            {sr.assetAllocation}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          {sr.frequency} ({formatINR(sr.rawAmount, 'FULL')})
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-extrabold whitespace-nowrap">
+                          {formatINR(sr.monthlyEquivalentAmount, 'FULL')}
+                        </td>
+                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                          {sr.shareOfTotalSipPercent.toFixed(1)}%
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-extrabold whitespace-nowrap">
+                          {sr.suggestedMonthlyAmount === 0
+                            ? 'PAUSE (₹0)'
+                            : formatINR(sr.suggestedMonthlyAmount, 'FULL')}
+                        </td>
+                        <td
+                          className={`py-2.5 px-3 text-right font-extrabold whitespace-nowrap ${
+                            sr.deltaMonthlyAmount === 0
+                              ? 'text-[var(--ink)]/70'
+                              : sr.deltaMonthlyAmount > 0
+                                ? 'text-[var(--gain)]'
+                                : 'text-[var(--loss)]'
+                          }`}
+                        >
+                          {sr.deltaMonthlyAmount === 0
+                            ? 'ALIGNED'
+                            : formatINR(sr.deltaMonthlyAmount, 'FULL', { signed: true })}
+                        </td>
+                      </tr>
+                    ))}
+                    {sipAlignment.missingAssetLeg && (
+                      <tr className="border-b-2 border-[var(--ink)] bg-[var(--yellow)]/45">
+                        <td className="py-2.5 px-3 font-extrabold" colSpan={2}>
+                          + SUGGESTED NEW {sipAlignment.missingAssetLeg} SIP SCHEDULE
+                        </td>
+                        <td className="py-2.5 px-3">MONTHLY</td>
+                        <td className="py-2.5 px-3 text-right">₹0</td>
+                        <td className="py-2.5 px-3 text-right">0.0%</td>
+                        <td className="py-2.5 px-3 text-right font-extrabold">
+                          {formatINR(
+                            sipAlignment.missingAssetLeg === 'DEBT'
+                              ? sipAlignment.recommendedDebtMonthly
+                              : sipAlignment.recommendedEquityMonthly,
+                            'FULL'
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-extrabold text-[var(--gain)]">
+                          +
+                          {formatINR(
+                            sipAlignment.missingAssetLeg === 'DEBT'
+                              ? sipAlignment.recommendedDebtMonthly
+                              : sipAlignment.recommendedEquityMonthly,
+                            'FULL'
+                          )}
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          {/* Fund-Wise Holdings & SIP Map: Which Fund Holds How Much Amount */}
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-mono text-xs sm:text-sm font-extrabold uppercase">
+                FUND HOLDINGS &amp; SIP AMOUNT ({sipAlignment.fundHoldings.length})
+              </h3>
+              <span className="font-mono text-[11px] uppercase tabular-nums">
+                EQ HELD {formatINR(sipAlignment.actualEquityHeld, currencyFormat)} · DEBT HELD{' '}
+                {formatINR(sipAlignment.actualDebtHeld, currencyFormat)}
+              </span>
+            </div>
+
+            {sipAlignment.fundHoldings.length === 0 ? (
+              <div className="p-4 border-2 border-[var(--ink)] font-mono text-xs uppercase">
+                NO ACTIVE FUNDS HELD OR SCHEDULED FOR THIS GOAL YET. ADD A LUMP SUM OR IMPORT A CAMS STATEMENT.
+              </div>
+            ) : (
+              <div className="overflow-x-auto border-[3px] border-[var(--ink)] bg-[var(--paper)]">
+                <table className="w-full text-left border-collapse text-xs font-mono tabular-nums min-w-[700px]">
+                  <thead className="bg-[var(--yellow)] border-b-[3px] border-[var(--ink)] uppercase">
+                    <tr>
+                      <th className="py-2.5 px-3">FUND NAME · FOLIO</th>
+                      <th className="py-2.5 px-3">CATEGORY</th>
+                      <th className="py-2.5 px-3 text-right">AMOUNT HELD (₹)</th>
+                      <th className="py-2.5 px-3 text-right">GOAL SHARE %</th>
+                      <th className="py-2.5 px-3 text-right">INVESTED / P&amp;L</th>
+                      <th className="py-2.5 px-3 text-right">AUTOMATED SIP / MO</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {sipAlignment.fundHoldings.map((fh) => (
+                      <tr key={fh.key} className="border-b-2 border-[var(--ink)]">
+                        <td className="py-2.5 px-3">
+                          <div className="font-sans font-extrabold text-xs sm:text-sm">
+                            {fh.schemeName}
+                          </div>
+                          <div className="text-[10px] text-[var(--ink)]/75">
+                            {fh.fundHouse} · FOLIO {fh.folioNumber}
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          <span
+                            className={`inline-block px-2 py-0.5 mr-1.5 border border-[var(--ink)] font-bold text-[10px] ${
+                              fh.assetClass === 'EQUITY'
+                                ? 'bg-[var(--vermilion)]'
+                                : 'bg-[var(--lilac)]'
+                            }`}
+                          >
+                            {fh.assetClass}
+                          </span>
+                          <span className="text-[11px]">{fh.category}</span>
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-extrabold whitespace-nowrap">
+                          {formatINR(fh.currentValue, currencyFormat)}
+                        </td>
+                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center justify-end gap-2">
+                            <span className="w-16 h-2.5 border border-[var(--ink)] bg-[var(--paper)] inline-block overflow-hidden">
+                              <span
+                                className={`block h-full ${
+                                  fh.assetClass === 'EQUITY'
+                                    ? 'bg-[var(--vermilion)]'
+                                    : 'bg-[var(--lilac)]'
+                                }`}
+                                style={{ width: `${Math.min(100, fh.holdingSharePercent)}%` }}
+                              />
+                            </span>
+                            <strong className="w-11 text-right">
+                              {fh.holdingSharePercent.toFixed(1)}%
+                            </strong>
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                          <div>{formatINR(fh.netInvested, currencyFormat)}</div>
+                          {fh.netInvested > 0 && (
+                            <div
+                              className={`text-[10px] font-bold ${
+                                fh.unrealizedGains >= 0
+                                  ? 'text-[var(--gain)]'
+                                  : 'text-[var(--loss)]'
+                              }`}
+                            >
+                              {formatINR(fh.unrealizedGains, currencyFormat, { signed: true })}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                          {fh.monthlySipAmount > 0 ? (
+                            <div>
+                              <strong className="text-xs">
+                                {formatINR(fh.monthlySipAmount, 'FULL')}/mo
+                              </strong>
+                              <span className="block text-[10px] text-[var(--ink)]/75">
+                                {fh.sipSharePercent.toFixed(1)}% OF SIP
+                              </span>
+                            </div>
+                          ) : (
+                            <span className="text-[10px] text-[var(--ink)]/60">HELD / NO SIP</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                    <tr className="bg-[var(--ink)] text-[var(--lime)] font-extrabold">
+                      <td className="py-2.5 px-3" colSpan={2}>
+                        TOTAL GOAL HOLDINGS ({sipAlignment.fundHoldings.length})
+                      </td>
+                      <td className="py-2.5 px-3 text-right">
+                        {formatINR(
+                          sipAlignment.fundHoldings.reduce((s, f) => s + f.currentValue, 0),
+                          currencyFormat
+                        )}
+                      </td>
+                      <td className="py-2.5 px-3 text-right">100.0%</td>
+                      <td className="py-2.5 px-3 text-right">
+                        {formatINR(
+                          sipAlignment.fundHoldings.reduce((s, f) => s + f.netInvested, 0),
+                          currencyFormat
+                        )}
+                      </td>
+                      <td className="py-2.5 px-3 text-right">
+                        {formatINR(sipAlignment.scheduledMonthlyTotal, 'FULL')}/mo
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+
       {/* BAND 5: TWO-SHEET YEARLY WORKBOOK (MINT) */}
       <section className="poster-band bg-[var(--mint)] text-[var(--ink)]">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-4">
           <button
             type="button"
             onClick={() => setShowSheetWorkbook((v) => !v)}
-            className="flex items-center gap-2.5 text-left"
+            className="flex flex-wrap items-center gap-2.5 text-left"
           >
             <Table2 className="w-5 h-5 shrink-0" />
             <h2 className="poster-section-title">
@@ -2352,6 +3031,11 @@ export function GoalPlannerView({
               )
               {resolvedTimeline ? ` · ${resolvedTimeline.investmentMonths}M` : ''}
             </h2>
+            {periodBreakdown && periodBreakdown.totalLumpSumAdded > 0 && (
+              <span className="px-2.5 py-0.5 border-2 border-[var(--ink)] bg-[var(--lime)] font-mono text-[11px] font-extrabold uppercase tabular-nums">
+                LUMP SUMS {formatINR(periodBreakdown.totalLumpSumAdded, currencyFormat)}
+              </span>
+            )}
           </button>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -2418,7 +3102,7 @@ export function GoalPlannerView({
         {showSheetWorkbook && (
           <div className="overflow-x-auto max-h-[560px] border-t-[3px] border-[var(--ink)]">
             {sheetTab === 'CALCULATOR' ? (
-              <table className="w-full text-left border-collapse text-xs min-w-[760px]">
+              <table className="w-full text-left border-collapse text-xs min-w-[980px]">
                 <thead className="sticky top-0 z-10 bg-[var(--mint)]">
                   <tr className="border-b-[3px] border-[var(--ink)] font-mono uppercase">
                     <th className="py-3 pr-3 whitespace-nowrap">
@@ -2433,7 +3117,9 @@ export function GoalPlannerView({
                     </th>
                     <th className="py-3 px-2.5 text-right whitespace-nowrap">STEP-UP</th>
                     <th className="py-3 px-3 text-right whitespace-nowrap">MIN MONTHLY SIP</th>
+                    <th className="py-3 px-3 text-right whitespace-nowrap">PLANNED GOAL SIP</th>
                     <th className="py-3 px-3 text-right whitespace-nowrap">ACTUAL SIP</th>
+                    <th className="py-3 px-3 text-right whitespace-nowrap">LUMP SUM ADDED</th>
                     <th className="py-3 px-3 text-right whitespace-nowrap">EXP RET %</th>
                     <th className="py-3 px-3 text-right whitespace-nowrap">MIN CORPUS REQ</th>
                     <th className="py-3 pl-3 text-right whitespace-nowrap">
@@ -2454,6 +3140,28 @@ export function GoalPlannerView({
                       draftGoal.type !== 'RETIREMENT' &&
                       (draftGoal.payoutDurationYears ?? 1) > 1 &&
                       lastAccumRow?.year === row.year;
+                    const isCurrentActualSipYear =
+                      currentYearActualSip?.currentYearRowYear === row.year;
+                    const fetchedCurrentYearSip = isCurrentActualSipYear
+                      ? (currentYearActualSip?.fetchedCurrentYearMonthlySip ?? 0)
+                      : 0;
+                    const hasManualSipOverride =
+                      entry?.actualMonthlySipOverride !== undefined &&
+                      entry?.actualMonthlySipOverride !== null;
+                    const resolvedActualSipInput = hasManualSipOverride
+                      ? entry!.actualMonthlySipOverride!
+                      : isCurrentActualSipYear && fetchedCurrentYearSip > 0
+                        ? fetchedCurrentYearSip
+                        : '';
+                    const lumpSumAmount = row.lumpSumAdded ?? 0;
+                    const preStartLumpSum = row.preStartLumpSumAdded ?? 0;
+                    const lumpSumDetails = periodBreakdown?.lumpSumDetailsByYear[row.year] ?? [];
+                    const lumpSumTooltip = lumpSumDetails
+                      .map(
+                        (d) =>
+                          `${formatDateShort(d.date)} · ${d.schemeName} (${formatINR(d.amount, 'FULL')})`
+                      )
+                      .join('\n');
                     return (
                       <tr
                         key={row.year}
@@ -2503,28 +3211,81 @@ export function GoalPlannerView({
                             ? formatINR(row.minMonthlySipRequired, 'FULL')
                             : '—'}
                         </td>
+                        <td className="py-2.5 px-3 text-right font-extrabold whitespace-nowrap">
+                          {!isDrawdown || projection.sipContinuesDuringDrawdown
+                            ? row.plannedMonthlySip > 0
+                              ? formatINR(row.plannedMonthlySip, 'FULL')
+                              : row.isPausedYear
+                                ? 'PAUSED'
+                                : '—'
+                            : '—'}
+                        </td>
                         <td className="py-2 px-3 text-right whitespace-nowrap">
                           {!isDrawdown || projection.sipContinuesDuringDrawdown ? (
-                            <input
-                              type="number"
-                              step={500}
-                              aria-label={`Actual monthly SIP for ${row.year}`}
-                              placeholder={
-                                row.actualMonthlySip > 0
-                                  ? String(row.actualMonthlySip)
-                                  : String(row.plannedMonthlySip)
-                              }
-                              value={entry?.actualMonthlySipOverride ?? ''}
-                              onChange={(e) =>
-                                updateGlideRowByYear(row.year, {
-                                  actualMonthlySipOverride:
-                                    e.target.value === '' ? null : Number(e.target.value),
-                                })
-                              }
-                              className="w-24 border-2 border-[var(--ink)] bg-[var(--paper)] px-2 py-1 text-right text-xs font-mono"
-                            />
+                            <div className="inline-flex flex-col items-end gap-0.5">
+                              <input
+                                type="number"
+                                step={500}
+                                aria-label={`Actual monthly SIP for ${row.year}`}
+                                placeholder={isCurrentActualSipYear ? '0' : '—'}
+                                title={
+                                  hasManualSipOverride
+                                    ? `Manual actual SIP override for ${row.year}`
+                                    : isCurrentActualSipYear && fetchedCurrentYearSip > 0
+                                      ? `Fetched from ${row.year} current year SIP (${formatINR(fetchedCurrentYearSip, 'FULL')}/mo)`
+                                      : `Optional actual SIP override for ${row.year}`
+                                }
+                                value={resolvedActualSipInput}
+                                onChange={(e) =>
+                                  updateGlideRowByYear(row.year, {
+                                    actualMonthlySipOverride:
+                                      e.target.value === '' ? null : Number(e.target.value),
+                                  })
+                                }
+                                className={`w-24 border-2 border-[var(--ink)] px-2 py-1 text-right text-xs font-mono ${
+                                  !hasManualSipOverride &&
+                                  isCurrentActualSipYear &&
+                                  fetchedCurrentYearSip > 0
+                                    ? 'bg-[var(--lime)]/75 font-extrabold'
+                                    : 'bg-[var(--paper)]'
+                                }`}
+                              />
+                              {!hasManualSipOverride &&
+                                isCurrentActualSipYear &&
+                                fetchedCurrentYearSip > 0 && (
+                                  <span className="text-[9px] font-extrabold uppercase tracking-wider text-[var(--ink)]/75">
+                                    CUR YR AUTO
+                                  </span>
+                                )}
+                            </div>
                           ) : (
                             <span>—</span>
+                          )}
+                        </td>
+                        <td
+                          className="py-2.5 px-3 text-right whitespace-nowrap"
+                          title={lumpSumTooltip || undefined}
+                        >
+                          {lumpSumAmount > 0 ? (
+                            <div className="inline-flex flex-col items-end">
+                              <span className="font-extrabold text-[var(--gain)]">
+                                +{formatINR(lumpSumAmount, currencyFormat)}
+                              </span>
+                              {preStartLumpSum > 0 && (
+                                <span className="text-[9px] uppercase text-[var(--ink)]/75">
+                                  PRE-{row.year}
+                                </span>
+                              )}
+                              {preStartLumpSum === 0 && lumpSumDetails.length > 0 && (
+                                <span className="text-[9px] uppercase text-[var(--ink)]/75">
+                                  {lumpSumDetails.length === 1
+                                    ? lumpSumDetails[0].fundType
+                                    : `${lumpSumDetails.length} TXNS`}
+                                </span>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="text-[var(--ink)]/50">—</span>
                           )}
                         </td>
                         <td className="py-2.5 px-3 text-right font-extrabold whitespace-nowrap">

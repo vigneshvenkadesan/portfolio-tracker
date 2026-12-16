@@ -303,12 +303,14 @@ export function GlidePathShell() {
                 goals={goals}
                 dashboard={dashboard}
                 investments={investments}
+                sipSchedules={sipSchedules}
                 selectedGoalId={selectedGoalId}
                 currencyFormat={currencyFormat}
                 onSelectGoal={(id) => setSelectedGoalId(id)}
                 onBackToOverview={() => navigateTab('overview')}
                 onOpenNewGoal={() => setWizardOpen(true)}
                 onAddLumpSum={(gid) => setLumpSumGoalId(gid)}
+                onNavigateSips={() => navigateTab('sips')}
                 onRefresh={fetchAll}
               />
             )}

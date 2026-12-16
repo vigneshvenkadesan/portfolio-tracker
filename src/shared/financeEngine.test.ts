@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   aggregateGoalAnnualInflows,
+  aggregateGoalPeriodBreakdown,
+  analyzeGoalSipAlignment,
   applySipModificationToGoal,
   buildDefaultGlidePath,
   buildGoalMonthlySchedule,
@@ -15,11 +17,20 @@ import {
   getEffectiveGoalCoverage,
   getNextScheduledSipDate,
   isExecutedInvestment,
+  resolveCurrentYearActualSip,
   resolveGoalTimeline,
+  resolveScheduleFundName,
   simulateSipModification,
   solveRequiredMonthlySipFromCurrentCorpus,
 } from './financeEngine.ts';
-import type { GoalDoc, HoldingDoc, InvestmentDoc, RedemptionDoc, SipScheduleDoc } from './types.ts';
+import type {
+  ComputedHolding,
+  GoalDoc,
+  HoldingDoc,
+  InvestmentDoc,
+  RedemptionDoc,
+  SipScheduleDoc,
+} from './types.ts';
 
 test('computeBlendedReturn blends equity and debt returns accurately per year', () => {
   assert.equal(computeBlendedReturn(70, 30, 12, 6.5), 10.35);
@@ -1317,6 +1328,829 @@ test('Advance lump sum lowers required monthly SIP while target goal remains con
   });
   assert.equal(customizedGoal.initialMonthlySip, solvedAfterLump.recommendedMonthlySip);
   assert.equal(customizedGoal.sipControl?.currentMonthlySip, solvedAfterLump.recommendedMonthlySip);
+});
+
+test('analyzeGoalSipAlignment detects Eq/Debt drift, calculates year-end SIP adjustments, and maps per-fund holdings', () => {
+  const goal: GoalDoc = {
+    _id: 'g-align-ret',
+    name: 'Retirement',
+    type: 'RETIREMENT',
+    startYear: 2027,
+    targetYear: 2046,
+    startDate: '2027-01-01',
+    endDate: '2046-12-31',
+    durationMonths: 240,
+    durationYears: 20,
+    currentAge: 35,
+    retirementAge: 55,
+    lifeExpectancy: 85,
+    startingCorpus: 0,
+    initialMonthlySip: 30000,
+    baseTargetNeed: 900000,
+    inflationRate: 6,
+    payoutDurationYears: 1,
+    stepUpSchedule: [{ fromYear: 2027, toYear: 2046, stepUpPercent: 8 }],
+    equityReturnAssumption: 11.5,
+    debtReturnAssumption: 7,
+    rebalanceDriftThreshold: 5,
+    glidePath: [
+      {
+        year: 2027,
+        equityPercent: 60,
+        debtPercent: 40,
+        equityReturnPercent: 11.5,
+        debtReturnPercent: 7,
+      },
+      {
+        year: 2028,
+        equityPercent: 60,
+        debtPercent: 40,
+        equityReturnPercent: 11.5,
+        debtReturnPercent: 7,
+      },
+    ],
+    createdAt: '2026-12-16',
+    updatedAt: '2026-12-16',
+  };
+
+  // Holdings: ₹7.5L Eq (75%) + ₹2.5L Debt (25%) -> 15% overweight equity vs 60/40 target
+  const holdings: ComputedHolding[] = [
+    {
+      key: 'h-eq-1',
+      goalId: 'g-align-ret',
+      goalName: 'Retirement',
+      goalType: 'RETIREMENT',
+      fundHouse: 'PPFAS Mutual Fund',
+      schemeName: 'Parag Parikh Flexi Cap Fund Direct Growth',
+      folioNumber: '11647211',
+      isin: '',
+      fundType: 'EQUITY',
+      assetClass: 'EQUITY',
+      category: 'Flexi Cap',
+      status: 'ACTIVE',
+      totalInvestedRaw: 650000,
+      netInvested: 650000,
+      totalRedeemedAmount: 0,
+      remainingUnits: 8000,
+      averageCostNav: 81.25,
+      currentNav: 93.75,
+      currentValue: 750000,
+      realizedGains: 0,
+      unrealizedGains: 100000,
+      totalGains: 100000,
+      returnPercent: 15.38,
+      notes: '',
+    },
+    {
+      key: 'h-dt-1',
+      goalId: 'g-align-ret',
+      goalName: 'Retirement',
+      goalType: 'RETIREMENT',
+      fundHouse: 'HDFC Mutual Fund',
+      schemeName: 'HDFC Arbitrage Fund Direct Growth',
+      folioNumber: '22334455',
+      isin: '',
+      fundType: 'DEBT',
+      assetClass: 'DEBT',
+      category: 'Arbitrage',
+      status: 'ACTIVE',
+      totalInvestedRaw: 240000,
+      netInvested: 240000,
+      totalRedeemedAmount: 0,
+      remainingUnits: 20000,
+      averageCostNav: 12,
+      currentNav: 12.5,
+      currentValue: 250000,
+      realizedGains: 0,
+      unrealizedGains: 10000,
+      totalGains: 10000,
+      returnPercent: 4.17,
+      notes: '',
+    },
+  ];
+
+  // Automated SIP schedules: ₹24k/mo Equity + ₹6k/mo Debt (80E / 20D)
+  // First schedule intentionally carries generic portfolioName "Retirement Equity Portfolio"
+  const schedules: SipScheduleDoc[] = [
+    {
+      _id: 'sip-eq',
+      ownerId: 'test-owner',
+      goalId: 'g-align-ret',
+      portfolioName: 'Retirement Equity Portfolio',
+      fundHouse: 'PPFAS Mutual Fund',
+      schemeName: 'Parag Parikh Flexi Cap Fund Direct Growth',
+      folioNumber: '11647211',
+      assetAllocation: 'EQUITY',
+      fundType: 'EQUITY',
+      amount: 24000,
+      dayOfMonth: 5,
+      startDate: '2027-01-01',
+      endDate: '2027-12-31',
+      frequency: 'MONTHLY',
+      status: 'ACTIVE',
+      skippedDates: [],
+      pausedAt: null,
+      lastGeneratedDate: null,
+      notes: '',
+      createdAt: '2026-12-16',
+      updatedAt: '2026-12-16',
+    },
+    {
+      _id: 'sip-dt',
+      ownerId: 'test-owner',
+      goalId: 'g-align-ret',
+      portfolioName: 'Retirement Debt Portfolio',
+      fundHouse: 'HDFC Mutual Fund',
+      schemeName: 'HDFC Arbitrage Fund Direct Growth',
+      folioNumber: '22334455',
+      assetAllocation: 'DEBT',
+      fundType: 'DEBT',
+      amount: 6000,
+      dayOfMonth: 5,
+      startDate: '2027-01-01',
+      endDate: '2027-12-31',
+      frequency: 'MONTHLY',
+      status: 'ACTIVE',
+      skippedDates: [],
+      pausedAt: null,
+      lastGeneratedDate: null,
+      notes: '',
+      createdAt: '2026-12-16',
+      updatedAt: '2026-12-16',
+    },
+  ];
+
+  // Shared helper must replace generic "Retirement Equity Portfolio" with the Fund Name
+  assert.equal(
+    resolveScheduleFundName({
+      goalName: 'Retirement',
+      portfolioName: 'Retirement Equity Portfolio',
+      schemeName: 'Retirement Equity SIP',
+      folioNumber: '11647211',
+      goalHoldings: holdings,
+      goalId: 'g-align-ret',
+    }),
+    'Parag Parikh Flexi Cap Fund Direct Growth'
+  );
+
+  const projection = calculateGoalProjection({
+    goal,
+    actualAnnualInflowsByYear: {},
+    actualEquityValue: 750000,
+    actualDebtValue: 250000,
+    currentYear: 2026,
+  });
+
+  const analysis = analyzeGoalSipAlignment({
+    goal,
+    projection,
+    sipSchedules: schedules,
+    holdings,
+    currentDate: new Date('2026-12-16T00:00:00Z'),
+  });
+
+  assert.equal(analysis.analysisYear, 2027);
+  assert.equal(analysis.rebalanceHorizonMonths, 12);
+  assert.equal(analysis.scheduledMonthlyTotal, 30000);
+  assert.equal(analysis.scheduledEquityMonthly, 24000);
+  assert.equal(analysis.scheduledDebtMonthly, 6000);
+  assert.equal(analysis.scheduledEquityPercent, 80);
+  assert.equal(analysis.scheduledDebtPercent, 20);
+  assert.equal(analysis.alignmentStatus, 'NEEDS_ADJUSTMENT');
+
+  // At 2027 year-end: corpus = ₹10L + ₹3.6L = ₹13.6L; 60% Eq = ₹8.16L -> need ₹66k Eq SIP = ₹5,500/mo Eq + ₹24,500/mo Debt
+  assert.equal(analysis.recommendedEquityMonthly, 5500);
+  assert.equal(analysis.recommendedDebtMonthly, 24500);
+  assert.equal(analysis.equityDeltaMonthly, -18500);
+  assert.equal(analysis.debtDeltaMonthly, 18500);
+  assert.equal(analysis.projectedYearEndWithAdjustedSip.driftPercent, 0);
+  assert.ok(analysis.projectedYearEndWithCurrentSip.driftPercent > 15);
+
+  // Per-fund holdings map accurately reflects held amounts and SIP inflows
+  assert.equal(analysis.fundHoldings.length, 2);
+  assert.equal(analysis.fundHoldings[0].schemeName, 'Parag Parikh Flexi Cap Fund Direct Growth');
+  assert.equal(analysis.fundHoldings[0].currentValue, 750000);
+  assert.equal(analysis.fundHoldings[0].holdingSharePercent, 75);
+  assert.equal(analysis.fundHoldings[0].monthlySipAmount, 24000);
+  assert.equal(analysis.fundHoldings[1].schemeName, 'HDFC Arbitrage Fund Direct Growth');
+  assert.equal(analysis.fundHoldings[1].currentValue, 250000);
+  assert.equal(analysis.fundHoldings[1].monthlySipAmount, 6000);
+
+  // Already aligned portfolio & SIP reports ALIGNED
+  const alignedSchedules: SipScheduleDoc[] = [
+    { ...schedules[0], amount: 18000 },
+    { ...schedules[1], amount: 12000 },
+  ];
+  const alignedProj = calculateGoalProjection({
+    goal,
+    actualAnnualInflowsByYear: {},
+    actualEquityValue: 600000,
+    actualDebtValue: 400000,
+    currentYear: 2026,
+  });
+  const alignedAnalysis = analyzeGoalSipAlignment({
+    goal,
+    projection: alignedProj,
+    sipSchedules: alignedSchedules,
+    holdings: [
+      { ...holdings[0], currentValue: 600000 },
+      { ...holdings[1], currentValue: 400000 },
+    ],
+    currentDate: new Date('2026-12-16T00:00:00Z'),
+  });
+  assert.equal(alignedAnalysis.alignmentStatus, 'ALIGNED');
+});
+
+test('5 holdings sharing the same AMC folio receive exact automated SIP amounts without cross-fund theft', () => {
+  const goal: GoalDoc = {
+    _id: 'g-5funds',
+    name: 'Retirement',
+    type: 'RETIREMENT',
+    startYear: 2027,
+    targetYear: 2046,
+    startDate: '2027-01-01',
+    endDate: '2046-12-31',
+    durationMonths: 240,
+    durationYears: 20,
+    currentAge: 35,
+    retirementAge: 55,
+    lifeExpectancy: 85,
+    startingCorpus: 0,
+    initialMonthlySip: 30000,
+    baseTargetNeed: 900000,
+    inflationRate: 6,
+    payoutDurationYears: 1,
+    stepUpSchedule: [{ fromYear: 2027, toYear: 2046, stepUpPercent: 8 }],
+    equityReturnAssumption: 11.5,
+    debtReturnAssumption: 7,
+    rebalanceDriftThreshold: 5,
+    glidePath: buildDefaultGlidePath({
+      type: 'RETIREMENT',
+      startYear: 2027,
+      targetYear: 2046,
+      startDate: '2027-01-01',
+      endDate: '2046-12-31',
+      durationMonths: 240,
+      currentAge: 35,
+      retirementAge: 55,
+      lifeExpectancy: 85,
+      equityReturnAssumption: 11.5,
+      debtReturnAssumption: 7,
+    }),
+    createdAt: '2026-12-16',
+    updatedAt: '2026-12-16',
+  };
+
+  const makeHolding = (
+    key: string,
+    schemeName: string,
+    folioNumber: string,
+    assetClass: 'EQUITY' | 'DEBT',
+    currentValue: number
+  ): ComputedHolding => ({
+    key,
+    goalId: 'g-5funds',
+    goalName: 'Retirement',
+    goalType: 'RETIREMENT',
+    fundHouse: 'HDFC Mutual Fund',
+    schemeName,
+    folioNumber,
+    isin: '',
+    fundType: assetClass,
+    assetClass,
+    category: assetClass === 'EQUITY' ? 'Equity' : 'Debt',
+    status: 'ACTIVE',
+    totalInvestedRaw: currentValue,
+    netInvested: currentValue,
+    totalRedeemedAmount: 0,
+    remainingUnits: currentValue / 10,
+    averageCostNav: 10,
+    currentNav: 10,
+    currentValue,
+    realizedGains: 0,
+    unrealizedGains: 0,
+    totalGains: 0,
+    returnPercent: 0,
+    notes: '',
+  });
+
+  // 4 of 5 funds share the EXACT same folio '11647211'
+  const fiveHoldings: ComputedHolding[] = [
+    makeHolding('h1', 'HDFC Flexi Cap Fund Direct Plan Growth', '11647211', 'EQUITY', 500000),
+    makeHolding('h2', 'HDFC Mid-Cap Opportunities Fund Direct Plan Growth', '11647211', 'EQUITY', 300000),
+    makeHolding('h3', 'HDFC Nifty 50 Index Fund Direct Plan Growth', '11647211', 'EQUITY', 200000),
+    makeHolding('h4', 'HDFC Arbitrage Fund Direct Plan Growth', '11647211', 'DEBT', 150000),
+    makeHolding('h5', 'Public Provident Fund (PPF)', 'PPF', 'DEBT', 100000),
+  ];
+
+  // Active automated SIPs target ONLY h2 (Mid-Cap, short name + AUTO-SIP folio) & h4 (Arbitrage, folio 11647211)
+  const schedules: SipScheduleDoc[] = [
+    {
+      _id: 's-mid',
+      ownerId: 'test-owner',
+      goalId: 'g-5funds',
+      portfolioName: 'Retirement Equity Portfolio',
+      fundHouse: 'HDFC Mutual Fund',
+      schemeName: 'HDFC Mid-Cap Opportunities',
+      folioNumber: 'AUTO-SIP',
+      assetAllocation: 'EQUITY',
+      fundType: 'EQUITY',
+      amount: 15000,
+      dayOfMonth: 5,
+      startDate: '2027-01-01',
+      endDate: '2027-12-31',
+      frequency: 'MONTHLY',
+      status: 'ACTIVE',
+      skippedDates: [],
+      pausedAt: null,
+      lastGeneratedDate: null,
+      notes: '',
+      createdAt: '2026-12-16',
+      updatedAt: '2026-12-16',
+    },
+    {
+      _id: 's-arb',
+      ownerId: 'test-owner',
+      goalId: 'g-5funds',
+      portfolioName: 'HDFC Arbitrage Fund Direct Plan Growth',
+      fundHouse: 'HDFC Mutual Fund',
+      schemeName: 'HDFC Arbitrage Fund Direct Plan Growth',
+      folioNumber: '11647211',
+      assetAllocation: 'DEBT',
+      fundType: 'DEBT',
+      amount: 10000,
+      dayOfMonth: 10,
+      startDate: '2027-01-01',
+      endDate: '2027-12-31',
+      frequency: 'MONTHLY',
+      status: 'ACTIVE',
+      skippedDates: [],
+      pausedAt: null,
+      lastGeneratedDate: null,
+      notes: '',
+      createdAt: '2026-12-16',
+      updatedAt: '2026-12-16',
+    },
+  ];
+
+  const proj = calculateGoalProjection({
+    goal,
+    actualAnnualInflowsByYear: {},
+    actualEquityValue: 1000000,
+    actualDebtValue: 250000,
+    currentYear: 2026,
+  });
+
+  const analysis = analyzeGoalSipAlignment({
+    goal,
+    projection: proj,
+    sipSchedules: schedules,
+    holdings: fiveHoldings,
+    currentDate: new Date('2026-12-16T00:00:00Z'),
+  });
+
+  assert.equal(analysis.fundHoldings.length, 5);
+  assert.equal(analysis.scheduledMonthlyTotal, 25000);
+  const byKey = new Map(analysis.fundHoldings.map((f) => [f.key, f.monthlySipAmount]));
+  // h1 must NOT steal h2 or h4's SIP even though it's the largest holding in folio 11647211
+  assert.equal(byKey.get('h1'), 0);
+  assert.equal(byKey.get('h2'), 15000);
+  assert.equal(byKey.get('h3'), 0);
+  assert.equal(byKey.get('h4'), 10000);
+  assert.equal(byKey.get('h5'), 0);
+});
+
+test('adjusting Equity/Debt ratio after creation realigns SIP to hit constant target corpus with tiered stepUpSchedule', () => {
+  const stepUpSchedule = [
+    { fromYear: 2028, toYear: 2036, stepUpPercent: 10 },
+    { fromYear: 2037, toYear: 2046, stepUpPercent: 6 },
+  ];
+
+  const baseGoal: GoalDoc = {
+    _id: 'goal-ratio-align',
+    name: 'Ratio Realignment Retirement',
+    type: 'RETIREMENT',
+    startYear: 2027,
+    targetYear: 2046,
+    startDate: '2027-01-01',
+    endDate: '2046-12-31',
+    durationMonths: 240,
+    durationYears: 20,
+    currentAge: 35,
+    retirementAge: 55,
+    lifeExpectancy: 85,
+    startingCorpus: 0,
+    initialMonthlySip: 35000,
+    baseTargetNeed: 900000,
+    inflationRate: 6,
+    payoutDurationYears: 1,
+    stepUpSchedule,
+    equityReturnAssumption: 12,
+    debtReturnAssumption: 7,
+    rebalanceDriftThreshold: 5,
+    glidePath: buildDefaultGlidePath({
+      type: 'RETIREMENT',
+      startYear: 2027,
+      targetYear: 2046,
+      startDate: '2027-01-01',
+      endDate: '2046-12-31',
+      durationMonths: 240,
+      currentAge: 35,
+      retirementAge: 55,
+      lifeExpectancy: 85,
+      equityReturnAssumption: 12,
+      debtReturnAssumption: 7,
+    }).map((entry) => ({
+      ...entry,
+      equityPercent: 70,
+      debtPercent: 30,
+    })),
+    createdAt: '2026-12-16',
+    updatedAt: '2026-12-16',
+  };
+
+  const baselineSolve = solveRequiredMonthlySipFromCurrentCorpus({
+    goal: baseGoal,
+    actualAnnualInflowsByYear: {},
+    actualEquityValue: 0,
+    actualDebtValue: 0,
+    effectiveDate: '2027-01-01',
+    currentYear: 2026,
+  });
+  const alignedBaselineGoal = applySipModificationToGoal(baseGoal, {
+    action: 'MODIFY',
+    newMonthlySip: baselineSolve.recommendedMonthlySip,
+    effectiveDate: '2027-01-01',
+    applyForwardYears: true,
+  });
+  const baselineProj = calculateGoalProjection({
+    goal: alignedBaselineGoal,
+    actualAnnualInflowsByYear: {},
+    actualEquityValue: 0,
+    actualDebtValue: 0,
+    currentYear: 2026,
+  });
+
+  const targetCorpus = baselineProj.requiredRetirementCorpus;
+  assert.ok(baselineProj.projectedCorpusAtTarget >= targetCorpus);
+  assert.equal(baselineProj.depletionYear, null);
+
+  // 1. Lower accumulation-phase Equity from 70% to 40% (more Debt -> lower blended return -> SIP must align UPWARD)
+  const conservativeGoal: GoalDoc = {
+    ...alignedBaselineGoal,
+    glidePath: alignedBaselineGoal.glidePath.map((row) =>
+      row.year <= alignedBaselineGoal.targetYear
+        ? { ...row, equityPercent: 40, debtPercent: 60 }
+        : row
+    ),
+  };
+  const conservativeSolve = solveRequiredMonthlySipFromCurrentCorpus({
+    goal: conservativeGoal,
+    actualAnnualInflowsByYear: {},
+    actualEquityValue: 0,
+    actualDebtValue: 0,
+    effectiveDate: '2027-01-01',
+    currentYear: 2026,
+  });
+  assert.ok(
+    conservativeSolve.recommendedMonthlySip > baselineSolve.recommendedMonthlySip,
+    `Expected conservative 40/60 SIP (${conservativeSolve.recommendedMonthlySip}) > 70/30 SIP (${baselineSolve.recommendedMonthlySip})`
+  );
+
+  const alignedConservativeGoal = applySipModificationToGoal(conservativeGoal, {
+    action: 'MODIFY',
+    newMonthlySip: conservativeSolve.recommendedMonthlySip,
+    effectiveDate: '2027-01-01',
+    applyForwardYears: true,
+  });
+  assert.equal(alignedConservativeGoal.initialMonthlySip, conservativeSolve.recommendedMonthlySip);
+  assert.equal(
+    alignedConservativeGoal.sipControl?.currentMonthlySip,
+    conservativeSolve.recommendedMonthlySip
+  );
+  assert.deepEqual(alignedConservativeGoal.stepUpSchedule, stepUpSchedule);
+
+  const conservativeProj = calculateGoalProjection({
+    goal: alignedConservativeGoal,
+    actualAnnualInflowsByYear: {},
+    actualEquityValue: 0,
+    actualDebtValue: 0,
+    currentYear: 2026,
+  });
+  // Verify tiered step-up (10% in tier 1, 6% in tier 2) is applied cleanly on aligned SIP
+  const sip2027 = conservativeProj.rows.find((r) => r.year === 2027)?.plannedMonthlySip;
+  const sip2028 = conservativeProj.rows.find((r) => r.year === 2028)?.plannedMonthlySip;
+  const sip2036 = conservativeProj.rows.find((r) => r.year === 2036)?.plannedMonthlySip;
+  const sip2037 = conservativeProj.rows.find((r) => r.year === 2037)?.plannedMonthlySip;
+  assert.equal(sip2027, conservativeSolve.recommendedMonthlySip);
+  assert.equal(sip2028, Math.round((sip2027 ?? 0) * 1.1));
+  assert.equal(sip2037, Math.round((sip2036 ?? 0) * 1.06));
+
+  assert.equal(conservativeProj.requiredRetirementCorpus, targetCorpus);
+  assert.ok(conservativeProj.projectedCorpusAtTarget >= targetCorpus);
+  assert.equal(conservativeProj.depletionYear, null);
+
+  // 2. Raise accumulation-phase Equity from 40% to 80% (higher blended return -> SIP must align DOWNWARD)
+  const aggressiveGoal: GoalDoc = {
+    ...alignedConservativeGoal,
+    glidePath: alignedConservativeGoal.glidePath.map((row) =>
+      row.year <= alignedConservativeGoal.targetYear
+        ? { ...row, equityPercent: 80, debtPercent: 20 }
+        : row
+    ),
+  };
+  const aggressiveSolve = solveRequiredMonthlySipFromCurrentCorpus({
+    goal: aggressiveGoal,
+    actualAnnualInflowsByYear: {},
+    actualEquityValue: 0,
+    actualDebtValue: 0,
+    effectiveDate: '2027-01-01',
+    currentYear: 2026,
+  });
+  assert.ok(
+    aggressiveSolve.recommendedMonthlySip < baselineSolve.recommendedMonthlySip &&
+      aggressiveSolve.recommendedMonthlySip < conservativeSolve.recommendedMonthlySip,
+    `Expected aggressive 80/20 SIP (${aggressiveSolve.recommendedMonthlySip}) < 70/30 (${baselineSolve.recommendedMonthlySip}) < 40/60 (${conservativeSolve.recommendedMonthlySip})`
+  );
+
+  const alignedAggressiveGoal = applySipModificationToGoal(aggressiveGoal, {
+    action: 'MODIFY',
+    newMonthlySip: aggressiveSolve.recommendedMonthlySip,
+    effectiveDate: '2027-01-01',
+    applyForwardYears: true,
+  });
+  assert.deepEqual(alignedAggressiveGoal.stepUpSchedule, stepUpSchedule);
+  const aggressiveProj = calculateGoalProjection({
+    goal: alignedAggressiveGoal,
+    actualAnnualInflowsByYear: {},
+    actualEquityValue: 0,
+    actualDebtValue: 0,
+    currentYear: 2026,
+  });
+  assert.equal(aggressiveProj.requiredRetirementCorpus, targetCorpus);
+  assert.ok(aggressiveProj.projectedCorpusAtTarget >= targetCorpus);
+  assert.equal(aggressiveProj.depletionYear, null);
+});
+
+test('aggregateGoalPeriodBreakdown separates lump sums from SIPs and resolveCurrentYearActualSip targets current year alone', () => {
+  const goal: GoalDoc = {
+    _id: 'g-ret-2027',
+    name: 'Retirement',
+    type: 'RETIREMENT',
+    startYear: 2027,
+    targetYear: 2049,
+    startDate: '2027-01-01',
+    endDate: '2049-12-31',
+    durationMonths: 276,
+    durationYears: 23,
+    currentAge: 32,
+    retirementAge: 55,
+    lifeExpectancy: 85,
+    startingCorpus: 0,
+    initialMonthlySip: 40000,
+    baseTargetNeed: 900000,
+    inflationRate: 6,
+    payoutDurationYears: 1,
+    stepUpSchedule: [{ fromYear: 2027, toYear: 2049, stepUpPercent: 8 }],
+    equityReturnAssumption: 12,
+    debtReturnAssumption: 7,
+    rebalanceDriftThreshold: 5,
+    glidePath: buildDefaultGlidePath({
+      type: 'RETIREMENT',
+      startYear: 2027,
+      targetYear: 2049,
+      startDate: '2027-01-01',
+      endDate: '2049-12-31',
+      durationMonths: 276,
+      currentAge: 32,
+      retirementAge: 55,
+      lifeExpectancy: 85,
+      equityReturnAssumption: 12,
+      debtReturnAssumption: 7,
+    }),
+    createdAt: '2026-12-16',
+    updatedAt: '2026-12-16',
+  };
+
+  const invs: InvestmentDoc[] = [
+    {
+      _id: 'ls-pre',
+      date: '2026-12-16',
+      goalId: 'g-ret-2027',
+      fundHouse: 'Government of India (PPF)',
+      fundType: 'PPF',
+      category: 'PPF',
+      schemeName: 'Public Provident Fund (PPF)',
+      folioNumber: 'PPF',
+      isin: '',
+      transactionType: 'PURCHASE',
+      amount: 150000,
+      units: 15000,
+      nav: 10,
+      accountHolder: 'Primary',
+      notes: 'Lump Sum PPF Contribution',
+      source: 'MANUAL',
+    },
+    {
+      _id: 'ls-2027',
+      date: '2027-03-10',
+      goalId: 'g-ret-2027',
+      fundHouse: 'HDFC Mutual Fund',
+      fundType: 'EQUITY',
+      category: 'Equity',
+      schemeName: 'HDFC Flexi Cap Fund',
+      folioNumber: '11647211',
+      isin: '',
+      transactionType: 'PURCHASE',
+      amount: 200000,
+      units: 2000,
+      nav: 100,
+      accountHolder: 'Primary',
+      notes: 'Bonus top-up',
+      source: 'MANUAL',
+    },
+    {
+      _id: 'ls-2030',
+      date: '2030-05-01',
+      goalId: 'g-ret-2027',
+      fundHouse: 'EPFO (EPF)',
+      fundType: 'EPF',
+      category: 'EPF',
+      schemeName: 'Employee Provident Fund (EPF)',
+      folioNumber: 'EPF',
+      isin: '',
+      transactionType: 'PURCHASE',
+      amount: 300000,
+      units: 30000,
+      nav: 10,
+      accountHolder: 'Primary',
+      notes: 'EPF credit',
+      source: 'MANUAL',
+    },
+    {
+      _id: 'open-bal',
+      date: '2026-01-01',
+      goalId: 'g-ret-2027',
+      fundHouse: 'HDFC Mutual Fund',
+      fundType: 'EQUITY',
+      category: 'Equity',
+      schemeName: 'HDFC Flexi Cap Fund',
+      folioNumber: '11647211',
+      isin: '',
+      transactionType: 'OPENING_BALANCE',
+      amount: 500000,
+      units: 5000,
+      nav: 100,
+      accountHolder: 'Primary',
+      notes: 'CAMS opening balance',
+      source: 'CAMS_AI',
+    },
+  ];
+
+  const breakdown = aggregateGoalPeriodBreakdown(goal, invs, 'g-ret-2027');
+  // Pre-start 2026 lump sum surfaces on Period 1 (2027) alongside 2027 lump sum; OPENING_BALANCE excluded
+  assert.equal(breakdown.lumpSumAddedByYear[2027], 350000);
+  assert.equal(breakdown.preStartLumpSumByYear[2027], 150000);
+  assert.equal(breakdown.lumpSumAddedByYear[2030], 300000);
+  assert.equal(breakdown.totalLumpSumAdded, 650000);
+
+  const proj = calculateGoalProjection({
+    goal,
+    actualAnnualInflowsByYear: breakdown.totalInflowsByYear,
+    actualEquityValue: 700000,
+    actualDebtValue: 150000,
+    currentYear: 2026,
+    lumpSumAddedByYear: breakdown.lumpSumAddedByYear,
+    preStartLumpSumByYear: breakdown.preStartLumpSumByYear,
+  });
+
+  const row2027 = proj.rows.find((r) => r.year === 2027)!;
+  const row2028 = proj.rows.find((r) => r.year === 2028)!;
+  const row2030 = proj.rows.find((r) => r.year === 2030)!;
+  // Planned Goal SIP steps up per tier (40000 -> 43200 in 2028)
+  assert.equal(row2027.plannedMonthlySip, 40000);
+  assert.equal(row2028.plannedMonthlySip, 43200);
+  assert.equal(row2027.lumpSumAdded, 350000);
+  assert.equal(row2027.preStartLumpSumAdded, 150000);
+  assert.equal(row2028.lumpSumAdded, 0);
+  assert.equal(row2030.lumpSumAdded, 300000);
+
+  const schedules: SipScheduleDoc[] = [
+    {
+      _id: 's-2027-eq',
+      ownerId: 'test-owner',
+      goalId: 'g-ret-2027',
+      portfolioName: 'HDFC Mid-Cap',
+      fundHouse: 'HDFC Mutual Fund',
+      schemeName: 'HDFC Mid-Cap Opportunities',
+      folioNumber: '11647211',
+      assetAllocation: 'EQUITY',
+      fundType: 'EQUITY',
+      amount: 15000,
+      dayOfMonth: 5,
+      startDate: '2027-01-01',
+      endDate: '2027-12-31',
+      frequency: 'MONTHLY',
+      status: 'ACTIVE',
+      skippedDates: [],
+      pausedAt: null,
+      lastGeneratedDate: null,
+      notes: '',
+      createdAt: '2026-12-16',
+      updatedAt: '2026-12-16',
+    },
+    {
+      _id: 's-2027-dt',
+      ownerId: 'test-owner',
+      goalId: 'g-ret-2027',
+      portfolioName: 'HDFC Arbitrage',
+      fundHouse: 'HDFC Mutual Fund',
+      schemeName: 'HDFC Arbitrage Fund',
+      folioNumber: '11647211',
+      assetAllocation: 'DEBT',
+      fundType: 'DEBT',
+      amount: 10000,
+      dayOfMonth: 10,
+      startDate: '2027-01-01',
+      endDate: '2027-12-31',
+      frequency: 'MONTHLY',
+      status: 'ACTIVE',
+      skippedDates: [],
+      pausedAt: null,
+      lastGeneratedDate: null,
+      notes: '',
+      createdAt: '2026-12-16',
+      updatedAt: '2026-12-16',
+    },
+    {
+      _id: 's-future-2028-ignored',
+      ownerId: 'test-owner',
+      goalId: 'g-ret-2027',
+      portfolioName: 'Future Schedule',
+      fundHouse: 'HDFC Mutual Fund',
+      schemeName: 'HDFC Flexi Cap Fund',
+      folioNumber: '11647211',
+      assetAllocation: 'EQUITY',
+      fundType: 'EQUITY',
+      amount: 99000,
+      dayOfMonth: 5,
+      startDate: '2028-01-01',
+      endDate: '2028-12-31',
+      frequency: 'MONTHLY',
+      status: 'ACTIVE',
+      skippedDates: [],
+      pausedAt: null,
+      lastGeneratedDate: null,
+      notes: '',
+      createdAt: '2026-12-16',
+      updatedAt: '2026-12-16',
+    },
+  ];
+
+  // Lump sums NEVER leak into current-year actual SIP; 2028 schedule NEVER leaks into 2027
+  const resolved = resolveCurrentYearActualSip({
+    goal,
+    rows: proj.rows,
+    sipSchedules: schedules,
+    periodBreakdown: breakdown,
+    currentDate: new Date('2026-12-16T00:00:00Z'),
+  });
+  assert.equal(resolved.currentYearRowYear, 2027);
+  assert.equal(resolved.fetchedCurrentYearMonthlySip, 25000);
+  assert.equal(resolved.scheduledCurrentYearMonthlySip, 25000);
+  assert.equal(resolved.executedSipMonthly, 0);
+
+  // Without automated schedules, falls back to executed SIP transactions (not lump sums)
+  const invsWithSip: InvestmentDoc[] = [
+    ...invs,
+    {
+      _id: 'sip-2027-1',
+      date: '2027-01-05',
+      goalId: 'g-ret-2027',
+      fundHouse: 'HDFC Mutual Fund',
+      fundType: 'EQUITY',
+      category: 'Equity',
+      schemeName: 'HDFC Mid-Cap Opportunities',
+      folioNumber: '11647211',
+      isin: '',
+      transactionType: 'SIP',
+      amount: 18000,
+      units: 180,
+      nav: 100,
+      accountHolder: 'Primary',
+      notes: '',
+      source: 'MANUAL',
+    },
+  ];
+  const executedOnly = resolveCurrentYearActualSip({
+    goal,
+    rows: proj.rows,
+    sipSchedules: [],
+    periodBreakdown: aggregateGoalPeriodBreakdown(goal, invsWithSip, 'g-ret-2027'),
+    currentDate: new Date('2026-12-16T00:00:00Z'),
+  });
+  assert.equal(executedOnly.currentYearRowYear, 2027);
+  assert.equal(executedOnly.fetchedCurrentYearMonthlySip, 18000);
 });
 
 
