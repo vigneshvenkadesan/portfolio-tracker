@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   ChevronDown,
   ChevronUp,
+  ClipboardCheck,
   History,
   Layers,
   Plus,
@@ -84,6 +85,7 @@ interface GoalPlannerViewProps {
   onOpenNewGoal: () => void;
   onAddLumpSum?: (goalId: string) => void;
   onNavigateSips?: () => void;
+  onNavigateGoalCheck?: () => void;
   onRefresh: () => Promise<void>;
 }
 
@@ -102,6 +104,7 @@ export function GoalPlannerView({
   onOpenNewGoal,
   onAddLumpSum,
   onNavigateSips,
+  onNavigateGoalCheck,
   onRefresh,
 }: GoalPlannerViewProps) {
   const activeGoal = useMemo(
@@ -856,6 +859,16 @@ export function GoalPlannerView({
               >
                 <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
                 LUMP SUM
+              </button>
+            )}
+            {onNavigateGoalCheck && (
+              <button
+                type="button"
+                onClick={onNavigateGoalCheck}
+                className="poster-btn-secondary inline-flex items-center gap-1.5 px-3.5 text-xs uppercase whitespace-nowrap"
+              >
+                <ClipboardCheck className="w-3.5 h-3.5" />
+                YEARLY CHECK
               </button>
             )}
             <button

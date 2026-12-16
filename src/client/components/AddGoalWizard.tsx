@@ -458,12 +458,15 @@ export function AddGoalWizard({
       updatedAt: '',
     };
 
+    // During goal creation, startingCorpus represents the Year-1 opening balance
+    // (there are no executed live holdings in the ledger yet, so actualEquity/Debt must be 0
+    // to ensure Year 1 compounds startingCorpus + Year 1 SIPs just like the MIN SIP solver).
     const result = calculateGoalProjection({
       goal: tempGoal,
       actualAnnualInflowsByYear: {},
-      actualEquityValue: startingEquityCorpus,
-      actualDebtValue: startingDebtCorpus,
-      currentYear: startYear,
+      actualEquityValue: 0,
+      actualDebtValue: 0,
+      currentYear: new Date().getFullYear(),
     });
 
     const effectiveCoverage = getEffectiveGoalCoverage(result);
@@ -478,6 +481,8 @@ export function AddGoalWizard({
       result,
       targetCorpus,
       recommendedSip: result.minStartingMonthlySipRequired,
+      effectiveProjectedCorpus: effectiveCoverage.effectiveProjectedCorpus,
+      drawdownSipPresentValue: effectiveCoverage.drawdownSipPresentValue,
       surplusOrShortfall: effectiveCoverage.surplusOrShortfall,
       coveragePercent: effectiveCoverage.coveragePercent,
       totalPlannedInvested,
@@ -687,6 +692,17 @@ export function AddGoalWizard({
                         type="button"
                         onClick={() => {
                           setPayoutDurationYears(opt.yrs);
+                          const sipEndY = doesSipContinueDuringDrawdown(goalType, opt.yrs)
+                            ? targetYear + opt.yrs
+                            : targetYear;
+                          setStepUpTiers(
+                            buildDefaultStepUpSchedule(
+                              goalType,
+                              startYear,
+                              sipEndY,
+                              stepUpTiers[0]?.stepUpPercent
+                            )
+                          );
                           setCustomBlocks(null);
                         }}
                         className={`min-h-[44px] px-2 text-xs font-extrabold uppercase border-2 border-[var(--ink)] whitespace-nowrap ${
@@ -1448,6 +1464,15 @@ export function AddGoalWizard({
                           : '▼ SHORTFALL'}
                   </p>
                   <p className="text-xs tabular-nums">{preview.coveragePercent.toFixed(0)}% COVER</p>
+                  {monthlySip < preview.recommendedSip && (
+                    <button
+                      type="button"
+                      onClick={() => setMonthlySip(preview.recommendedSip)}
+                      className="mt-1 px-2 py-0.5 bg-[var(--ink)] text-[var(--lime)] text-[10px] font-extrabold uppercase border border-[var(--ink)]"
+                    >
+                      USE MIN {formatINR(preview.recommendedSip, 'FULL')}
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -1459,10 +1484,21 @@ export function AddGoalWizard({
                   </p>
                 </div>
                 <div className="border-t-[3px] border-[var(--ink)] pt-2">
-                  <p className="font-mono text-[11px] uppercase">PROJECTED</p>
+                  <p className="font-mono text-[11px] uppercase">
+                    {preview.result.sipContinuesDuringDrawdown
+                      ? `AT ${targetYear} (+${payoutDurationYears}Y SIP)`
+                      : 'PROJECTED'}
+                  </p>
                   <p className="mt-1 poster-display text-2xl tabular-nums">
                     {formatINR(preview.result.projectedCorpusAtTarget, currencyFormat)}
                   </p>
+                  {preview.result.sipContinuesDuringDrawdown &&
+                    preview.drawdownSipPresentValue > 0 && (
+                      <p className="font-mono text-[10px] tabular-nums">
+                        +{formatINR(preview.drawdownSipPresentValue, currencyFormat)} PV ={' '}
+                        {formatINR(preview.effectiveProjectedCorpus, currencyFormat)}
+                      </p>
+                    )}
                 </div>
                 <div className="border-t-[3px] border-[var(--ink)] pt-2">
                   <p className="font-mono text-[11px] uppercase">SIP / MIN</p>

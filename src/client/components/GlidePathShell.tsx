@@ -6,6 +6,7 @@ import {
   ArrowLeftRight,
   CalendarCheck,
   CalendarClock,
+  ClipboardCheck,
   Compass,
   FileUp,
   Plus,
@@ -30,16 +31,27 @@ import { AdvisorView } from './AdvisorView.tsx';
 import { AnnualReviewView } from './AnnualReviewView.tsx';
 import { CamsImportView } from './CamsImportView.tsx';
 import { DashboardView } from './DashboardView.tsx';
+import { GoalCheckView } from './GoalCheckView.tsx';
 import { GoalPlannerView } from './GoalPlannerView.tsx';
 import { SettingsView } from './SettingsView.tsx';
 import { SipManagementView } from './SipManagementView.tsx';
 import { TransactionsView } from './TransactionsView.tsx';
 
-type NavTab = 'overview' | 'goals' | 'sips' | 'advisor' | 'transactions' | 'cams' | 'review' | 'settings';
+type NavTab =
+  | 'overview'
+  | 'goals'
+  | 'goal-check'
+  | 'sips'
+  | 'advisor'
+  | 'transactions'
+  | 'cams'
+  | 'review'
+  | 'settings';
 
 const TAB_TO_PATH: Record<NavTab, string> = {
   overview: '/',
   goals: '/goals',
+  'goal-check': '/goal-check',
   sips: '/sips',
   advisor: '/advisor',
   cams: '/import',
@@ -50,6 +62,7 @@ const TAB_TO_PATH: Record<NavTab, string> = {
 
 function pathnameToTab(pathname: string | null): NavTab {
   if (!pathname || pathname === '/') return 'overview';
+  if (pathname.startsWith('/goal-check')) return 'goal-check';
   if (pathname.startsWith('/goals')) return 'goals';
   if (pathname.startsWith('/sips')) return 'sips';
   if (pathname.startsWith('/advisor')) return 'advisor';
@@ -68,6 +81,7 @@ const NAV_ITEMS: Array<{
 }> = [
   { id: 'overview', label: 'Overview', mobileLabel: 'Home', icon: Compass },
   { id: 'goals', label: 'Goals', mobileLabel: 'Goals', icon: Target },
+  { id: 'goal-check', label: 'Goal Check', mobileLabel: 'Check', icon: ClipboardCheck },
   { id: 'sips', label: 'SIPs', mobileLabel: 'SIPs', icon: CalendarClock },
   { id: 'advisor', label: 'Advisor', mobileLabel: 'AI', icon: Sparkles },
   { id: 'cams', label: 'Import', mobileLabel: 'Import', icon: FileUp },
@@ -76,7 +90,16 @@ const NAV_ITEMS: Array<{
   { id: 'settings', label: 'Settings', mobileLabel: 'Settings', icon: Settings },
 ];
 
-const MOBILE_TABS: NavTab[] = ['overview', 'goals', 'sips', 'advisor', 'cams', 'transactions', 'review'];
+const MOBILE_TABS: NavTab[] = [
+  'overview',
+  'goals',
+  'goal-check',
+  'sips',
+  'advisor',
+  'cams',
+  'transactions',
+  'review',
+];
 
 export function GlidePathShell() {
   const pathname = usePathname();
@@ -189,7 +212,7 @@ export function GlidePathShell() {
           {/* Zone 2: Desktop Nav Links (Active = Lime + Underlined) */}
           <nav
             aria-label="Primary navigation"
-            className="hidden md:flex items-center gap-6 lg:gap-8 overflow-x-auto no-scrollbar"
+            className="hidden md:flex items-center gap-5 lg:gap-6 overflow-x-auto no-scrollbar"
           >
             {NAV_ITEMS.map((item) => {
               const active = activeTab === item.id;
@@ -311,6 +334,25 @@ export function GlidePathShell() {
                 onOpenNewGoal={() => setWizardOpen(true)}
                 onAddLumpSum={(gid) => setLumpSumGoalId(gid)}
                 onNavigateSips={() => navigateTab('sips')}
+                onNavigateGoalCheck={() => navigateTab('goal-check')}
+                onRefresh={fetchAll}
+              />
+            )}
+
+            {activeTab === 'goal-check' && (
+              <GoalCheckView
+                goals={goals}
+                dashboard={dashboard}
+                investments={investments}
+                redemptions={redemptions}
+                snapshots={snapshots}
+                sipSchedules={sipSchedules}
+                selectedGoalId={selectedGoalId}
+                currencyFormat={currencyFormat}
+                onSelectGoal={(id) => setSelectedGoalId(id)}
+                onOpenGoalPlan={handleOpenGoal}
+                onNavigateSips={() => navigateTab('sips')}
+                onOpenNewGoal={() => setWizardOpen(true)}
                 onRefresh={fetchAll}
               />
             )}
@@ -389,7 +431,7 @@ export function GlidePathShell() {
         aria-label="Mobile navigation"
         className="on-ink md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[var(--ink)] text-[var(--paper)] border-t-[3px] border-[var(--ink)] pb-safe"
       >
-        <div className="grid grid-cols-7 h-16 items-stretch">
+        <div className="grid grid-cols-8 h-16 items-stretch">
           {MOBILE_TABS.map((tabId) => {
             const item = NAV_ITEMS.find((n) => n.id === tabId)!;
             const Icon = item.icon;

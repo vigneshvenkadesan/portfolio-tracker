@@ -21,6 +21,9 @@ const GlidePathEntrySchema = new Schema(
     actualMonthlySipOverride: { type: Number, default: null },
     actualInvestedEquity: { type: Number, default: null },
     actualInvestedDebt: { type: Number, default: null },
+    actualEquityBenchmarkPercent: { type: Number, default: null },
+    actualDebtBenchmarkPercent: { type: Number, default: null },
+    fundReturnOverrides: { type: Schema.Types.Mixed, default: null },
   },
   { _id: false }
 );

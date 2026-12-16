@@ -7,13 +7,16 @@ import {
   applySipModificationToGoal,
   buildDefaultGlidePath,
   buildGoalMonthlySchedule,
+  buildGoalYearlyCheckSummary,
   buildOriginalPlanSnapshot,
   calculateDurationMonthsFromDates,
   calculateFifoHoldings,
   calculateGoalEndDate,
   calculateGoalProjection,
+  computeAnnualizedXirr,
   computeBlendedReturn,
   computeScheduleDatesInRange,
+  evaluateGoalFundsForYear,
   getEffectiveGoalCoverage,
   getNextScheduledSipDate,
   isExecutedInvestment,
@@ -28,6 +31,7 @@ import type {
   GoalDoc,
   HoldingDoc,
   InvestmentDoc,
+  PortfolioSnapshotDoc,
   RedemptionDoc,
   SipScheduleDoc,
 } from './types.ts';
@@ -2151,6 +2155,284 @@ test('aggregateGoalPeriodBreakdown separates lump sums from SIPs and resolveCurr
   });
   assert.equal(executedOnly.currentYearRowYear, 2027);
   assert.equal(executedOnly.fetchedCurrentYearMonthlySip, 18000);
+});
+
+test('buildGoalYearlyCheckSummary validates each fund against Equity/Debt benchmarks and solves next-year fix', () => {
+  // 1. XIRR guards short periods (<180d) and computes exact annual CAGR on >=180d
+  assert.equal(
+    computeAnnualizedXirr([
+      { date: '2026-11-01', amount: -100000 },
+      { date: '2026-12-16', amount: 102000 },
+    ]),
+    null
+  );
+  const oneYrXirr = computeAnnualizedXirr([
+    { date: '2025-12-16', amount: -100000 },
+    { date: '2026-12-16', amount: 112000 },
+  ]);
+  assert.ok(oneYrXirr !== null && Math.abs(oneYrXirr - 12) < 0.1);
+
+  const goal: GoalDoc = {
+    _id: 'g-check',
+    name: 'Retirement Check',
+    type: 'RETIREMENT',
+    startYear: 2026,
+    targetYear: 2045,
+    startDate: '2026-01-01',
+    endDate: '2045-12-31',
+    durationMonths: 240,
+    durationYears: 20,
+    currentAge: 35,
+    retirementAge: 55,
+    lifeExpectancy: 85,
+    startingCorpus: 0,
+    initialMonthlySip: 35000,
+    baseTargetNeed: 800000,
+    inflationRate: 6,
+    payoutDurationYears: 1,
+    stepUpSchedule: [{ fromYear: 2026, toYear: 2045, stepUpPercent: 8 }],
+    equityReturnAssumption: 12,
+    debtReturnAssumption: 7,
+    rebalanceDriftThreshold: 5,
+    glidePath: buildDefaultGlidePath({
+      type: 'RETIREMENT',
+      startYear: 2026,
+      targetYear: 2045,
+      startDate: '2026-01-01',
+      endDate: '2045-12-31',
+      durationMonths: 240,
+      currentAge: 35,
+      retirementAge: 55,
+      lifeExpectancy: 85,
+      equityReturnAssumption: 12,
+      debtReturnAssumption: 7,
+    }),
+    createdAt: '2026-01-01',
+    updatedAt: '2026-12-16',
+  };
+
+  const makeHolding = (
+    key: string,
+    schemeName: string,
+    assetClass: 'EQUITY' | 'DEBT',
+    netInvested: number,
+    currentValue: number
+  ): ComputedHolding => ({
+    key,
+    goalId: 'g-check',
+    goalName: 'Retirement Check',
+    goalType: 'RETIREMENT',
+    fundHouse: 'HDFC Mutual Fund',
+    fundType: assetClass,
+    assetClass,
+    category: assetClass === 'EQUITY' ? 'Equity' : 'Debt',
+    schemeName,
+    folioNumber: '11647211',
+    isin: '',
+    status: 'ACTIVE',
+    totalInvestedRaw: netInvested,
+    netInvested,
+    totalRedeemedAmount: 0,
+    remainingUnits: currentValue / 10,
+    averageCostNav: 10,
+    currentNav: 10,
+    currentValue,
+    realizedGains: 0,
+    unrealizedGains: currentValue - netInvested,
+    totalGains: currentValue - netInvested,
+    returnPercent: Number((((currentValue - netInvested) / netInvested) * 100).toFixed(2)),
+    notes: '',
+  });
+
+  // Equity Fund A (+16% beat 12%), Equity Fund B (+7% lagged 12%), Debt Fund C (+7.5% beat 7%)
+  const holdings: ComputedHolding[] = [
+    makeHolding('eq-beat', 'Parag Parikh Flexi Cap', 'EQUITY', 100000, 116000),
+    makeHolding('eq-lag', 'HDFC Underperformer Fund', 'EQUITY', 100000, 107000),
+    makeHolding('dt-beat', 'HDFC Arbitrage Fund', 'DEBT', 100000, 107500),
+  ];
+
+  const invs: InvestmentDoc[] = [
+    {
+      _id: 'i1',
+      date: '2025-12-15',
+      goalId: 'g-check',
+      fundHouse: 'PPFAS',
+      fundType: 'EQUITY',
+      category: 'Equity',
+      schemeName: 'Parag Parikh Flexi Cap',
+      folioNumber: '11647211',
+      isin: '',
+      transactionType: 'PURCHASE',
+      amount: 100000,
+      units: 10000,
+      nav: 10,
+      accountHolder: 'Primary',
+      notes: '',
+      source: 'MANUAL',
+    },
+    {
+      _id: 'i2',
+      date: '2025-12-15',
+      goalId: 'g-check',
+      fundHouse: 'HDFC',
+      fundType: 'EQUITY',
+      category: 'Equity',
+      schemeName: 'HDFC Underperformer Fund',
+      folioNumber: '11647211',
+      isin: '',
+      transactionType: 'PURCHASE',
+      amount: 100000,
+      units: 10000,
+      nav: 10,
+      accountHolder: 'Primary',
+      notes: '',
+      source: 'MANUAL',
+    },
+    {
+      _id: 'i3',
+      date: '2025-12-15',
+      goalId: 'g-check',
+      fundHouse: 'HDFC',
+      fundType: 'DEBT',
+      category: 'Debt',
+      schemeName: 'HDFC Arbitrage Fund',
+      folioNumber: '11647211',
+      isin: '',
+      transactionType: 'PURCHASE',
+      amount: 100000,
+      units: 10000,
+      nav: 10,
+      accountHolder: 'Primary',
+      notes: '',
+      source: 'MANUAL',
+    },
+  ];
+
+  const emptySnapshots: PortfolioSnapshotDoc[] = [];
+
+  // Validate per-fund benchmark checks (12% Eq, 7% Debt)
+  const evals = evaluateGoalFundsForYear({
+    goal,
+    holdings,
+    investments: invs,
+    redemptions: [],
+    snapshots: emptySnapshots,
+    sipSchedules: [],
+    checkYear: 2026,
+    equityBenchmarkPercent: 12,
+    debtBenchmarkPercent: 7,
+    currentDate: new Date('2026-12-16T00:00:00Z'),
+  });
+  const byKey = new Map(evals.map((e) => [e.holdingKey, e]));
+  assert.equal(byKey.get('eq-beat')?.verdict, 'BEAT');
+  assert.equal(byKey.get('eq-lag')?.verdict, 'LAGGED');
+  assert.equal(byKey.get('dt-beat')?.verdict, 'BEAT');
+
+  // Check Goal vs 2026 Yearly Plan and compute Next Year (2027) catch-up fix
+  const check = buildGoalYearlyCheckSummary({
+    goal,
+    holdings,
+    investments: invs,
+    redemptions: [],
+    snapshots: emptySnapshots,
+    sipSchedules: [],
+    checkYear: 2026,
+    equityBenchmarkPercent: 12,
+    debtBenchmarkPercent: 7,
+    currentDate: new Date('2026-12-16T00:00:00Z'),
+  });
+
+  assert.equal(check.checkYear, 2026);
+  assert.equal(check.nextYear, 2027);
+  assert.equal(check.hasNextYearInPlan, true);
+  assert.equal(check.beatCount, 2);
+  assert.equal(check.laggedCount, 1);
+  assert.equal(check.overallStatus, 'NEEDS_FIX');
+  assert.ok(check.projectedCoverageWithFixPct >= 100);
+});
+
+test('Goal creation MIN SIP solver hits >= 100% target corpus without depletion across 4-year Education spend & opening balances', () => {
+  const stepUpSchedule = [
+    { fromYear: 2027, toYear: 2037, stepUpPercent: 10 },
+    { fromYear: 2038, toYear: 2043, stepUpPercent: 4 },
+    { fromYear: 2044, toYear: 2047, stepUpPercent: 0 },
+  ];
+
+  const baseGoal: GoalDoc = {
+    _id: 'g-edu-min-sip',
+    name: "Child's Education",
+    type: 'EDUCATION',
+    startYear: 2027,
+    targetYear: 2043,
+    startDate: '2027-01-01',
+    endDate: '2043-12-31',
+    durationMonths: 204,
+    durationYears: 17,
+    startingCorpus: 100000,
+    startingEquityCorpus: 70000,
+    startingDebtCorpus: 30000,
+    initialMonthlySip: 0,
+    baseTargetNeed: 400000,
+    inflationRate: 10,
+    payoutDurationYears: 4,
+    stepUpSchedule,
+    equityReturnAssumption: 11,
+    debtReturnAssumption: 7,
+    rebalanceDriftThreshold: 5,
+    glidePath: buildDefaultGlidePath({
+      type: 'EDUCATION',
+      startYear: 2027,
+      targetYear: 2043,
+      startDate: '2027-01-01',
+      endDate: '2043-12-31',
+      durationMonths: 204,
+      payoutDurationYears: 4,
+      equityReturnAssumption: 11,
+      debtReturnAssumption: 7,
+    }),
+    createdAt: '',
+    updatedAt: '',
+  };
+
+  // Wizard preview passes actualEquityValue=0, actualDebtValue=0 because startingCorpus is Year 1 opening balance
+  const solveRun = calculateGoalProjection({
+    goal: baseGoal,
+    actualAnnualInflowsByYear: {},
+    actualEquityValue: 0,
+    actualDebtValue: 0,
+    currentYear: 2026,
+  });
+
+  assert.ok(solveRun.minStartingMonthlySipRequired > 0);
+
+  // Applying MIN SIP must hit >= 100% effective coverage with ZERO depletion at 2047
+  const atMinSipProj = calculateGoalProjection({
+    goal: { ...baseGoal, initialMonthlySip: solveRun.minStartingMonthlySipRequired },
+    actualAnnualInflowsByYear: {},
+    actualEquityValue: 0,
+    actualDebtValue: 0,
+    currentYear: 2026,
+  });
+  const coverage = getEffectiveGoalCoverage(atMinSipProj);
+  assert.equal(atMinSipProj.depletionYear, null);
+  assert.ok(
+    coverage.effectiveProjectedCorpus >= coverage.targetCorpus,
+    `Expected effective corpus (${coverage.effectiveProjectedCorpus}) >= target (${coverage.targetCorpus})`
+  );
+  assert.ok(coverage.coveragePercent >= 100, `Expected >= 100% cover, got ${coverage.coveragePercent}`);
+  const finalDrawdownRow = atMinSipProj.rows[atMinSipProj.rows.length - 1];
+  assert.ok(finalDrawdownRow.actualOrAnchoredCorpus >= 0);
+
+  // Even 1 rupee below min SIP must show a shortfall or depletion (tightness proof)
+  const belowMinProj = calculateGoalProjection({
+    goal: { ...baseGoal, initialMonthlySip: Math.max(0, solveRun.minStartingMonthlySipRequired - 1) },
+    actualAnnualInflowsByYear: {},
+    actualEquityValue: 0,
+    actualDebtValue: 0,
+    currentYear: 2026,
+  });
+  const belowLast = belowMinProj.rows[belowMinProj.rows.length - 1];
+  assert.ok(belowLast.actualOrAnchoredCorpus < finalDrawdownRow.actualOrAnchoredCorpus);
 });
 
 

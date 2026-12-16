@@ -3,8 +3,11 @@ import type {
   ComputedHolding,
   CurrentRebalancingStatus,
   CurrentYearActualSipResolution,
+  FundBenchmarkVerdict,
+  FundReturnMethod,
   FundType,
   GlidePathEntry,
+  GoalCheckFundEvaluation,
   GoalDoc,
   GoalFundHoldingBreakdownRow,
   GoalMonthlyScheduleEntry,
@@ -17,9 +20,11 @@ import type {
   GoalTimelinePeriod,
   GoalTimelineSummary,
   GoalType,
+  GoalYearlyCheckResult,
   HoldingDoc,
   InvestmentDoc,
   OriginalGoalPlanSnapshot,
+  PortfolioSnapshotDoc,
   RedemptionDoc,
   SipModificationImpact,
   SipModificationSimulationInput,
@@ -1462,6 +1467,9 @@ export function calculateGoalProjection(params: {
       : goal.startingCorpus;
 
   // 2.5 Solve exact Minimum Starting Monthly SIP Required
+  // Uses the exact same integer rounding as the rows projection loop so setting
+  // initialMonthlySip = minStartingMonthlySipRequired guarantees >= 100% target coverage
+  // and depletionYear === null without rounding drift.
   const accumEndIdx = hasMultiYearDrawdown ? Math.max(0, targetIdx - 1) : glidePath.length - 1;
   const simulateOutcomeWithStartingSip = (
     startSip: number
@@ -1480,14 +1488,16 @@ export function calculateGoalProjection(params: {
         mSip = mSip * (1 + step / 100);
       }
       const gf = periodGrowthFactorAt(i);
-      const sipFlow = sipActive ? mSip * periodMonthsAt(i) : 0;
+      const roundedMonthly = sipActive ? Math.round(mSip) : 0;
+      const sipFlow = sipActive ? Math.round(roundedMonthly * periodMonthsAt(i)) : 0;
+      const needRounded = Math.round(inflatedNeeds[i]);
       if (!isDraw) {
         corpus = (corpus + sipFlow) * gf;
         if (i === accumEndIdx) {
           corpusAtTarget = corpus;
         }
       } else {
-        corpus = (corpus + sipFlow - inflatedNeeds[i]) * gf;
+        corpus = (corpus + sipFlow - needRounded) * gf;
         minDrawdownEnd = Math.min(minDrawdownEnd, corpus);
       }
     }
@@ -1527,6 +1537,10 @@ export function calculateGoalProjection(params: {
       }
     }
     minStartingMonthlySipRequired = Math.ceil(hi);
+    // Ensure integer rounding of monthly SIP never leaves a 1-rupee shortfall at boundary
+    while (!passesMinSipRequirement(minStartingMonthlySipRequired) && minStartingMonthlySipRequired < 1e9) {
+      minStartingMonthlySipRequired += 1;
+    }
   }
 
   // 3. Forward period-by-period projection
@@ -2836,6 +2850,74 @@ function distributeMonthlyTargetAcrossSchedules(
   return result;
 }
 
+const PLACEHOLDER_SCHEDULE_FOLIOS = new Set([
+  'auto-sip',
+  'lumpsum',
+  'ppf',
+  'epf',
+  'rebalance-sip',
+]);
+
+function pickBestHoldingForSchedule(
+  schedule: {
+    displayFundName?: string;
+    schemeName: string;
+    portfolioName: string;
+    folioNumber: string;
+    assetAllocation: 'EQUITY' | 'DEBT';
+  },
+  goalName: string,
+  goalHoldings: ComputedHolding[]
+): ComputedHolding | null {
+  if (goalHoldings.length === 0) return null;
+  const candidates = [schedule.displayFundName, schedule.schemeName, schedule.portfolioName]
+    .map((c) => (c ?? '').trim())
+    .filter((c) => Boolean(c) && !isGenericScheduleLabel(c, goalName));
+  const srFolio = schedule.folioNumber.trim().toLowerCase();
+  const hasSpecificFolio = Boolean(srFolio) && !PLACEHOLDER_SCHEDULE_FOLIOS.has(srFolio);
+  const matchesFolio = (h: ComputedHolding) =>
+    hasSpecificFolio && h.folioNumber.trim().toLowerCase() === srFolio;
+
+  for (const cand of candidates) {
+    const lower = cand.toLowerCase();
+    const exactSameAsset = goalHoldings.filter(
+      (h) => h.schemeName.trim().toLowerCase() === lower && h.assetClass === schedule.assetAllocation
+    );
+    if (exactSameAsset.length > 0) {
+      return exactSameAsset.find(matchesFolio) ?? exactSameAsset[0];
+    }
+  }
+
+  for (const cand of candidates) {
+    const lower = cand.toLowerCase();
+    const exactAny = goalHoldings.filter((h) => h.schemeName.trim().toLowerCase() === lower);
+    if (exactAny.length > 0) {
+      return exactAny.find(matchesFolio) ?? exactAny[0];
+    }
+  }
+
+  for (const cand of candidates) {
+    const canonicalSameAsset = goalHoldings.filter(
+      (h) =>
+        h.assetClass === schedule.assetAllocation && canonicalFundNamesMatch(h.schemeName, cand)
+    );
+    if (canonicalSameAsset.length > 0) {
+      return canonicalSameAsset.find(matchesFolio) ?? canonicalSameAsset[0];
+    }
+  }
+
+  if (candidates.length === 0 && hasSpecificFolio) {
+    const byFolioAndAsset = goalHoldings.filter(
+      (h) => matchesFolio(h) && h.assetClass === schedule.assetAllocation
+    );
+    if (byFolioAndAsset.length > 0) {
+      return byFolioAndAsset[0];
+    }
+  }
+
+  return null;
+}
+
 /**
  * Analyzes automated SIP schedules for a goal against its current Equity/Debt rebalancing
  * target, computes exact monthly Eq/Debt adjustments to rebalance over the current year,
@@ -3024,64 +3106,9 @@ export function analyzeGoalSipAlignment(params: {
   // (never stealing another fund's SIP merely because multiple funds share the same AMC folio)
   const sipByHoldingKey = new Map<string, number>();
   const matchedScheduleIds = new Set<string>();
-  const placeholderFolios = new Set(['auto-sip', 'lumpsum', 'ppf', 'epf', 'rebalance-sip']);
-
-  const pickBestHoldingForSchedule = (sr: GoalSipScheduleBreakdownRow): ComputedHolding | null => {
-    if (goalHoldings.length === 0) return null;
-    const candidates = [sr.displayFundName, sr.schemeName, sr.portfolioName]
-      .map((c) => (c ?? '').trim())
-      .filter((c) => Boolean(c) && !isGenericScheduleLabel(c, goal.name));
-    const srFolio = sr.folioNumber.trim().toLowerCase();
-    const hasSpecificFolio = Boolean(srFolio) && !placeholderFolios.has(srFolio);
-    const matchesFolio = (h: ComputedHolding) =>
-      hasSpecificFolio && h.folioNumber.trim().toLowerCase() === srFolio;
-
-    // Tier 1: Exact name + same asset class (prefer same folio on duplicate schemes)
-    for (const cand of candidates) {
-      const lower = cand.toLowerCase();
-      const exactSameAsset = goalHoldings.filter(
-        (h) => h.schemeName.trim().toLowerCase() === lower && h.assetClass === sr.assetAllocation
-      );
-      if (exactSameAsset.length > 0) {
-        return exactSameAsset.find(matchesFolio) ?? exactSameAsset[0];
-      }
-    }
-
-    // Tier 2: Exact name regardless of asset class
-    for (const cand of candidates) {
-      const lower = cand.toLowerCase();
-      const exactAny = goalHoldings.filter((h) => h.schemeName.trim().toLowerCase() === lower);
-      if (exactAny.length > 0) {
-        return exactAny.find(matchesFolio) ?? exactAny[0];
-      }
-    }
-
-    // Tier 3: Canonical fund-name match (ignores Direct/Regular/Plan/Growth noise) + same asset
-    for (const cand of candidates) {
-      const canonicalSameAsset = goalHoldings.filter(
-        (h) => h.assetClass === sr.assetAllocation && canonicalFundNamesMatch(h.schemeName, cand)
-      );
-      if (canonicalSameAsset.length > 0) {
-        return canonicalSameAsset.find(matchesFolio) ?? canonicalSameAsset[0];
-      }
-    }
-
-    // Tier 4: Only when schedule has NO real custom fund name (generic portfolio/SIP label),
-    // fall back to matching folio + asset class
-    if (candidates.length === 0 && hasSpecificFolio) {
-      const byFolioAndAsset = goalHoldings.filter(
-        (h) => matchesFolio(h) && h.assetClass === sr.assetAllocation
-      );
-      if (byFolioAndAsset.length > 0) {
-        return byFolioAndAsset[0];
-      }
-    }
-
-    return null;
-  };
 
   for (const sr of scheduleRows) {
-    const matchedHolding = pickBestHoldingForSchedule(sr);
+    const matchedHolding = pickBestHoldingForSchedule(sr, goal.name, goalHoldings);
     if (matchedHolding) {
       matchedScheduleIds.add(sr.scheduleId);
       sipByHoldingKey.set(
@@ -3289,6 +3316,570 @@ export function resolveCurrentYearActualSip(params: {
     fetchedCurrentYearMonthlySip,
     scheduledCurrentYearMonthlySip,
     executedSipMonthly,
+  };
+}
+
+/**
+ * Computes annualized XIRR (%) via bounded bisection when span >= 180 days.
+ * Returns null if insufficient duration or non-convergent.
+ */
+export function computeAnnualizedXirr(
+  cashflows: Array<{ date: string; amount: number }>
+): number | null {
+  if (cashflows.length < 2) return null;
+  const parsed = cashflows
+    .map((cf) => ({
+      time: Date.parse(`${cf.date.slice(0, 10)}T00:00:00Z`),
+      amount: cf.amount,
+    }))
+    .filter((cf) => Number.isFinite(cf.time) && cf.amount !== 0)
+    .sort((a, b) => a.time - b.time);
+
+  if (parsed.length < 2) return null;
+  const hasNeg = parsed.some((p) => p.amount < 0);
+  const hasPos = parsed.some((p) => p.amount > 0);
+  if (!hasNeg || !hasPos) return null;
+
+  const t0 = parsed[0].time;
+  const tLast = parsed[parsed.length - 1].time;
+  const spanDays = (tLast - t0) / 86400000;
+  if (spanDays < 180) return null;
+
+  const npvAt = (rate: number): number => {
+    let sum = 0;
+    for (const cf of parsed) {
+      const yrs = (cf.time - t0) / (365 * 86400000);
+      sum += cf.amount / Math.pow(1 + rate, yrs);
+    }
+    return sum;
+  };
+
+  let lo = -0.95;
+  let hi = 2.0;
+  let fLo = npvAt(lo);
+  let fHi = npvAt(hi);
+  if (fLo * fHi > 0) return null;
+
+  for (let i = 0; i < 50; i++) {
+    const mid = (lo + hi) / 2;
+    const fMid = npvAt(mid);
+    if (Math.abs(fMid) < 1e-4) {
+      lo = mid;
+      hi = mid;
+      break;
+    }
+    if (fLo * fMid <= 0) {
+      hi = mid;
+      fHi = fMid;
+    } else {
+      lo = mid;
+      fLo = fMid;
+    }
+  }
+  const rate = (lo + hi) / 2;
+  return Number((rate * 100).toFixed(2));
+}
+
+/**
+ * Evaluates each active holding in a goal against the user-provided Equity and Debt benchmark
+ * return for the chosen checkYear.
+ */
+export function evaluateGoalFundsForYear(params: {
+  goal: Pick<GoalDoc, '_id' | 'name'>;
+  holdings: ComputedHolding[];
+  investments: InvestmentDoc[];
+  redemptions: RedemptionDoc[];
+  snapshots: PortfolioSnapshotDoc[];
+  sipSchedules: SipScheduleDoc[];
+  checkYear: number;
+  equityBenchmarkPercent: number;
+  debtBenchmarkPercent: number;
+  fundReturnOverrides?: Record<string, number | null> | null;
+  currentDate?: Date;
+}): GoalCheckFundEvaluation[] {
+  const {
+    goal,
+    holdings,
+    investments,
+    redemptions,
+    snapshots,
+    sipSchedules,
+    checkYear,
+    equityBenchmarkPercent,
+    debtBenchmarkPercent,
+    fundReturnOverrides,
+    currentDate = new Date(),
+  } = params;
+
+  const currentCalendarYear = currentDate.getFullYear();
+  const todayIso = currentDate.toISOString().slice(0, 10);
+  const checkYearStart = `${checkYear}-01-01`;
+  const checkYearEnd = `${checkYear}-12-31`;
+
+  const goalHoldings = holdings
+    .filter((h) => h.goalId === goal._id && h.status === 'ACTIVE')
+    .sort((a, b) => b.currentValue - a.currentValue);
+
+  const activeSchedules = sipSchedules.filter(
+    (s) => s.goalId === goal._id && s.status === 'ACTIVE'
+  );
+  const scheduleByHoldingKey = new Map<string, { scheduleId: string; monthlyAmount: number }>();
+  for (const s of activeSchedules) {
+    const displayFundName = resolveScheduleFundName({
+      goalName: goal.name,
+      schemeName: s.schemeName,
+      portfolioName: s.portfolioName,
+      folioNumber: s.folioNumber,
+      assetAllocation: s.assetAllocation,
+      goalHoldings,
+      goalId: goal._id,
+    });
+    const matched = pickBestHoldingForSchedule(
+      {
+        displayFundName,
+        schemeName: s.schemeName,
+        portfolioName: s.portfolioName,
+        folioNumber: s.folioNumber,
+        assetAllocation: s.assetAllocation,
+      },
+      goal.name,
+      goalHoldings
+    );
+    if (matched) {
+      const existing = scheduleByHoldingKey.get(matched.key);
+      const monthly = getMonthlyEquivalentSipAmount(s.amount, s.frequency);
+      scheduleByHoldingKey.set(matched.key, {
+        scheduleId: existing?.scheduleId ?? s._id,
+        monthlyAmount: (existing?.monthlyAmount ?? 0) + monthly,
+      });
+    }
+  }
+
+  const prevSnap = snapshots.find((s) => s.year === checkYear - 1);
+  const currSnap = snapshots.find((s) => s.year === checkYear);
+
+  return goalHoldings.map((h) => {
+    const holdingInflows = investments.filter(
+      (inv) =>
+        isExecutedInvestment(inv) &&
+        makeHoldingKey(inv.goalId, inv.schemeName, inv.folioNumber) === h.key
+    );
+    const holdingOutflows = redemptions.filter(
+      (red) => makeHoldingKey(red.goalId, red.schemeName, red.folioNumber) === h.key
+    );
+
+    const prevSnapHolding = prevSnap?.holdings.find(
+      (sh) =>
+        sh.goalId === goal._id && canonicalFundNamesMatch(sh.schemeName, h.schemeName)
+    );
+    const currSnapHolding = currSnap?.holdings.find(
+      (sh) =>
+        sh.goalId === goal._id && canonicalFundNamesMatch(sh.schemeName, h.schemeName)
+    );
+
+    let computedReturnPercent = h.returnPercent;
+    let returnMethod: FundReturnMethod = 'FIFO_GAIN';
+
+    const endValuation =
+      currSnapHolding?.currentValue ??
+      (checkYear >= currentCalendarYear ? h.currentValue : null);
+
+    if (prevSnapHolding && prevSnapHolding.currentValue > 0 && endValuation !== null) {
+      const v0 = prevSnapHolding.currentValue;
+      const v1 = endValuation;
+      let netCf = 0;
+      let weightedCf = 0;
+      const yearStartMs = Date.parse(`${checkYearStart}T00:00:00Z`);
+      const yearSpanDays = 365;
+      for (const inv of holdingInflows) {
+        const d = inv.date.slice(0, 10);
+        if (d < checkYearStart || d > checkYearEnd) continue;
+        const amt = Math.max(0, Number(inv.amount) || 0);
+        const dayOffset = Math.max(0, (Date.parse(`${d}T00:00:00Z`) - yearStartMs) / 86400000);
+        const w = Math.max(0, Math.min(1, 1 - dayOffset / yearSpanDays));
+        netCf += amt;
+        weightedCf += amt * w;
+      }
+      for (const red of holdingOutflows) {
+        const d = red.date.slice(0, 10);
+        if (d < checkYearStart || d > checkYearEnd) continue;
+        const amt = -Math.max(0, Number(red.amount) || 0);
+        const dayOffset = Math.max(0, (Date.parse(`${d}T00:00:00Z`) - yearStartMs) / 86400000);
+        const w = Math.max(0, Math.min(1, 1 - dayOffset / yearSpanDays));
+        netCf += amt;
+        weightedCf += amt * w;
+      }
+      const denom = v0 + weightedCf;
+      if (denom > 100) {
+        computedReturnPercent = Number((((v1 - v0 - netCf) / denom) * 100).toFixed(2));
+        returnMethod = '1Y_DIETZ';
+      }
+    } else if (endValuation !== null) {
+      const cashflows: Array<{ date: string; amount: number }> = [
+        ...holdingInflows.map((inv) => ({
+          date: inv.date.slice(0, 10),
+          amount: -Math.max(0, Number(inv.amount) || 0),
+        })),
+        ...holdingOutflows.map((red) => ({
+          date: red.date.slice(0, 10),
+          amount: Math.max(0, Number(red.amount) || 0),
+        })),
+        {
+          date: currSnap?.snapshotDate ?? (todayIso > checkYearEnd ? checkYearEnd : todayIso),
+          amount: endValuation,
+        },
+      ];
+      const xirr = computeAnnualizedXirr(cashflows);
+      if (xirr !== null) {
+        computedReturnPercent = xirr;
+        returnMethod = 'ANNUALIZED_XIRR';
+      }
+    }
+
+    const overrideVal =
+      fundReturnOverrides?.[h.key] ?? fundReturnOverrides?.[h.schemeName] ?? null;
+    const hasOverride =
+      overrideVal !== null && overrideVal !== undefined && Number.isFinite(Number(overrideVal));
+    const effectiveReturnPercent = hasOverride
+      ? Number(Number(overrideVal).toFixed(2))
+      : computedReturnPercent;
+    if (hasOverride) {
+      returnMethod = 'USER_INPUT';
+    }
+
+    const benchmarkPercent = Number(
+      (h.assetClass === 'EQUITY' ? equityBenchmarkPercent : debtBenchmarkPercent).toFixed(2)
+    );
+    const alphaPercent = Number((effectiveReturnPercent - benchmarkPercent).toFixed(2));
+    const scheduleInfo = scheduleByHoldingKey.get(h.key);
+
+    let verdict: FundBenchmarkVerdict = 'NO_DATA';
+    let recommendation = 'No valuation data yet for this year.';
+
+    if (h.currentValue > 0 || h.netInvested > 0 || hasOverride) {
+      if (alphaPercent >= 0) {
+        verdict = 'BEAT';
+        recommendation = 'Beating benchmark — keep SIP & stay invested';
+      } else if (alphaPercent >= -1.5) {
+        verdict = 'INLINE';
+        recommendation = 'Close to benchmark — monitor next check';
+      } else {
+        verdict = 'LAGGED';
+        recommendation =
+          scheduleInfo && scheduleInfo.monthlyAmount > 0
+            ? 'Underperformed benchmark — redirect next-year SIP & review exit load'
+            : 'Underperformed benchmark — review performance before adding fresh inflows';
+      }
+    }
+
+    return {
+      holdingKey: h.key,
+      schemeName: h.schemeName,
+      fundHouse: h.fundHouse,
+      folioNumber: h.folioNumber,
+      assetClass: h.assetClass,
+      fundType: h.fundType,
+      category: h.category,
+      netInvested: h.netInvested,
+      currentValue: h.currentValue,
+      totalGains: h.totalGains,
+      fifoReturnPercent: h.returnPercent,
+      computedReturnPercent,
+      effectiveReturnPercent,
+      returnMethod,
+      benchmarkPercent,
+      alphaPercent,
+      verdict,
+      activeSipScheduleId: scheduleInfo?.scheduleId ?? null,
+      automatedMonthlySip: scheduleInfo?.monthlyAmount ?? 0,
+      recommendation,
+    };
+  });
+}
+
+/**
+ * Evaluates a goal for a selected checkYear against its Yearly Plan and computes
+ * an actionable one-step next-year (checkYear + 1) SIP & Eq/Debt fix.
+ */
+export function buildGoalYearlyCheckSummary(params: {
+  goal: GoalDoc;
+  holdings: ComputedHolding[];
+  investments: InvestmentDoc[];
+  redemptions: RedemptionDoc[];
+  snapshots: PortfolioSnapshotDoc[];
+  sipSchedules: SipScheduleDoc[];
+  checkYear: number;
+  equityBenchmarkPercent?: number;
+  debtBenchmarkPercent?: number;
+  fundReturnOverrides?: Record<string, number | null> | null;
+  currentDate?: Date;
+}): GoalYearlyCheckResult {
+  const {
+    goal,
+    holdings,
+    investments,
+    redemptions,
+    snapshots,
+    sipSchedules,
+    checkYear,
+    fundReturnOverrides,
+    currentDate = new Date(),
+  } = params;
+
+  const currentCalendarYear = currentDate.getFullYear();
+  const goalHoldings = holdings.filter((h) => h.goalId === goal._id && h.status === 'ACTIVE');
+  const liveEquity = Math.round(
+    goalHoldings.filter((h) => h.assetClass === 'EQUITY').reduce((s, h) => s + h.currentValue, 0)
+  );
+  const liveDebt = Math.round(
+    goalHoldings.filter((h) => h.assetClass === 'DEBT').reduce((s, h) => s + h.currentValue, 0)
+  );
+
+  const breakdown = aggregateGoalPeriodBreakdown(goal, investments, goal._id);
+  const projection = calculateGoalProjection({
+    goal,
+    actualAnnualInflowsByYear: breakdown.totalInflowsByYear,
+    actualEquityValue: liveEquity,
+    actualDebtValue: liveDebt,
+    currentYear: currentCalendarYear,
+    lumpSumAddedByYear: breakdown.lumpSumAddedByYear,
+    preStartLumpSumByYear: breakdown.preStartLumpSumByYear,
+  });
+
+  const checkRow =
+    projection.rows.find((r) => r.year === checkYear) ?? projection.rows[0];
+  const checkGlide = goal.glidePath.find((e) => e.year === checkYear);
+  const nextYear = checkYear + 1;
+  const nextRow = projection.rows.find((r) => r.year === nextYear);
+  const continueSip = doesSipContinueDuringDrawdown(goal.type, goal.payoutDurationYears ?? 1);
+  const hasNextYearInPlan = Boolean(
+    nextRow && (nextRow.phase === 'ACCUMULATION' || continueSip)
+  );
+  const nextYearStartDate = nextRow?.periodStartDate ?? `${nextYear}-01-01`;
+
+  const resolvedSip = resolveCurrentYearActualSip({
+    goal,
+    rows: projection.rows,
+    sipSchedules,
+    periodBreakdown: breakdown,
+    currentDate,
+  });
+
+  const hasSavedActualEquity =
+    checkGlide?.actualInvestedEquity !== null && checkGlide?.actualInvestedEquity !== undefined;
+  const hasSavedActualDebt =
+    checkGlide?.actualInvestedDebt !== null && checkGlide?.actualInvestedDebt !== undefined;
+
+  const actualEquityValue = hasSavedActualEquity
+    ? Math.max(0, Math.round(Number(checkGlide!.actualInvestedEquity)))
+    : liveEquity > 0 || checkYear >= currentCalendarYear
+      ? liveEquity
+      : 0;
+  const actualDebtValue = hasSavedActualDebt
+    ? Math.max(0, Math.round(Number(checkGlide!.actualInvestedDebt)))
+    : liveDebt > 0 || checkYear >= currentCalendarYear
+      ? liveDebt
+      : 0;
+  const actualCorpus = actualEquityValue + actualDebtValue;
+  const expectedCorpus = checkRow?.expectedTotalCorpus ?? 0;
+  const corpusDiff = actualCorpus - expectedCorpus;
+
+  const corpusStatus: GoalYearlyCheckResult['corpusStatus'] =
+    corpusDiff >= Math.max(5000, expectedCorpus * 0.02)
+      ? 'AHEAD'
+      : corpusDiff < -Math.max(5000, expectedCorpus * 0.02)
+        ? 'BEHIND'
+        : 'ON_TRACK';
+
+  const plannedMonthlySip = checkRow?.plannedMonthlySip ?? 0;
+  const actualMonthlySip =
+    checkGlide?.actualMonthlySipOverride !== null &&
+    checkGlide?.actualMonthlySipOverride !== undefined
+      ? Math.round(checkGlide.actualMonthlySipOverride)
+      : resolvedSip.currentYearRowYear === checkYear
+        ? resolvedSip.fetchedCurrentYearMonthlySip
+        : (breakdown.sipMonthsCountByYear[checkYear] ?? 0) > 0
+          ? Math.round(
+              (breakdown.sipOnlyInflowsByYear[checkYear] ?? 0) /
+                breakdown.sipMonthsCountByYear[checkYear]
+            )
+          : 0;
+  const sipGapMonthly = actualMonthlySip - plannedMonthlySip;
+  const lumpSumAdded = checkRow?.lumpSumAdded ?? breakdown.lumpSumAddedByYear[checkYear] ?? 0;
+
+  const targetEquityPercent = checkRow?.targetEquityPercent ?? 60;
+  const targetDebtPercent = checkRow?.targetDebtPercent ?? 40;
+  const actualEquityPercent =
+    actualCorpus > 0 ? Number(((actualEquityValue / actualCorpus) * 100).toFixed(1)) : 0;
+  const actualDebtPercent =
+    actualCorpus > 0 ? Number((100 - actualEquityPercent).toFixed(1)) : 0;
+  const driftPercent =
+    actualCorpus > 0
+      ? Number(Math.abs(actualEquityPercent - targetEquityPercent).toFixed(1))
+      : 0;
+  const driftThreshold = goal.rebalanceDriftThreshold ?? 5;
+  const needsRebalance = actualCorpus > 0 && driftPercent >= driftThreshold;
+
+  const targetEqOnActual = Math.round((actualCorpus * targetEquityPercent) / 100);
+  const eqShiftDiff = Math.round(actualEquityValue - targetEqOnActual);
+  const rebalanceShiftText =
+    actualCorpus <= 0
+      ? 'No live corpus held yet'
+      : needsRebalance && Math.abs(eqShiftDiff) > 500
+        ? eqShiftDiff > 0
+          ? `Shift ₹${Math.abs(eqShiftDiff).toLocaleString('en-IN')} Eq → Debt`
+          : `Shift ₹${Math.abs(eqShiftDiff).toLocaleString('en-IN')} Debt → Eq`
+        : 'Allocation within drift band';
+
+  const equityBenchmarkPercent =
+    params.equityBenchmarkPercent ??
+    checkGlide?.actualEquityBenchmarkPercent ??
+    checkRow?.equityReturnPercent ??
+    goal.equityReturnAssumption ??
+    12;
+  const debtBenchmarkPercent =
+    params.debtBenchmarkPercent ??
+    checkGlide?.actualDebtBenchmarkPercent ??
+    checkRow?.debtReturnPercent ??
+    goal.debtReturnAssumption ??
+    7;
+
+  const fundEvaluations = evaluateGoalFundsForYear({
+    goal,
+    holdings,
+    investments,
+    redemptions,
+    snapshots,
+    sipSchedules,
+    checkYear,
+    equityBenchmarkPercent,
+    debtBenchmarkPercent,
+    fundReturnOverrides: fundReturnOverrides ?? checkGlide?.fundReturnOverrides ?? null,
+    currentDate,
+  });
+
+  const beatCount = fundEvaluations.filter((f) => f.verdict === 'BEAT').length;
+  const inlineCount = fundEvaluations.filter((f) => f.verdict === 'INLINE').length;
+  const laggedCount = fundEvaluations.filter((f) => f.verdict === 'LAGGED').length;
+
+  const nextYearCurrentSip = nextRow?.plannedMonthlySip ?? 0;
+  const nextYearTargetEquityPercent = nextRow?.targetEquityPercent ?? targetEquityPercent;
+  const nextYearTargetDebtPercent = nextRow?.targetDebtPercent ?? targetDebtPercent;
+
+  let nextYearRecommendedSip = nextYearCurrentSip;
+  let projectedAtTargetWithFix = projection.projectedCorpusAtTarget;
+  const targetCorpusAtGoalYear =
+    goal.type === 'RETIREMENT'
+      ? projection.requiredRetirementCorpus
+      : projection.inflatedTargetAtGoalYear;
+
+  if (hasNextYearInPlan) {
+    const solved = solveRequiredMonthlySipFromCurrentCorpus({
+      goal,
+      actualAnnualInflowsByYear: breakdown.totalInflowsByYear,
+      actualEquityValue,
+      actualDebtValue,
+      effectiveDate: nextYearStartDate,
+      currentYear: currentCalendarYear,
+    });
+    nextYearRecommendedSip = solved.recommendedMonthlySip;
+    projectedAtTargetWithFix =
+      solved.projectedWithRecommendedSip.projectedCorpusAtTarget;
+  }
+
+  const nextYearSipDelta = nextYearRecommendedSip - nextYearCurrentSip;
+
+  let nextYearRebalanceEqSip = Math.round(
+    (nextYearRecommendedSip * nextYearTargetEquityPercent) / 100
+  );
+  let nextYearRebalanceDebtSip = Math.max(0, nextYearRecommendedSip - nextYearRebalanceEqSip);
+  if (nextYearRecommendedSip > 0 && actualCorpus > 0) {
+    const horizonEndCorpus = actualCorpus + nextYearRecommendedSip * 12;
+    const desiredEndEq = (horizonEndCorpus * nextYearTargetEquityPercent) / 100;
+    const neededEqInflow = desiredEndEq - actualEquityValue;
+    nextYearRebalanceEqSip = Math.max(
+      0,
+      Math.min(nextYearRecommendedSip, Math.round(neededEqInflow / 12))
+    );
+    nextYearRebalanceDebtSip = Math.max(0, nextYearRecommendedSip - nextYearRebalanceEqSip);
+  }
+
+  const currCov = getEffectiveGoalCoverage(projection);
+  const projectedCoverageCurrentPct = currCov.coveragePercent;
+  const projectedCoverageWithFixPct =
+    targetCorpusAtGoalYear > 0
+      ? Number(((projectedAtTargetWithFix / targetCorpusAtGoalYear) * 100).toFixed(1))
+      : 100;
+
+  const issues: string[] = [];
+  if (corpusStatus === 'BEHIND') {
+    issues.push(
+      `Corpus is ₹${Math.abs(corpusDiff).toLocaleString('en-IN')} behind ${checkYear} plan`
+    );
+  }
+  if (plannedMonthlySip > 0 && sipGapMonthly < -500) {
+    issues.push(
+      `SIP shortfall of ₹${Math.abs(sipGapMonthly).toLocaleString('en-IN')}/mo vs ${checkYear} plan`
+    );
+  }
+  if (needsRebalance) {
+    issues.push(
+      `Allocation drifted ${driftPercent.toFixed(1)}% (${actualEquityPercent.toFixed(0)}% Eq vs ${targetEquityPercent}% target)`
+    );
+  }
+  if (laggedCount > 0) {
+    issues.push(
+      `${laggedCount} fund${laggedCount === 1 ? '' : 's'} lagged ${checkYear} benchmark`
+    );
+  }
+  if (hasNextYearInPlan && nextYearSipDelta >= 500) {
+    issues.push(
+      `Step up ${nextYear} SIP to ₹${nextYearRecommendedSip.toLocaleString('en-IN')}/mo to stay on target`
+    );
+  }
+
+  return {
+    goalId: goal._id,
+    checkYear,
+    nextYear,
+    hasNextYearInPlan,
+    nextYearStartDate,
+    expectedCorpus,
+    actualCorpus,
+    corpusDiff,
+    corpusStatus,
+    plannedMonthlySip,
+    actualMonthlySip,
+    sipGapMonthly,
+    lumpSumAdded,
+    targetEquityPercent,
+    targetDebtPercent,
+    actualEquityValue,
+    actualDebtValue,
+    actualEquityPercent,
+    actualDebtPercent,
+    driftPercent,
+    needsRebalance,
+    rebalanceShiftText,
+    equityBenchmarkPercent,
+    debtBenchmarkPercent,
+    fundEvaluations,
+    beatCount,
+    inlineCount,
+    laggedCount,
+    nextYearCurrentSip,
+    nextYearRecommendedSip,
+    nextYearSipDelta,
+    nextYearTargetEquityPercent,
+    nextYearTargetDebtPercent,
+    nextYearRebalanceEqSip,
+    nextYearRebalanceDebtSip,
+    projectedCoverageCurrentPct,
+    projectedCoverageWithFixPct,
+    projectedAtTargetWithFix,
+    targetCorpusAtGoalYear,
+    overallStatus: issues.length > 0 ? 'NEEDS_FIX' : 'ON_TRACK',
+    issues,
   };
 }
 

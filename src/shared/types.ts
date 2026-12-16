@@ -63,6 +63,9 @@ export interface GlidePathEntry {
   actualMonthlySipOverride?: number | null;
   actualInvestedEquity?: number | null;
   actualInvestedDebt?: number | null;
+  actualEquityBenchmarkPercent?: number | null;
+  actualDebtBenchmarkPercent?: number | null;
+  fundReturnOverrides?: Record<string, number> | null;
 }
 
 export interface AllocationBlock {
@@ -768,6 +771,76 @@ export interface CurrentYearActualSipResolution {
   fetchedCurrentYearMonthlySip: number;
   scheduledCurrentYearMonthlySip: number;
   executedSipMonthly: number;
+}
+
+export type FundReturnMethod = '1Y_DIETZ' | 'ANNUALIZED_XIRR' | 'FIFO_GAIN' | 'USER_INPUT';
+export type FundBenchmarkVerdict = 'BEAT' | 'INLINE' | 'LAGGED' | 'NO_DATA';
+
+export interface GoalCheckFundEvaluation {
+  holdingKey: string;
+  schemeName: string;
+  fundHouse: string;
+  folioNumber: string;
+  assetClass: 'EQUITY' | 'DEBT';
+  fundType: FundType;
+  category: string;
+  netInvested: number;
+  currentValue: number;
+  totalGains: number;
+  fifoReturnPercent: number;
+  computedReturnPercent: number;
+  effectiveReturnPercent: number;
+  returnMethod: FundReturnMethod;
+  benchmarkPercent: number;
+  alphaPercent: number;
+  verdict: FundBenchmarkVerdict;
+  activeSipScheduleId: string | null;
+  automatedMonthlySip: number;
+  recommendation: string;
+}
+
+export interface GoalYearlyCheckResult {
+  goalId: string;
+  checkYear: number;
+  nextYear: number;
+  hasNextYearInPlan: boolean;
+  nextYearStartDate: string;
+  expectedCorpus: number;
+  actualCorpus: number;
+  corpusDiff: number;
+  corpusStatus: 'AHEAD' | 'ON_TRACK' | 'BEHIND';
+  plannedMonthlySip: number;
+  actualMonthlySip: number;
+  sipGapMonthly: number;
+  lumpSumAdded: number;
+  targetEquityPercent: number;
+  targetDebtPercent: number;
+  actualEquityValue: number;
+  actualDebtValue: number;
+  actualEquityPercent: number;
+  actualDebtPercent: number;
+  driftPercent: number;
+  needsRebalance: boolean;
+  rebalanceShiftText: string;
+  equityBenchmarkPercent: number;
+  debtBenchmarkPercent: number;
+  fundEvaluations: GoalCheckFundEvaluation[];
+  beatCount: number;
+  inlineCount: number;
+  laggedCount: number;
+  nextYearCurrentSip: number;
+  nextYearRecommendedSip: number;
+  nextYearSipDelta: number;
+  nextYearTargetEquityPercent: number;
+  nextYearTargetDebtPercent: number;
+  nextYearRebalanceEqSip: number;
+  nextYearRebalanceDebtSip: number;
+  projectedCoverageCurrentPct: number;
+  projectedCoverageWithFixPct: number;
+  projectedAtTargetWithFix: number;
+  targetCorpusAtGoalYear: number;
+  overallStatus: 'ON_TRACK' | 'NEEDS_FIX';
+  issues: string[];
 }
 
 export interface CamsExtractionResponse {
