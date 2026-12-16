@@ -949,6 +949,111 @@ test('Goal lump sum PURCHASE treated identically to CAMS portfolio import for FI
   assert.equal(proj.rebalancing.actualDebtValue, 106000);
 });
 
+test('Retirement PPF lump sum categorizes as DEBT in FIFO holdings and goal allocation', () => {
+  const startDate = '2026-01-01';
+  const durationMonths = 240;
+  const endDate = calculateGoalEndDate(startDate, durationMonths);
+  const goal: GoalDoc = {
+    _id: 'g-ret-ppf',
+    name: 'Retirement',
+    type: 'RETIREMENT',
+    startYear: 2026,
+    targetYear: 2045,
+    startDate,
+    endDate,
+    durationMonths,
+    durationYears: 20,
+    currentAge: 35,
+    retirementAge: 55,
+    lifeExpectancy: 85,
+    startingCorpus: 0,
+    initialMonthlySip: 30000,
+    baseTargetNeed: 1200000,
+    inflationRate: 6,
+    payoutDurationYears: 1,
+    stepUpSchedule: [{ fromYear: 2026, toYear: 2045, stepUpPercent: 8 }],
+    equityReturnAssumption: 11.5,
+    debtReturnAssumption: 7.1,
+    rebalanceDriftThreshold: 5,
+    glidePath: buildDefaultGlidePath({
+      type: 'RETIREMENT',
+      startYear: 2026,
+      targetYear: 2045,
+      startDate,
+      endDate,
+      durationMonths,
+      currentAge: 35,
+      retirementAge: 55,
+      lifeExpectancy: 85,
+      equityReturnAssumption: 11.5,
+      debtReturnAssumption: 7.1,
+    }),
+    createdAt: '2026-12-16',
+    updatedAt: '2026-12-16',
+  };
+
+  const ppfInv: InvestmentDoc = {
+    _id: 'inv-ppf-1',
+    date: '2026-04-05',
+    goalId: 'g-ret-ppf',
+    fundHouse: 'Government of India (PPF)',
+    fundType: 'PPF',
+    category: 'PPF',
+    schemeName: 'Public Provident Fund (PPF)',
+    folioNumber: 'PPF',
+    isin: '',
+    transactionType: 'PURCHASE',
+    amount: 150000,
+    units: 15000,
+    nav: 10,
+    accountHolder: 'Primary',
+    notes: 'Lump Sum PPF Contribution',
+    source: 'CAMS_AI',
+    executionStatus: 'EXECUTED',
+  };
+
+  const ppfHolding: HoldingDoc = {
+    _id: 'h-ppf-1',
+    goalId: 'g-ret-ppf',
+    fundHouse: 'Government of India (PPF)',
+    fundType: 'PPF',
+    category: 'PPF',
+    schemeName: 'Public Provident Fund (PPF)',
+    folioNumber: 'PPF',
+    isin: '',
+    currentNav: 10.71,
+    currentValueOverride: null,
+    status: 'ACTIVE',
+    notes: '',
+    updatedAt: '2026-12-16',
+  };
+
+  const fifo = calculateFifoHoldings({
+    goals: [goal],
+    investments: [ppfInv],
+    redemptions: [],
+    holdingsValuations: [ppfHolding],
+  });
+
+  assert.equal(fifo.length, 1);
+  assert.equal(fifo[0].fundType, 'PPF');
+  assert.equal(fifo[0].category, 'PPF');
+  assert.equal(fifo[0].assetClass, 'DEBT');
+  assert.equal(fifo[0].netInvested, 150000);
+  assert.equal(fifo[0].currentValue, 160650);
+
+  const inflows = aggregateGoalAnnualInflows(goal, [ppfInv]);
+  const proj = calculateGoalProjection({
+    goal,
+    actualAnnualInflowsByYear: inflows,
+    actualEquityValue: 0,
+    actualDebtValue: fifo[0].currentValue,
+    currentYear: 2026,
+  });
+  assert.equal(proj.rebalancing.actualDebtValue, 160650);
+  assert.equal(proj.rebalancing.actualEquityValue, 0);
+});
+
 test('Child Education goal ending 2046 withdraws over 4 years through 2050 cleanly without false depletion', () => {
   const startDate = '2027-01-01';
   const durationMonths = 240; // 20 years: Jan 2027 -> Dec 2046

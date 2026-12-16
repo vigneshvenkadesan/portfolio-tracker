@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Check, X } from 'lucide-react';
 import { formatINR } from '../../shared/formatters.ts';
-import type { ComputedHolding, CurrencyFormat, GoalDoc } from '../../shared/types.ts';
+import type { ComputedHolding, CurrencyFormat, FundType, GoalDoc } from '../../shared/types.ts';
 import { api } from '../api.ts';
 
 interface AddLumpSumModalProps {
@@ -17,9 +17,20 @@ interface AddLumpSumModalProps {
 }
 
 const EQUITY_SUBCATEGORIES = ['Index', 'Flexi Cap', 'Large Cap', 'Mid Cap', 'ELSS', 'Equity Mutual Fund'];
-const DEBT_SUBCATEGORIES = ['Arbitrage', 'Liquid', 'Money Market', 'Short Duration', 'Gilt / Corporate Bond', 'Debt Mutual Fund'];
+const DEBT_SUBCATEGORIES = [
+  'Arbitrage',
+  'Liquid',
+  'Money Market',
+  'Short Duration',
+  'Gilt / Corporate Bond',
+  'PPF',
+  'Debt Mutual Fund',
+];
 
-function inferAmcName(fundName: string): string {
+function inferAmcName(fundName: string, subCategory?: string): string {
+  if (subCategory === 'PPF' || /\bppf\b|public provident fund/i.test(fundName)) {
+    return 'Government of India (PPF)';
+  }
   const firstWord = fundName.trim().split(/\s+/)[0] || 'Direct';
   return /mutual|amc|fund/i.test(firstWord) ? firstWord : `${firstWord} Mutual Fund`;
 }
@@ -94,12 +105,19 @@ export function AddLumpSumModal({
     if (match) {
       const cls: 'EQUITY' | 'DEBT' = match.assetClass === 'DEBT' ? 'DEBT' : 'EQUITY';
       setAssetCategory(cls);
-      setSubCategory(match.category || (cls === 'EQUITY' ? 'Equity Mutual Fund' : 'Debt Mutual Fund'));
+      setSubCategory(
+        match.fundType === 'PPF' || /\bppf\b/i.test(match.category || '')
+          ? 'PPF'
+          : match.category || (cls === 'EQUITY' ? 'Equity Mutual Fund' : 'Debt Mutual Fund')
+      );
       setFundHouse(match.fundHouse);
       setFolioNumber(match.folioNumber);
       if (match.currentNav > 0 && !purchaseNav) {
         setPurchaseNav(String(match.currentNav));
       }
+    } else if (/\bppf\b|public provident fund/i.test(value)) {
+      setAssetCategory('DEBT');
+      setSubCategory('PPF');
     }
   };
 
@@ -111,6 +129,18 @@ export function AddLumpSumModal({
       !subCategory.trim()
     ) {
       setSubCategory(next === 'EQUITY' ? 'Equity Mutual Fund' : 'Debt Mutual Fund');
+    }
+    if (next === 'EQUITY' && fundName.trim() === 'Public Provident Fund (PPF)') {
+      setFundName('');
+    }
+  };
+
+  const handleSubCategoryChange = (nextSubCat: string) => {
+    setSubCategory(nextSubCat);
+    if (nextSubCat === 'PPF' && !fundName.trim()) {
+      setFundName('Public Provident Fund (PPF)');
+    } else if (nextSubCat !== 'PPF' && fundName.trim() === 'Public Provident Fund (PPF)') {
+      setFundName('');
     }
   };
 
@@ -143,8 +173,12 @@ export function AddLumpSumModal({
       return;
     }
 
-    const resolvedAmc = fundHouse.trim() || matchedExisting?.fundHouse || inferAmcName(trimmedFund);
-    const resolvedFolio = folioNumber.trim() || matchedExisting?.folioNumber || 'LUMPSUM';
+    const isPpf = assetCategory === 'DEBT' && subCategory === 'PPF';
+    const resolvedFundType: FundType = isPpf ? 'PPF' : assetCategory;
+    const resolvedAmc =
+      fundHouse.trim() || matchedExisting?.fundHouse || inferAmcName(trimmedFund, subCategory);
+    const resolvedFolio =
+      folioNumber.trim() || matchedExisting?.folioNumber || (isPpf ? 'PPF' : 'LUMPSUM');
     const resolvedCategory =
       subCategory.trim() || (assetCategory === 'EQUITY' ? 'Equity Mutual Fund' : 'Debt Mutual Fund');
 
@@ -183,7 +217,7 @@ export function AddLumpSumModal({
             date,
             goalId,
             fundHouse: resolvedAmc,
-            fundType: assetCategory,
+            fundType: resolvedFundType,
             category: resolvedCategory,
             schemeName: trimmedFund,
             folioNumber: resolvedFolio,
@@ -193,14 +227,16 @@ export function AddLumpSumModal({
             amount: Number(numAmount.toFixed(2)),
             units: resolvedUnits,
             nav: Number(resolvedPurchaseNav.toFixed(4)),
-            description: notes.trim() || `Lump Sum ${assetCategory} Portfolio Addition`,
+            description:
+              notes.trim() ||
+              (isPpf ? 'Lump Sum PPF Contribution' : `Lump Sum ${assetCategory} Portfolio Addition`),
           },
         ],
         portfolios: [
           {
             goalId,
             fundHouse: resolvedAmc,
-            fundType: assetCategory,
+            fundType: resolvedFundType,
             category: resolvedCategory,
             schemeName: trimmedFund,
             folioNumber: resolvedFolio,
@@ -318,12 +354,12 @@ export function AddLumpSumModal({
               <label className="block font-mono text-xs uppercase mb-1.5">FUND CATEGORY</label>
               <select
                 value={subCategory}
-                onChange={(e) => setSubCategory(e.target.value)}
+                onChange={(e) => handleSubCategoryChange(e.target.value)}
                 className="poster-input w-full px-3 py-2 text-sm font-mono"
               >
                 {subCatOptions.map((opt) => (
                   <option key={opt} value={opt}>
-                    {opt}
+                    {opt === 'PPF' ? 'PPF (Public Provident Fund)' : opt}
                   </option>
                 ))}
               </select>
@@ -340,7 +376,13 @@ export function AddLumpSumModal({
                 list="goal-lumpsum-funds"
                 value={fundName}
                 onChange={(e) => handleSelectFundName(e.target.value)}
-                placeholder="e.g. Parag Parikh Flexi Cap Fund Direct Growth"
+                placeholder={
+                  assetCategory === 'DEBT'
+                    ? subCategory === 'PPF'
+                      ? 'e.g. Public Provident Fund (PPF)'
+                      : 'e.g. HDFC Arbitrage Fund Direct Growth'
+                    : 'e.g. Parag Parikh Flexi Cap Fund Direct Growth'
+                }
                 className="poster-input w-full px-3 py-2 text-sm"
               />
               <datalist id="goal-lumpsum-funds">
@@ -349,6 +391,10 @@ export function AddLumpSumModal({
                     {h.assetClass} · {h.folioNumber}
                   </option>
                 ))}
+                {assetCategory === 'DEBT' &&
+                  !goalHoldings.some((h) => /\bppf\b/i.test(h.schemeName)) && (
+                    <option value="Public Provident Fund (PPF)">DEBT · PPF</option>
+                  )}
               </datalist>
             </div>
 
@@ -388,7 +434,7 @@ export function AddLumpSumModal({
                   type="text"
                   value={fundHouse}
                   onChange={(e) => setFundHouse(e.target.value)}
-                  placeholder={fundName.trim() ? inferAmcName(fundName) : 'Auto from Fund Name'}
+                  placeholder={fundName.trim() ? inferAmcName(fundName, subCategory) : 'Auto from Fund Name'}
                   className="poster-input w-full px-2.5 py-1.5 text-xs"
                 />
               </div>
@@ -400,7 +446,7 @@ export function AddLumpSumModal({
                   type="text"
                   value={folioNumber}
                   onChange={(e) => setFolioNumber(e.target.value)}
-                  placeholder="LUMPSUM"
+                  placeholder={subCategory === 'PPF' && assetCategory === 'DEBT' ? 'PPF' : 'LUMPSUM'}
                   className="poster-input w-full px-2.5 py-1.5 text-xs font-mono"
                 />
               </div>
