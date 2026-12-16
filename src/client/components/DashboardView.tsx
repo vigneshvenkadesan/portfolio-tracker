@@ -906,8 +906,18 @@ export function DashboardView({
                   {/* SIP + Projected + Mix */}
                   <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-xs tabular-nums">
                     <span>
-                      SIP <strong>{formatINR(item.plannedMonthlySip, 'FULL')}/MO</strong> · PROJ{' '}
-                      <strong>{formatINR(item.projectedCorpusAtTarget, currencyFormat)}</strong>
+                      {item.goal.type === 'CUSTOM' &&
+                      item.goal.isCompletedSavings &&
+                      item.plannedMonthlySip === 0 ? (
+                        <>
+                          COMPLETED SAVINGS · <strong>₹0/MO SIP</strong>
+                        </>
+                      ) : (
+                        <>
+                          SIP <strong>{formatINR(item.plannedMonthlySip, 'FULL')}/MO</strong>
+                        </>
+                      )}{' '}
+                      · PROJ <strong>{formatINR(item.projectedCorpusAtTarget, currencyFormat)}</strong>
                     </span>
                     <span className="inline-flex items-center gap-1.5 font-extrabold">
                       {Math.round(item.actualEquityPercent)}E / {Math.round(item.actualDebtPercent)}D

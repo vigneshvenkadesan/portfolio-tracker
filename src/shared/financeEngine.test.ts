@@ -2435,6 +2435,174 @@ test('Goal creation MIN SIP solver hits >= 100% target corpus without depletion 
   assert.ok(belowLast.actualOrAnchoredCorpus < finalDrawdownRow.actualOrAnchoredCorpus);
 });
 
+test('Emergency fund already at goal amount requires zero SIP when return covers inflation and supports lump-sum or inflation SIP when return trails inflation', () => {
+  const buildEmergency = (debtRet: number, mode: 'ANNUAL_LUMP_SUM' | 'AUTO_INFLATION_SIP', initSip = 0): GoalDoc => ({
+    _id: 'g-emerg-reached',
+    name: 'Emergency Fund',
+    type: 'EMERGENCY',
+    startYear: 2027,
+    targetYear: 2031,
+    startDate: '2027-01-01',
+    endDate: '2031-12-31',
+    durationMonths: 60,
+    durationYears: 5,
+    startingCorpus: 900000,
+    startingEquityCorpus: 0,
+    startingDebtCorpus: 900000,
+    initialMonthlySip: initSip,
+    baseTargetNeed: 900000,
+    inflationRate: 6,
+    payoutDurationYears: 1,
+    emergencyTopUpMode: mode,
+    stepUpSchedule: [{ fromYear: 2027, toYear: 2031, stepUpPercent: 0 }],
+    equityReturnAssumption: 0,
+    debtReturnAssumption: debtRet,
+    rebalanceDriftThreshold: 5,
+    glidePath: buildDefaultGlidePath({
+      type: 'EMERGENCY',
+      startYear: 2027,
+      targetYear: 2031,
+      startDate: '2027-01-01',
+      endDate: '2031-12-31',
+      durationMonths: 60,
+      equityReturnAssumption: 0,
+      debtReturnAssumption: debtRet,
+    }),
+    createdAt: '2026-12-16',
+    updatedAt: '2026-12-16',
+  });
+
+  // 1. Return (7%) >= Inflation (6%): zero SIP & zero top-up needed across all years
+  const selfSustaining = calculateGoalProjection({
+    goal: buildEmergency(7, 'ANNUAL_LUMP_SUM', 0),
+    actualAnnualInflowsByYear: {},
+    actualEquityValue: 0,
+    actualDebtValue: 0,
+    currentYear: 2026,
+  });
+  assert.equal(selfSustaining.minStartingMonthlySipRequired, 0);
+  assert.equal(selfSustaining.emergencyStatus?.isGoalAmountReached, true);
+  assert.equal(selfSustaining.emergencyStatus?.returnCoversInflation, true);
+  assert.equal(selfSustaining.emergencyStatus?.annualInflationTopUp, 0);
+  assert.ok(getEffectiveGoalCoverage(selfSustaining).coveragePercent >= 100);
+
+  // 2. Return (4.5%) < Inflation (6%) in ANNUAL_LUMP_SUM mode: 0 recurring SIP, exact annual top-up lump sum
+  const lumpMode = calculateGoalProjection({
+    goal: buildEmergency(4.5, 'ANNUAL_LUMP_SUM', 0),
+    actualAnnualInflowsByYear: {},
+    actualEquityValue: 0,
+    actualDebtValue: 0,
+    currentYear: 2026,
+  });
+  assert.equal(lumpMode.minStartingMonthlySipRequired, 0);
+  assert.equal(lumpMode.emergencyStatus?.isGoalAmountReached, true);
+  assert.equal(lumpMode.emergencyStatus?.returnCoversInflation, false);
+  // Year 1 gap = 954000 - 900000*1.045 = 13500 -> start-of-year top-up = ceil(13500 / 1.045) = 12919
+  assert.equal(lumpMode.rows[0].inflationTopUpNeeded, 12919);
+  assert.ok((lumpMode.emergencyStatus?.monthlyInflationTopUpSip ?? 0) > 0);
+  assert.ok(getEffectiveGoalCoverage(lumpMode).coveragePercent >= 100);
+
+  // 3. Return (4.5%) < Inflation (6%) in AUTO_INFLATION_SIP mode: small ongoing SIP maintains every year >= inflated target
+  const sipBaseline = calculateGoalProjection({
+    goal: buildEmergency(4.5, 'AUTO_INFLATION_SIP', 0),
+    actualAnnualInflowsByYear: {},
+    actualEquityValue: 0,
+    actualDebtValue: 0,
+    currentYear: 2026,
+  });
+  const requiredInfSip = sipBaseline.minStartingMonthlySipRequired;
+  assert.ok(requiredInfSip > 0 && requiredInfSip < 2000);
+
+  const sipFunded = calculateGoalProjection({
+    goal: buildEmergency(4.5, 'AUTO_INFLATION_SIP', requiredInfSip),
+    actualAnnualInflowsByYear: {},
+    actualEquityValue: 0,
+    actualDebtValue: 0,
+    currentYear: 2026,
+  });
+  assert.ok(getEffectiveGoalCoverage(sipFunded).coveragePercent >= 100);
+  for (const row of sipFunded.rows) {
+    assert.ok(
+      row.actualOrAnchoredCorpus >= row.minimumCorpusRequired,
+      `Expected Year ${row.year} corpus (${row.actualOrAnchoredCorpus}) >= ${row.minimumCorpusRequired}`
+    );
+  }
+});
+
+test('CUSTOM completed savings goal stores existing corpus with ₹0 monthly SIP and 0 shortfall', () => {
+  const startDate = '2026-01-01';
+  const endDate = '2035-12-31';
+  const completedGoal: GoalDoc = {
+    _id: 'custom-completed-1',
+    name: 'Completed House Fund',
+    type: 'CUSTOM',
+    isCompletedSavings: true,
+    startYear: 2026,
+    targetYear: 2035,
+    startDate,
+    endDate,
+    durationMonths: 120,
+    durationYears: 10,
+    payoutDurationYears: 1,
+    startingCorpus: 1500000,
+    startingEquityCorpus: 900000,
+    startingDebtCorpus: 600000,
+    initialMonthlySip: 0,
+    baseTargetNeed: 1500000,
+    inflationRate: 0,
+    stepUpSchedule: [{ fromYear: 2026, toYear: 2035, stepUpPercent: 0 }],
+    equityReturnAssumption: 12,
+    debtReturnAssumption: 7,
+    rebalanceDriftThreshold: 5,
+    glidePath: [
+      { year: 2026, age: 30, equityPercent: 60, debtPercent: 40, equityReturnPercent: 12, debtReturnPercent: 7 },
+      { year: 2027, age: 31, equityPercent: 60, debtPercent: 40, equityReturnPercent: 12, debtReturnPercent: 7 },
+      { year: 2028, age: 32, equityPercent: 60, debtPercent: 40, equityReturnPercent: 12, debtReturnPercent: 7 },
+      { year: 2029, age: 33, equityPercent: 60, debtPercent: 40, equityReturnPercent: 12, debtReturnPercent: 7 },
+      { year: 2030, age: 34, equityPercent: 50, debtPercent: 50, equityReturnPercent: 12, debtReturnPercent: 7 },
+      { year: 2031, age: 35, equityPercent: 50, debtPercent: 50, equityReturnPercent: 12, debtReturnPercent: 7 },
+      { year: 2032, age: 36, equityPercent: 40, debtPercent: 60, equityReturnPercent: 12, debtReturnPercent: 7 },
+      { year: 2033, age: 37, equityPercent: 40, debtPercent: 60, equityReturnPercent: 12, debtReturnPercent: 7 },
+      { year: 2034, age: 38, equityPercent: 30, debtPercent: 70, equityReturnPercent: 12, debtReturnPercent: 7 },
+      { year: 2035, age: 39, equityPercent: 20, debtPercent: 80, equityReturnPercent: 12, debtReturnPercent: 7 },
+    ],
+    sipControl: {
+      status: 'ACTIVE',
+      currentMonthlySip: 0,
+      sipDayOfMonth: 5,
+      effectiveFromDate: startDate,
+      pausedFrom: null,
+      pausedUntil: null,
+      skippedMonths: [],
+    },
+    createdAt: '',
+    updatedAt: '',
+  };
+
+  const result = calculateGoalProjection({
+    goal: completedGoal,
+    actualAnnualInflowsByYear: {},
+    actualEquityValue: 900000,
+    actualDebtValue: 600000,
+    currentYear: 2026,
+  });
+
+  assert.equal(result.minStartingMonthlySipRequired, 0);
+  assert.equal(result.depletionYear, null);
+  assert.ok(getEffectiveGoalCoverage(result).coveragePercent >= 100);
+
+  const alignment = analyzeGoalSipAlignment({
+    goal: completedGoal,
+    projection: result,
+    sipSchedules: [],
+    holdings: [],
+    currentDate: new Date('2026-06-15T00:00:00Z'),
+  });
+  assert.equal(alignment.alignmentStatus, 'NO_SCHEDULES');
+  assert.match(alignment.alignmentHeadline, /Completed existing savings goal/i);
+});
+
+
 
 
 

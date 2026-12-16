@@ -49,7 +49,7 @@ Scheme: HDFC Money Market Fund - Direct Plan - Growth
 Closing Unit Balance: 4.3937 | NAV on 30-Nov-2026: INR 5,705.2000 | Total Cost Value: 25,000.00 | Market Value on 30-Nov-2026: INR 25,066.94`;
 
 function getGeminiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY;
   if (!apiKey) {
     throw new Error(
       'GEMINI_API_KEY is not configured on the server. Add it in Settings > Secrets to enable AI extraction.'
@@ -58,7 +58,9 @@ function getGeminiClient(): GoogleGenAI {
   return new GoogleGenAI({
     apiKey,
     httpOptions: {
-      timeout: 30000,
+      // Keep SDK HTTP timeout comfortably above per-call failover timeouts (up to 55s)
+      // so callWithModelFailover controls model failover cleanly instead of premature 30s aborts.
+      timeout: 90000,
       headers: {
         'User-Agent': 'aistudio-build',
       },
@@ -98,7 +100,28 @@ function withCallTimeout<T>(promise: Promise<T>, ms: number, label: string): Pro
   });
 }
 
-function formatGeminiError(err: unknown): Error {
+export function isAbortOrTimeoutError(err: unknown): boolean {
+  if (!err) return false;
+  const obj = err as { name?: unknown; code?: unknown; message?: unknown; cause?: unknown };
+  const name = typeof obj.name === 'string' ? obj.name : '';
+  const code = typeof obj.code === 'number' ? obj.code : -1;
+  const msg = (err instanceof Error ? err.message : String(obj.message ?? err)).toLowerCase();
+  if (name === 'AbortError' || name === 'TimeoutError' || code === 20 || code === 23) {
+    return true;
+  }
+  if (
+    msg.includes('timed out') ||
+    msg.includes('timeout') ||
+    msg.includes('aborterror') ||
+    msg.includes('operation was aborted') ||
+    msg.includes('aborted')
+  ) {
+    return true;
+  }
+  return obj.cause ? isAbortOrTimeoutError(obj.cause) : false;
+}
+
+export function formatGeminiError(err: unknown): Error {
   const raw = err instanceof Error ? err.message : String(err);
   if (raw.includes('RESOURCE_EXHAUSTED') || raw.includes('429')) {
     return new Error(
@@ -115,9 +138,9 @@ function formatGeminiError(err: unknown): Error {
       'Gemini API key was rejected. Please verify your API key in Settings > Secrets.'
     );
   }
-  if (raw.includes('timed out')) {
+  if (isAbortOrTimeoutError(err)) {
     return new Error(
-      'Gemini AI request timed out. Try switching model to Gemini Flash Lite (fastest) or upload smaller chunks.'
+      'Gemini AI request timed out. Try switching model to Gemini Flash Lite (Fast) or upload smaller chunks.'
     );
   }
   return err instanceof Error ? err : new Error(raw);
@@ -127,10 +150,10 @@ function formatGeminiError(err: unknown): Error {
  * Invokes Gemini with instant failover between gemini-4-hydrogen and gemini-3.5-flash-lite
  * when the primary model hits quota exhaustion (429), high demand (503), or hangs past timeout.
  */
-async function callWithModelFailover<T>(
+export async function callWithModelFailover<T>(
   primaryModel: string,
   invoke: (activeModel: string, abortSignal: AbortSignal) => Promise<T>,
-  timeoutMs = 28000
+  timeoutMs = 35000
 ): Promise<{ result: T; modelUsed: string }> {
   const candidates =
     primaryModel === 'gemini-4-hydrogen'
@@ -158,13 +181,13 @@ async function callWithModelFailover<T>(
         const msg = err instanceof Error ? err.message : String(err);
         const isRateLimit = msg.includes('RESOURCE_EXHAUSTED') || msg.includes('429');
         const isOverload = msg.includes('UNAVAILABLE') || msg.includes('503');
-        const isTimeout = msg.includes('timed out') || msg.includes('AbortError');
+        const isTimeout = isAbortOrTimeoutError(err);
 
         if (!isRateLimit && !isOverload && !isTimeout) {
           throw formatGeminiError(err);
         }
 
-        // If a fallback model exists, fail over immediately on 429, 503, or timeout
+        // If a fallback model exists, fail over immediately on 429, 503, AbortError, or timeout
         if (hasNextFallback) {
           break;
         }
@@ -299,7 +322,7 @@ async function transcribeFlattenedPdfPages(params: {
   const { ai, primaryModel, buffer, pageCount } = params;
 
   const pdfChunks: Array<{ index: number; startPage: number; endPage: number; base64: string }> = [];
-  const pagesPerChunk = 4;
+  const pagesPerChunk = 2;
 
   try {
     const srcDoc = await PDFDocument.load(buffer, { ignoreEncryption: true });
@@ -347,7 +370,7 @@ CRITICAL RULES:
   let modelUsed = primaryModel;
   const startedAt = Date.now();
   const MAX_TOTAL_MS = 210000;
-  const CONCURRENCY = 3;
+  const CONCURRENCY = 4;
 
   for (let i = 0; i < pdfChunks.length; i += CONCURRENCY) {
     if (Date.now() - startedAt > MAX_TOTAL_MS) {
@@ -948,41 +971,19 @@ async function extractUnstructuredTextWithGemini(params: {
 }): Promise<{ blocks: PortfolioTextBlock[]; modelUsed: string }> {
   const { ai, primaryModel, text } = params;
 
-  const { result: response, modelUsed } = await callWithModelFailover(
-    primaryModel,
-    (activeModel, abortSignal) =>
-      ai.models.generateContent({
-        model: activeModel,
-        contents: `Extract all mutual fund transactions from this statement text into JSON:\n\n${text.slice(0, 14000)}`,
-        config: {
-          ...buildThinkingConfig(activeModel),
-          abortSignal,
-          responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.ARRAY,
-          items: {
-            type: Type.OBJECT,
-            properties: {
-              date: { type: Type.STRING },
-              folioNumber: { type: Type.STRING },
-              isin: { type: Type.STRING },
-              fundHouse: { type: Type.STRING },
-              schemeName: { type: Type.STRING },
-              transactionType: { type: Type.STRING },
-              amount: { type: Type.NUMBER },
-              units: { type: Type.NUMBER },
-              nav: { type: Type.NUMBER },
-              description: { type: Type.STRING },
-              isNegative: { type: Type.BOOLEAN },
-            },
-            required: ['date', 'schemeName', 'transactionType', 'amount'],
-          },
-        },
-      },
-    })
-  );
+  const CHUNK_CHARS = 12000;
+  const textChunks: string[] = [];
+  for (let offset = 0; offset < text.length && textChunks.length < 6; offset += CHUNK_CHARS) {
+    const slice = text.slice(offset, offset + CHUNK_CHARS).trim();
+    if (slice) textChunks.push(slice);
+  }
+  if (textChunks.length === 0) {
+    return { blocks: [], modelUsed: primaryModel };
+  }
 
-  const items = JSON.parse((response.text ?? '[]').trim()) as Array<{
+  let activePreferred = primaryModel;
+  let modelUsed = primaryModel;
+  const items: Array<{
     date: string;
     folioNumber?: string;
     isin?: string;
@@ -994,7 +995,50 @@ async function extractUnstructuredTextWithGemini(params: {
     nav?: number;
     description?: string;
     isNegative?: boolean;
-  }>;
+  }> = [];
+
+  for (const chunkText of textChunks) {
+    const { result: response, modelUsed: used } = await callWithModelFailover(
+      activePreferred,
+      (activeModel, abortSignal) =>
+        ai.models.generateContent({
+          model: activeModel,
+          contents: `Extract all mutual fund transactions from this statement text into JSON:\n\n${chunkText}`,
+          config: {
+            ...buildThinkingConfig(activeModel),
+            abortSignal,
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  date: { type: Type.STRING },
+                  folioNumber: { type: Type.STRING },
+                  isin: { type: Type.STRING },
+                  fundHouse: { type: Type.STRING },
+                  schemeName: { type: Type.STRING },
+                  transactionType: { type: Type.STRING },
+                  amount: { type: Type.NUMBER },
+                  units: { type: Type.NUMBER },
+                  nav: { type: Type.NUMBER },
+                  description: { type: Type.STRING },
+                  isNegative: { type: Type.BOOLEAN },
+                },
+                required: ['date', 'schemeName', 'transactionType', 'amount'],
+              },
+            },
+          },
+        }),
+      45000
+    );
+    activePreferred = used;
+    modelUsed = used;
+    const chunkItems = JSON.parse((response.text ?? '[]').trim());
+    if (Array.isArray(chunkItems)) {
+      items.push(...chunkItems);
+    }
+  }
 
   const grouped = new Map<string, PortfolioTextBlock>();
   for (const it of Array.isArray(items) ? items : []) {

@@ -26,6 +26,7 @@ import { formatDateShort, formatINR } from '../../shared/formatters.ts';
 import type {
   AllocationBlock,
   CurrencyFormat,
+  EmergencyTopUpMode,
   GoalDoc,
   GoalType,
   StepUpTier,
@@ -248,6 +249,9 @@ export function AddGoalWizard({
   );
   const [customBlocks, setCustomBlocks] = useState<AllocationBlock[] | null>(null);
   const [riskProfile, setRiskProfile] = useState<'CONSERVATIVE' | 'BALANCED' | 'GROWTH'>('BALANCED');
+  const [emergencyTopUpMode, setEmergencyTopUpMode] =
+    useState<EmergencyTopUpMode>('STANDARD_SIP');
+  const [isCompletedSavings, setIsCompletedSavings] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -298,6 +302,27 @@ export function AddGoalWizard({
     );
     setCustomBlocks(null);
     setRiskProfile('BALANCED');
+    setEmergencyTopUpMode('STANDARD_SIP');
+    setIsCompletedSavings(false);
+  };
+
+  const applyCompletedSavingsToggle = (enabled: boolean) => {
+    setIsCompletedSavings(enabled);
+    if (enabled) {
+      if (startingCorpus === 0) {
+        setStartingDebtCorpus(Math.max(0, baseTargetNeed));
+      }
+      setMonthlySip(0);
+      setInflationRate(0);
+      setStepUpTiers(
+        buildDefaultStepUpSchedule(goalType, startYear, targetYear, 0)
+      );
+    } else {
+      setInflationRate(6);
+      setStepUpTiers(
+        buildDefaultStepUpSchedule(goalType, startYear, targetYear, 5)
+      );
+    }
   };
 
   const handleStartDateChange = (nextStart: string) => {
@@ -440,6 +465,8 @@ export function AddGoalWizard({
       postRetirementInflationRate:
         goalType === 'RETIREMENT' ? postRetirementInflationRate : undefined,
       payoutDurationYears: goalType === 'RETIREMENT' ? 1 : payoutDurationYears,
+      ...(goalType === 'EMERGENCY' ? { emergencyTopUpMode } : {}),
+      ...(goalType === 'CUSTOM' && isCompletedSavings ? { isCompletedSavings: true } : {}),
       stepUpSchedule: stepUpTiers,
       equityReturnAssumption: equityReturn,
       debtReturnAssumption: debtReturn,
@@ -515,6 +542,8 @@ export function AddGoalWizard({
     equityReturn,
     debtReturn,
     glidePath,
+    emergencyTopUpMode,
+    isCompletedSavings,
   ]);
 
   if (!open) return null;
@@ -547,6 +576,8 @@ export function AddGoalWizard({
         postRetirementInflationRate:
           goalType === 'RETIREMENT' ? postRetirementInflationRate : undefined,
         payoutDurationYears: goalType === 'RETIREMENT' ? 1 : payoutDurationYears,
+        ...(goalType === 'EMERGENCY' ? { emergencyTopUpMode } : {}),
+        ...(goalType === 'CUSTOM' && isCompletedSavings ? { isCompletedSavings: true } : {}),
         stepUpSchedule: stepUpTiers,
         equityReturnAssumption: equityReturn,
         debtReturnAssumption: debtReturn,
@@ -898,6 +929,77 @@ export function AddGoalWizard({
                     </>
                   )}
                 </p>
+
+                {goalType === 'EMERGENCY' && (
+                  <div className="mt-3 p-3 border-2 border-[var(--ink)] bg-[var(--mint)] space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-mono text-[11px] font-extrabold uppercase">
+                        {startingCorpus >= baseTargetNeed
+                          ? '● GOAL AMOUNT REACHED — INFLATION MATCH MODE'
+                          : 'ALREADY REACHED THIS GOAL AMOUNT?'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (startingCorpus < baseTargetNeed) {
+                            setStartingDebtCorpus(Math.max(0, baseTargetNeed - startingEquityCorpus));
+                          }
+                          setMonthlySip(0);
+                          setEmergencyTopUpMode('ANNUAL_LUMP_SUM');
+                        }}
+                        className="px-2.5 py-1 border-2 border-[var(--ink)] bg-[var(--lime)] font-mono text-[11px] font-extrabold uppercase"
+                      >
+                        {startingCorpus >= baseTargetNeed
+                          ? 'MATCH INFLATION ONLY (₹0 SIP)'
+                          : `SET ${formatINR(baseTargetNeed, currencyFormat)} FUNDED`}
+                      </button>
+                    </div>
+                    <p className="font-mono text-[11px]">
+                      Choose One-Time Annual Lump Sum (₹0 monthly SIP) or a small Monthly SIP in Step 5 to keep up with {inflationRate}% inflation each year.
+                    </p>
+                  </div>
+                )}
+
+                {goalType === 'CUSTOM' && (
+                  <div className="mt-3 p-3 border-2 border-[var(--ink)] bg-[var(--mint)] space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-mono text-[11px] font-extrabold uppercase">
+                        {isCompletedSavings
+                          ? '● COMPLETED EXISTING SAVINGS GOAL (₹0 MONTHLY SIP)'
+                          : 'ALREADY COMPLETED THIS SAVING?'}
+                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {isCompletedSavings && startingCorpus > 0 && startingCorpus !== baseTargetNeed && (
+                          <button
+                            type="button"
+                            onClick={() => setBaseTargetNeed(startingCorpus)}
+                            className="px-2.5 py-1 border-2 border-[var(--ink)] bg-[var(--paper)] font-mono text-[11px] font-extrabold uppercase hover:bg-[var(--yellow)]"
+                          >
+                            MATCH TARGET ({formatINR(startingCorpus, currencyFormat)})
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => applyCompletedSavingsToggle(!isCompletedSavings)}
+                          className={`px-2.5 py-1 border-2 border-[var(--ink)] font-mono text-[11px] font-extrabold uppercase ${
+                            isCompletedSavings
+                              ? 'bg-[var(--ink)] text-[var(--lime)]'
+                              : 'bg-[var(--lime)] text-[var(--ink)]'
+                          }`}
+                        >
+                          {isCompletedSavings
+                            ? '✓ COMPLETED SAVINGS (₹0 SIP)'
+                            : 'STORE AS COMPLETED SAVING (₹0 SIP)'}
+                        </button>
+                      </div>
+                    </div>
+                    <p className="font-mono text-[11px]">
+                      {isCompletedSavings
+                        ? `Tracks your existing ${formatINR(startingCorpus, 'FULL')} (${formatINR(startingEquityCorpus, currencyFormat)} Eq + ${formatINR(startingDebtCorpus, currencyFormat)} Debt) as a completed goal with ₹0 monthly SIP and 0 automated SIP schedules.`
+                        : 'Enable to store already-saved Equity & Debt balances under this Custom goal with ₹0 monthly SIP.'}
+                    </p>
+                  </div>
+                )}
               </div>
 
               {goalType === 'RETIREMENT' && (
@@ -1123,27 +1225,116 @@ export function AddGoalWizard({
                 </div>
               </div>
 
-              {/* Exact Solved Min SIP CTA */}
-              <div className="p-4 bg-[var(--yellow)] border-2 border-[var(--ink)] flex flex-wrap items-center justify-between gap-3">
-                <div className="font-mono text-xs uppercase tabular-nums">
-                  MIN REQUIRED SIP: <strong>{formatINR(preview.recommendedSip, 'FULL')}/MO</strong>
-                  {preview.result.existingCorpusFutureValue > 0 && (
+              {/* Exact Solved Min SIP CTA / Emergency Inflation Mode / Completed Custom Savings */}
+              {goalType === 'CUSTOM' && isCompletedSavings ? (
+                <div className="p-4 bg-[var(--mint)] border-2 border-[var(--ink)] space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-xs uppercase tabular-nums">
+                    <strong>● COMPLETED EXISTING SAVINGS — ₹0 MONTHLY SIP</strong>
                     <span>
-                      {' '}
-                      · EXISTING FV {formatINR(preview.result.existingCorpusFutureValue, currencyFormat)}
+                      SAVED {formatINR(startingCorpus, currencyFormat)} VS GOAL{' '}
+                      {formatINR(baseTargetNeed, currencyFormat)}
                     </span>
+                  </div>
+                  <p className="font-mono text-xs tabular-nums">
+                    Monthly SIP is ₹0/mo and no automated SIP schedule will be created. Saved holdings (
+                    {formatINR(startingEquityCorpus, currencyFormat)} Equity +{' '}
+                    {formatINR(startingDebtCorpus, currencyFormat)} Debt) stay tracked under this goal.
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {monthlySip !== 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setMonthlySip(0)}
+                        className="poster-btn-primary px-3 text-xs uppercase"
+                      >
+                        RESET SIP TO ₹0/MO
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => applyCompletedSavingsToggle(false)}
+                      className="px-3 py-1.5 border-2 border-[var(--ink)] bg-[var(--paper)] font-mono text-xs font-extrabold uppercase hover:bg-[var(--yellow)]"
+                    >
+                      SWITCH TO MONTHLY SIP GOAL
+                    </button>
+                  </div>
+                </div>
+              ) : goalType === 'EMERGENCY' && preview.result.emergencyStatus?.isGoalAmountReached ? (
+                <div className="p-4 bg-[var(--mint)] border-2 border-[var(--ink)] space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-xs uppercase tabular-nums">
+                    <strong>● EMERGENCY GOAL REACHED — INFLATION PROTECTION</strong>
+                    <span>
+                      RETURN {preview.result.emergencyStatus.expectedReturnPercent.toFixed(1)}% VS{' '}
+                      {preview.result.emergencyStatus.inflationRatePercent.toFixed(1)}% INFLATION
+                    </span>
+                  </div>
+                  <p className="font-mono text-xs tabular-nums">
+                    {preview.result.emergencyStatus.returnCoversInflation
+                      ? `Debt return (${preview.result.emergencyStatus.expectedReturnPercent.toFixed(1)}%) beats ${preview.result.emergencyStatus.inflationRatePercent}% inflation — no monthly SIP or lump sum top-up needed.`
+                      : `Inflation exceeds return — top up ${formatINR(preview.result.emergencyStatus.annualInflationTopUp, 'FULL')}/yr as a 1-time lump sum OR ${formatINR(preview.result.emergencyStatus.monthlyInflationTopUpSip, 'FULL')}/mo SIP.`}
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEmergencyTopUpMode('ANNUAL_LUMP_SUM');
+                        setMonthlySip(0);
+                      }}
+                      className={`p-3 border-2 border-[var(--ink)] text-left font-mono text-xs uppercase ${
+                        emergencyTopUpMode === 'ANNUAL_LUMP_SUM'
+                          ? 'bg-[var(--ink)] text-[var(--lime)]'
+                          : 'bg-[var(--paper)] text-[var(--ink)] hover:bg-[var(--yellow)]'
+                      }`}
+                    >
+                      <div className="font-extrabold">ONE-TIME LUMP SUM / YR</div>
+                      <div className="text-[11px] mt-0.5 tabular-nums">
+                        ₹0/MO SIP ·{' '}
+                        {preview.result.emergencyStatus.annualInflationTopUp > 0
+                          ? `+${formatINR(preview.result.emergencyStatus.annualInflationTopUp, 'FULL')}/YR`
+                          : '₹0 TOP-UP'}
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEmergencyTopUpMode('AUTO_INFLATION_SIP');
+                        setMonthlySip(preview.result.emergencyStatus!.monthlyInflationTopUpSip);
+                      }}
+                      className={`p-3 border-2 border-[var(--ink)] text-left font-mono text-xs uppercase ${
+                        emergencyTopUpMode === 'AUTO_INFLATION_SIP'
+                          ? 'bg-[var(--ink)] text-[var(--lime)]'
+                          : 'bg-[var(--paper)] text-[var(--ink)] hover:bg-[var(--yellow)]'
+                      }`}
+                    >
+                      <div className="font-extrabold">CONTINUE INFLATION SIP</div>
+                      <div className="text-[11px] mt-0.5 tabular-nums">
+                        {formatINR(preview.result.emergencyStatus.monthlyInflationTopUpSip, 'FULL')}/MO SIP TO MATCH INFLATION
+                      </div>
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="p-4 bg-[var(--yellow)] border-2 border-[var(--ink)] flex flex-wrap items-center justify-between gap-3">
+                  <div className="font-mono text-xs uppercase tabular-nums">
+                    MIN REQUIRED SIP: <strong>{formatINR(preview.recommendedSip, 'FULL')}/MO</strong>
+                    {preview.result.existingCorpusFutureValue > 0 && (
+                      <span>
+                        {' '}
+                        · EXISTING FV {formatINR(preview.result.existingCorpusFutureValue, currencyFormat)}
+                      </span>
+                    )}
+                  </div>
+                  {monthlySip !== preview.recommendedSip && (
+                    <button
+                      type="button"
+                      onClick={() => setMonthlySip(preview.recommendedSip)}
+                      className="poster-btn-primary px-4 text-xs uppercase whitespace-nowrap shrink-0"
+                    >
+                      APPLY MIN SIP
+                    </button>
                   )}
                 </div>
-                {monthlySip !== preview.recommendedSip && (
-                  <button
-                    type="button"
-                    onClick={() => setMonthlySip(preview.recommendedSip)}
-                    className="poster-btn-primary px-4 text-xs uppercase whitespace-nowrap shrink-0"
-                  >
-                    APPLY MIN SIP
-                  </button>
-                )}
-              </div>
+              )}
 
               {/* Tiered Step-Up Schedule Editor */}
               <div className="pt-2 border-t-2 border-[var(--ink)] space-y-2.5">
@@ -1463,16 +1654,21 @@ export function AddGoalWizard({
                           ? '● ON TRACK'
                           : '▼ SHORTFALL'}
                   </p>
-                  <p className="text-xs tabular-nums">{preview.coveragePercent.toFixed(0)}% COVER</p>
-                  {monthlySip < preview.recommendedSip && (
-                    <button
-                      type="button"
-                      onClick={() => setMonthlySip(preview.recommendedSip)}
-                      className="mt-1 px-2 py-0.5 bg-[var(--ink)] text-[var(--lime)] text-[10px] font-extrabold uppercase border border-[var(--ink)]"
-                    >
-                      USE MIN {formatINR(preview.recommendedSip, 'FULL')}
-                    </button>
-                  )}
+                  <p className="text-xs tabular-nums">
+                    {goalType === 'CUSTOM' && isCompletedSavings && startingCorpus >= baseTargetNeed
+                      ? 'COMPLETED SAVINGS · ₹0/MO'
+                      : `${preview.coveragePercent.toFixed(0)}% COVER`}
+                  </p>
+                  {!(goalType === 'CUSTOM' && isCompletedSavings) &&
+                    monthlySip < preview.recommendedSip && (
+                      <button
+                        type="button"
+                        onClick={() => setMonthlySip(preview.recommendedSip)}
+                        className="mt-1 px-2 py-0.5 bg-[var(--ink)] text-[var(--lime)] text-[10px] font-extrabold uppercase border border-[var(--ink)]"
+                      >
+                        USE MIN {formatINR(preview.recommendedSip, 'FULL')}
+                      </button>
+                    )}
                 </div>
               </div>
 

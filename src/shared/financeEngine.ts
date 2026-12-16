@@ -3,6 +3,7 @@ import type {
   ComputedHolding,
   CurrentRebalancingStatus,
   CurrentYearActualSipResolution,
+  EmergencyTopUpMode,
   FundBenchmarkVerdict,
   FundReturnMethod,
   FundType,
@@ -1466,6 +1467,40 @@ export function calculateGoalProjection(params: {
       ? totalActualCorpusToday
       : goal.startingCorpus;
 
+  const isEmergency = goal.type === 'EMERGENCY';
+  const isCompletedSavingsCustom =
+    goal.type === 'CUSTOM' && Boolean(goal.isCompletedSavings);
+  const effectiveCorpusBasis = Math.max(effectiveStartingCorpus, totalActualCorpusToday);
+  const isEmergencyGoalReached =
+    isEmergency && goal.baseTargetNeed > 0 && effectiveCorpusBasis >= goal.baseTargetNeed;
+  const resolvedEmergencyMode: EmergencyTopUpMode =
+    goal.emergencyTopUpMode ??
+    (isEmergencyGoalReached
+      ? goal.initialMonthlySip > 0
+        ? 'AUTO_INFLATION_SIP'
+        : 'ANNUAL_LUMP_SUM'
+      : 'STANDARD_SIP');
+
+  if (isEmergency && isEmergencyGoalReached) {
+    for (let i = 0; i < glidePath.length; i++) {
+      minCorpusRequiredByIdx[i] = Math.round(inflatedNeeds[i] ?? goal.baseTargetNeed);
+    }
+  }
+
+  // Per-year annual inflation top-up calculation for Emergency Fund goals
+  const emergencyAnnualTopUpByIdx = new Array<number>(glidePath.length).fill(0);
+  if (isEmergency) {
+    let emergPrev = effectiveCorpusBasis;
+    for (let i = 0; i < glidePath.length; i++) {
+      const gf = periodGrowthFactorAt(i);
+      const targetNeed = Math.round(inflatedNeeds[i] ?? goal.baseTargetNeed);
+      const gapAfterGrowth = Math.max(0, targetNeed - emergPrev * gf);
+      const topUp = gapAfterGrowth > 0 ? Math.ceil(gapAfterGrowth / gf) : 0;
+      emergencyAnnualTopUpByIdx[i] = topUp;
+      emergPrev = Math.max(targetNeed, (emergPrev + topUp) * gf);
+    }
+  }
+
   // 2.5 Solve exact Minimum Starting Monthly SIP Required
   // Uses the exact same integer rounding as the rows projection loop so setting
   // initialMonthlySip = minStartingMonthlySipRequired guarantees >= 100% target coverage
@@ -1473,11 +1508,12 @@ export function calculateGoalProjection(params: {
   const accumEndIdx = hasMultiYearDrawdown ? Math.max(0, targetIdx - 1) : glidePath.length - 1;
   const simulateOutcomeWithStartingSip = (
     startSip: number
-  ): { corpusAtTarget: number; minDrawdownEnd: number } => {
-    let corpus = effectiveStartingCorpus;
+  ): { corpusAtTarget: number; minDrawdownEnd: number; allEmergencyYearsCovered: boolean } => {
+    let corpus = isEmergency && isEmergencyGoalReached ? effectiveCorpusBasis : effectiveStartingCorpus;
     let mSip = startSip;
     let corpusAtTarget = corpus;
     let minDrawdownEnd = Number.POSITIVE_INFINITY;
+    let allEmergencyYearsCovered = true;
 
     for (let i = 0; i < glidePath.length; i++) {
       const entry = glidePath[i];
@@ -1493,6 +1529,9 @@ export function calculateGoalProjection(params: {
       const needRounded = Math.round(inflatedNeeds[i]);
       if (!isDraw) {
         corpus = (corpus + sipFlow) * gf;
+        if (isEmergency && corpus + 1 < needRounded) {
+          allEmergencyYearsCovered = false;
+        }
         if (i === accumEndIdx) {
           corpusAtTarget = corpus;
         }
@@ -1507,7 +1546,7 @@ export function calculateGoalProjection(params: {
       minDrawdownEnd = corpus;
     }
 
-    return { corpusAtTarget, minDrawdownEnd };
+    return { corpusAtTarget, minDrawdownEnd, allEmergencyYearsCovered };
   };
 
   const zeroSipOutcome = simulateOutcomeWithStartingSip(0);
@@ -1516,13 +1555,17 @@ export function calculateGoalProjection(params: {
 
   const passesMinSipRequirement = (startSip: number): boolean => {
     const sim = simulateOutcomeWithStartingSip(startSip);
-    return continueSipDuringDrawdown
-      ? sim.minDrawdownEnd >= 0
-      : sim.corpusAtTarget >= requiredRetirementCorpus;
+    if (continueSipDuringDrawdown) {
+      return sim.minDrawdownEnd >= 0;
+    }
+    if (isEmergency && isEmergencyGoalReached) {
+      return sim.allEmergencyYearsCovered && sim.corpusAtTarget >= requiredRetirementCorpus;
+    }
+    return sim.corpusAtTarget >= requiredRetirementCorpus;
   };
 
-  let minStartingMonthlySipRequired = 0;
-  if (!passesMinSipRequirement(0)) {
+  const solveMinSipInteger = (): number => {
+    if (passesMinSipRequirement(0)) return 0;
     let lo = 0;
     let hi = Math.max(10000, Math.ceil(requiredRetirementCorpus / 12));
     while (!passesMinSipRequirement(hi) && hi < 1e9) {
@@ -1536,12 +1579,24 @@ export function calculateGoalProjection(params: {
         lo = mid;
       }
     }
-    minStartingMonthlySipRequired = Math.ceil(hi);
+    let solved = Math.ceil(hi);
     // Ensure integer rounding of monthly SIP never leaves a 1-rupee shortfall at boundary
-    while (!passesMinSipRequirement(minStartingMonthlySipRequired) && minStartingMonthlySipRequired < 1e9) {
-      minStartingMonthlySipRequired += 1;
+    while (!passesMinSipRequirement(solved) && solved < 1e9) {
+      solved += 1;
     }
-  }
+    return solved;
+  };
+
+  const solvedInflationMonthlySip = solveMinSipInteger();
+  // When Emergency goal amount is already reached in ANNUAL_LUMP_SUM mode, recurring monthly SIP needed is 0.
+  // Same for a Custom goal storing existing completed savings once saved corpus meets target today.
+  const minStartingMonthlySipRequired =
+    (isEmergency && isEmergencyGoalReached && resolvedEmergencyMode === 'ANNUAL_LUMP_SUM') ||
+    (isCompletedSavingsCustom &&
+      goal.baseTargetNeed > 0 &&
+      effectiveCorpusBasis >= goal.baseTargetNeed)
+      ? 0
+      : solvedInflationMonthlySip;
 
   // 3. Forward period-by-period projection
   const rows: GoalProjectionRow[] = [];
@@ -1691,20 +1746,35 @@ export function calculateGoalProjection(params: {
         ? investedEquityCorpus + investedDebtCorpus
         : null;
 
+    const emergTopUp = isEmergency ? (emergencyAnnualTopUpByIdx[i] ?? 0) : 0;
+    const emergMonthlyEq = periodMonths > 0 ? Math.ceil(emergTopUp / periodMonths) : 0;
+    const effectivePlannedYearlyInflow =
+      isEmergency && isEmergencyGoalReached && resolvedEmergencyMode === 'ANNUAL_LUMP_SUM'
+        ? Math.max(plannedYearlySip, emergTopUp)
+        : plannedYearlySip;
+    const effectiveMinYearlyInflow =
+      isEmergency && isEmergencyGoalReached && resolvedEmergencyMode === 'ANNUAL_LUMP_SUM'
+        ? Math.max(minYearlySipRequired, emergTopUp)
+        : minYearlySipRequired;
+
     if (!isDrawdown) {
-      projectedCorpusEnd = (projectedCorpusPrev + plannedYearlySip) * growthFactor;
-      minPlanCorpusEnd = (minPlanCorpusPrev + minYearlySipRequired) * growthFactor;
+      projectedCorpusEnd = (projectedCorpusPrev + effectivePlannedYearlyInflow) * growthFactor;
+      minPlanCorpusEnd = (minPlanCorpusPrev + effectiveMinYearlyInflow) * growthFactor;
 
       if (investedTotalCorpus !== null && investedTotalCorpus > 0) {
         anchoredCorpusEnd = investedTotalCorpus;
       } else if (isCurrentPeriod) {
-        const usedInflow = actualYearlySip > 0 ? actualYearlySip : plannedYearlySip;
+        const usedInflow =
+          actualYearlySip > 0 ? actualYearlySip : effectivePlannedYearlyInflow;
         anchoredCorpusEnd =
           totalActualCorpusToday > 0
-            ? totalActualCorpusToday
+            ? isEmergency && isEmergencyGoalReached && actualYearlySip === 0
+              ? (totalActualCorpusToday + effectivePlannedYearlyInflow) * growthFactor
+              : totalActualCorpusToday
             : (anchoredCorpusPrev + usedInflow) * growthFactor;
       } else {
-        const usedInflow = actualYearlySip > 0 ? actualYearlySip : plannedYearlySip;
+        const usedInflow =
+          actualYearlySip > 0 ? actualYearlySip : effectivePlannedYearlyInflow;
         anchoredCorpusEnd = (anchoredCorpusPrev + usedInflow) * growthFactor;
       }
     } else {
@@ -1778,6 +1848,8 @@ export function calculateGoalProjection(params: {
       actualYearlySip,
       lumpSumAdded: Math.round(lumpSumAddedByYear?.[entry.year] ?? 0),
       preStartLumpSumAdded: Math.round(preStartLumpSumByYear?.[entry.year] ?? 0),
+      inflationTopUpNeeded: isEmergency ? emergTopUp : undefined,
+      monthlyInflationTopUpSip: isEmergency ? emergMonthlyEq : undefined,
       inflatedTargetNeed: inflatedNeed,
       targetEquityPercent: entry.equityPercent,
       targetDebtPercent: entry.debtPercent,
@@ -1922,6 +1994,20 @@ export function calculateGoalProjection(params: {
     Math.round(requiredRetirementCorpus - drawdownSipPresentValueAtTarget)
   );
 
+  const firstEmergencyRowIdx = Math.max(
+    0,
+    rows.findIndex((r) => r.year === (currentRow?.year ?? rows[0]?.year))
+  );
+  const firstEmergencyReturnPct =
+    blendedReturns[firstEmergencyRowIdx] ?? goal.debtReturnAssumption;
+  const firstEmergencyTopUp = emergencyAnnualTopUpByIdx[firstEmergencyRowIdx] ?? 0;
+  const monthlyInflationEqForCurrent =
+    resolvedEmergencyMode === 'AUTO_INFLATION_SIP' && solvedInflationMonthlySip > 0
+      ? solvedInflationMonthlySip
+      : (periodMonthsAt(firstEmergencyRowIdx) > 0
+          ? Math.ceil(firstEmergencyTopUp / periodMonthsAt(firstEmergencyRowIdx))
+          : 0);
+
   return {
     goal,
     timeline,
@@ -1942,6 +2028,24 @@ export function calculateGoalProjection(params: {
     currentFundingRatio: currentRow?.goalFundingRatio ?? 0,
     depletionYear,
     rebalancing,
+    ...(isEmergency
+      ? {
+          emergencyStatus: {
+            isGoalAmountReached: isEmergencyGoalReached,
+            mode: resolvedEmergencyMode,
+            currentOrStartingCorpus: Math.round(effectiveCorpusBasis),
+            targetToday: Math.round(goal.baseTargetNeed),
+            inflationRatePercent: goal.inflationRate,
+            expectedReturnPercent: firstEmergencyReturnPct,
+            returnCoversInflation: firstEmergencyReturnPct >= goal.inflationRate,
+            annualInflationTopUp: firstEmergencyTopUp,
+            monthlyInflationTopUpSip:
+              solvedInflationMonthlySip > 0
+                ? solvedInflationMonthlySip
+                : monthlyInflationEqForCurrent,
+          },
+        }
+      : {}),
   };
 }
 
@@ -3165,14 +3269,21 @@ export function analyzeGoalSipAlignment(params: {
 
   if (activeSchedules.length === 0) {
     alignmentStatus = 'NO_SCHEDULES';
-    alignmentHeadline =
-      reb.plannedMonthlySip > 0
-        ? `No active automated SIP schedules yet — Goal plan calls for ₹${reb.plannedMonthlySip.toLocaleString('en-IN')}/mo (${recommendedEquityPercent.toFixed(0)}% Eq / ${recommendedDebtPercent.toFixed(0)}% Debt).`
-        : 'No active automated SIP schedules configured for this goal.';
-    adjustmentActionSummary =
-      reb.plannedMonthlySip > 0
-        ? `Start automated SIPs: ₹${recommendedEquityMonthly.toLocaleString('en-IN')}/mo Equity + ₹${recommendedDebtMonthly.toLocaleString('en-IN')}/mo Debt to hit ${targetEqPct}/${targetDtPct} over ${rebalanceHorizonMonths}M.`
-        : 'Configure an automated SIP schedule when inflows are planned.';
+    if (goal.type === 'CUSTOM' && goal.isCompletedSavings && reb.plannedMonthlySip === 0) {
+      alignmentHeadline =
+        'Completed existing savings goal (₹0/mo SIP) — tracking saved Equity & Debt corpus with no monthly SIPs.';
+      adjustmentActionSummary =
+        'No recurring monthly SIP needed. Review Equity/Debt mix or add optional lump sums anytime.';
+    } else {
+      alignmentHeadline =
+        reb.plannedMonthlySip > 0
+          ? `No active automated SIP schedules yet — Goal plan calls for ₹${reb.plannedMonthlySip.toLocaleString('en-IN')}/mo (${recommendedEquityPercent.toFixed(0)}% Eq / ${recommendedDebtPercent.toFixed(0)}% Debt).`
+          : 'No active automated SIP schedules configured for this goal.';
+      adjustmentActionSummary =
+        reb.plannedMonthlySip > 0
+          ? `Start automated SIPs: ₹${recommendedEquityMonthly.toLocaleString('en-IN')}/mo Equity + ₹${recommendedDebtMonthly.toLocaleString('en-IN')}/mo Debt to hit ${targetEqPct}/${targetDtPct} over ${rebalanceHorizonMonths}M.`
+          : 'Configure an automated SIP schedule when inflows are planned.';
+    }
   } else {
     const driftThreshold = reb.driftThreshold ?? 5;
     const splitDiff = Math.abs(scheduledEquityPercent - recommendedEquityPercent);

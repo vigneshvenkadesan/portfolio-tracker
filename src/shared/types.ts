@@ -6,6 +6,8 @@ export type GoalType =
   | 'INSURANCE'
   | 'CUSTOM';
 
+export type EmergencyTopUpMode = 'STANDARD_SIP' | 'AUTO_INFLATION_SIP' | 'ANNUAL_LUMP_SUM';
+
 export type FundType = 'EQUITY' | 'DEBT' | 'LIQUID' | 'FD' | 'EPF' | 'PPF';
 
 export type InvestmentTransactionType =
@@ -140,6 +142,8 @@ export interface GoalDoc {
   inflationRate: number;
   postRetirementInflationRate?: number;
   payoutDurationYears?: number; // 1 = one-time spend, 2-4+ = multi-year spend (e.g., 4-yr college)
+  emergencyTopUpMode?: EmergencyTopUpMode;
+  isCompletedSavings?: boolean;
   stepUpSchedule: StepUpTier[];
   equityReturnAssumption: number;
   debtReturnAssumption: number;
@@ -530,6 +534,8 @@ export interface GoalProjectionRow {
   actualYearlySip: number;
   lumpSumAdded?: number;
   preStartLumpSumAdded?: number;
+  inflationTopUpNeeded?: number;
+  monthlyInflationTopUpSip?: number;
   inflatedTargetNeed: number;
   targetEquityPercent: number;
   targetDebtPercent: number;
@@ -606,6 +612,17 @@ export interface GoalProjectionResult {
   currentFundingRatio: number;
   depletionYear: number | null;
   rebalancing: CurrentRebalancingStatus;
+  emergencyStatus?: {
+    isGoalAmountReached: boolean;
+    mode: EmergencyTopUpMode;
+    currentOrStartingCorpus: number;
+    targetToday: number;
+    inflationRatePercent: number;
+    expectedReturnPercent: number;
+    returnCoversInflation: boolean;
+    annualInflationTopUp: number;
+    monthlyInflationTopUpSip: number;
+  };
 }
 
 export interface ExtractedCamsPortfolio {

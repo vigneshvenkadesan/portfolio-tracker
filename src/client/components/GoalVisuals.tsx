@@ -515,7 +515,19 @@ export function computeAllEnrichedGoals(
     let statusLabel = 'On Track';
     let statusDescription = 'On pace';
 
-    if (projection.depletionYear !== null || projectedCoveragePercent < 93) {
+    const isCompletedCustomSavings =
+      goal.type === 'CUSTOM' &&
+      Boolean(goal.isCompletedSavings) &&
+      goal.initialMonthlySip === 0 &&
+      (currentValue >= goal.baseTargetNeed ||
+        goal.startingCorpus >= goal.baseTargetNeed ||
+        projectedCoveragePercent >= 100);
+
+    if (isCompletedCustomSavings) {
+      status = projectedCoveragePercent >= 108 || completionPercent >= 100 ? 'AHEAD' : 'ON_TRACK';
+      statusLabel = completionPercent >= 100 || currentValue >= targetCorpus ? 'Completed' : 'Saved';
+      statusDescription = 'Completed savings · ₹0/mo SIP';
+    } else if (projection.depletionYear !== null || projectedCoveragePercent < 93) {
       status = 'NEEDS_ATTENTION';
       statusLabel = 'Attention';
       statusDescription =
@@ -529,7 +541,7 @@ export function computeAllEnrichedGoals(
     }
 
     const additionalMonthlySipNeeded =
-      status === 'NEEDS_ATTENTION'
+      status === 'NEEDS_ATTENTION' && !isCompletedCustomSavings
         ? solveAdditionalMonthlySip(
             goal,
             actualInflows,

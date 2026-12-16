@@ -701,15 +701,27 @@ export function GoalPlannerView({
   const surplusOrShortfall = effectiveCoverage.surplusOrShortfall;
   const projectedCoverage = effectiveCoverage.coveragePercent;
 
-  const status: GoalStatusKey =
-    projection.depletionYear !== null || projectedCoverage < 93
+  const isCompletedCustomSavings =
+    draftGoal.type === 'CUSTOM' &&
+    Boolean(draftGoal.isCompletedSavings) &&
+    draftGoal.initialMonthlySip === 0 &&
+    (currentValue >= draftGoal.baseTargetNeed ||
+      draftGoal.startingCorpus >= draftGoal.baseTargetNeed ||
+      projectedCoverage >= 100);
+
+  const status: GoalStatusKey = isCompletedCustomSavings
+    ? projectedCoverage >= 108 || completionPercent >= 100
+      ? 'AHEAD'
+      : 'ON_TRACK'
+    : projection.depletionYear !== null || projectedCoverage < 93
       ? 'NEEDS_ATTENTION'
       : projectedCoverage >= 108 || completionPercent >= 100
         ? 'AHEAD'
         : 'ON_TRACK';
 
-  const statusLabel =
-    status === 'AHEAD'
+  const statusLabel = isCompletedCustomSavings
+    ? 'COMPLETED SAVINGS'
+    : status === 'AHEAD'
       ? 'AHEAD OF SCHEDULE'
       : status === 'NEEDS_ATTENTION'
         ? 'NEEDS ATTENTION'
@@ -1032,8 +1044,9 @@ export function GoalPlannerView({
           <div className="border-t-[3px] border-[var(--ink)] pt-3">
             <div className="flex items-baseline justify-between gap-2">
               <span className="font-mono text-xs uppercase">
-                MONTHLY SIP
-                {draftGoal.sipControl?.status === 'PAUSED' ? ' (PAUSED)' : ''}
+                {isCompletedCustomSavings
+                  ? 'COMPLETED SAVINGS SIP'
+                  : `MONTHLY SIP${draftGoal.sipControl?.status === 'PAUSED' ? ' (PAUSED)' : ''}`}
               </span>
               <span className="poster-stat-value">{formatINR(currentMonthlySip, currencyFormat)}</span>
             </div>
@@ -2043,6 +2056,147 @@ export function GoalPlannerView({
             </div>
           </div>
 
+          {draftGoal.type === 'EMERGENCY' && projection.emergencyStatus && (
+            <div className="p-4 bg-[var(--paper)] border-[3px] border-[var(--ink)] space-y-3 font-mono text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 uppercase tabular-nums">
+                <span className="font-extrabold">
+                  {projection.emergencyStatus.isGoalAmountReached
+                    ? '● EMERGENCY TARGET REACHED — INFLATION TOP-UP MODE'
+                    : 'EMERGENCY RESERVE — BUILDING TO TARGET'}
+                </span>
+                <span>
+                  RET {projection.emergencyStatus.expectedReturnPercent.toFixed(1)}% VS INF{' '}
+                  {projection.emergencyStatus.inflationRatePercent.toFixed(1)}%
+                </span>
+              </div>
+              <p className="tabular-nums">
+                {projection.emergencyStatus.isGoalAmountReached
+                  ? projection.emergencyStatus.returnCoversInflation
+                    ? `Your ${formatINR(projection.emergencyStatus.currentOrStartingCorpus, currencyFormat)} reserve grows faster than ${projection.emergencyStatus.inflationRatePercent}% inflation — ₹0 monthly SIP & ₹0 lump sum needed.`
+                    : `To match ${projection.emergencyStatus.inflationRatePercent}% inflation this year, add ${formatINR(projection.emergencyStatus.annualInflationTopUp, 'FULL')} as a 1-time lump sum OR run ${formatINR(projection.emergencyStatus.monthlyInflationTopUpSip, 'FULL')}/mo SIP.`
+                  : `Target today: ${formatINR(projection.emergencyStatus.targetToday, currencyFormat)} · Held: ${formatINR(projection.emergencyStatus.currentOrStartingCorpus, currencyFormat)}.`}
+              </p>
+              {projection.emergencyStatus.isGoalAmountReached && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const updated = applySipModificationToGoal(draftGoal, {
+                        action: 'MODIFY',
+                        newMonthlySip: 0,
+                        effectiveDate: draftGoal.startDate ?? `${currentYear}-01-01`,
+                        applyForwardYears: true,
+                      });
+                      setDraftGoal({ ...updated, emergencyTopUpMode: 'ANNUAL_LUMP_SUM' });
+                      setHasUnsavedChanges(true);
+                      setSaveMessage('Emergency Fund switched to 1-Time Annual Lump Sum mode (₹0 SIP) · Save to commit');
+                    }}
+                    className={`px-3 py-1.5 border-2 border-[var(--ink)] font-extrabold uppercase ${
+                      projection.emergencyStatus.mode === 'ANNUAL_LUMP_SUM'
+                        ? 'bg-[var(--ink)] text-[var(--lime)]'
+                        : 'bg-[var(--mint)] text-[var(--ink)]'
+                    }`}
+                  >
+                    1-TIME LUMP SUM / YR (₹0 SIP)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextSip = projection.emergencyStatus!.monthlyInflationTopUpSip;
+                      const updated = applySipModificationToGoal(draftGoal, {
+                        action: 'MODIFY',
+                        newMonthlySip: nextSip,
+                        effectiveDate: draftGoal.startDate ?? `${currentYear}-01-01`,
+                        applyForwardYears: true,
+                      });
+                      setDraftGoal({ ...updated, emergencyTopUpMode: 'AUTO_INFLATION_SIP' });
+                      setHasUnsavedChanges(true);
+                      setSaveMessage(
+                        `Emergency Fund switched to Inflation SIP (${formatINR(nextSip, 'FULL')}/mo) · Save to commit`
+                      );
+                    }}
+                    className={`px-3 py-1.5 border-2 border-[var(--ink)] font-extrabold uppercase ${
+                      projection.emergencyStatus.mode === 'AUTO_INFLATION_SIP'
+                        ? 'bg-[var(--ink)] text-[var(--lime)]'
+                        : 'bg-[var(--mint)] text-[var(--ink)]'
+                    }`}
+                  >
+                    CONTINUE INFLATION SIP ({formatINR(projection.emergencyStatus.monthlyInflationTopUpSip, 'FULL')}/MO)
+                  </button>
+                  {onAddLumpSum && projection.emergencyStatus.annualInflationTopUp > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => onAddLumpSum(draftGoal._id)}
+                      className="poster-btn-primary px-3 py-1.5 text-xs uppercase"
+                    >
+                      + ADD {formatINR(projection.emergencyStatus.annualInflationTopUp, 'FULL')} LUMP SUM
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {draftGoal.type === 'CUSTOM' && (
+            <div className="p-4 bg-[var(--mint)] border-[3px] border-[var(--ink)] font-mono text-xs space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-extrabold uppercase">
+                  {draftGoal.isCompletedSavings
+                    ? '● COMPLETED EXISTING SAVINGS GOAL (₹0 MONTHLY SIP)'
+                    : 'STORE EXISTING COMPLETED SAVINGS WITHOUT MONTHLY SIP?'}
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextEnabled = !draftGoal.isCompletedSavings;
+                      const updated = applySipModificationToGoal(draftGoal, {
+                        action: 'MODIFY',
+                        newMonthlySip: nextEnabled ? 0 : Math.max(5000, projection.minStartingMonthlySipRequired),
+                        effectiveDate: draftGoal.startDate ?? `${currentYear}-01-01`,
+                        applyForwardYears: true,
+                      });
+                      const nextStarting =
+                        nextEnabled && updated.startingCorpus === 0
+                          ? updated.baseTargetNeed
+                          : updated.startingCorpus;
+                      setDraftGoal({
+                        ...updated,
+                        isCompletedSavings: nextEnabled,
+                        startingCorpus: nextStarting,
+                        ...(nextEnabled ? { inflationRate: 0 } : {}),
+                        stepUpSchedule: updated.stepUpSchedule.map((tier) => ({
+                          ...tier,
+                          stepUpPercent: nextEnabled ? 0 : tier.stepUpPercent || 5,
+                        })),
+                      });
+                      setHasUnsavedChanges(true);
+                      setSaveMessage(
+                        nextEnabled
+                          ? 'Custom Goal switched to Completed Savings (₹0/mo SIP) · Save to commit'
+                          : 'Custom Goal switched back to regular SIP mode · Save to commit'
+                      );
+                    }}
+                    className={`px-3 py-1.5 border-2 border-[var(--ink)] font-extrabold uppercase ${
+                      draftGoal.isCompletedSavings
+                        ? 'bg-[var(--ink)] text-[var(--lime)]'
+                        : 'bg-[var(--lime)] text-[var(--ink)]'
+                    }`}
+                  >
+                    {draftGoal.isCompletedSavings
+                      ? '✓ COMPLETED SAVINGS (₹0 SIP)'
+                      : 'ENABLE COMPLETED SAVINGS (₹0 SIP)'}
+                  </button>
+                </div>
+              </div>
+              <p className="tabular-nums">
+                {draftGoal.isCompletedSavings
+                  ? `Saved corpus tracked at ${formatINR(Math.max(currentValue, draftGoal.startingCorpus), currencyFormat)} against ${formatINR(draftGoal.baseTargetNeed, currencyFormat)} goal with ₹0 monthly SIP and 0 automated SIPs.`
+                  : 'Turn this on if you have already completed saving for this Custom Goal and only want to track the saved corpus without any monthly SIP.'}
+              </p>
+            </div>
+          )}
+
           {resolvedTimeline && (
             <div className="p-3 bg-[var(--paper)] border-2 border-[var(--ink)] grid grid-cols-2 sm:grid-cols-4 gap-3 font-mono text-[11px] uppercase tabular-nums">
               <div>
@@ -2612,7 +2766,9 @@ export function GoalPlannerView({
                   ? '● REBALANCE ALIGNED'
                   : sipAlignment.alignmentStatus === 'NEEDS_ADJUSTMENT'
                     ? '▲ ADJUST EQ / DEBT SIP'
-                    : '○ NO AUTOMATED SIPS'}
+                    : isCompletedCustomSavings
+                      ? '● COMPLETED SAVINGS (₹0 SIP)'
+                      : '○ NO AUTOMATED SIPS'}
               </span>
               {onNavigateSips && (
                 <button
@@ -3296,6 +3452,15 @@ export function GoalPlannerView({
                                     : `${lumpSumDetails.length} TXNS`}
                                 </span>
                               )}
+                            </div>
+                          ) : (row.inflationTopUpNeeded ?? 0) > 0 &&
+                            draftGoal.type === 'EMERGENCY' &&
+                            projection.emergencyStatus?.isGoalAmountReached ? (
+                            <div className="inline-flex flex-col items-end">
+                              <span className="text-[var(--ink)]/50">—</span>
+                              <span className="text-[9px] font-bold uppercase text-[var(--ink)]/75">
+                                TOP-UP {formatINR(row.inflationTopUpNeeded ?? 0, currencyFormat)}
+                              </span>
                             </div>
                           ) : (
                             <span className="text-[var(--ink)]/50">—</span>

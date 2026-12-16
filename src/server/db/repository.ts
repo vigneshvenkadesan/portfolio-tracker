@@ -146,6 +146,8 @@ function serializeGoal(doc: any): GoalDoc {
         : undefined,
     payoutDurationYears:
       doc.payoutDurationYears != null ? Math.max(1, Number(doc.payoutDurationYears)) : 1,
+    emergencyTopUpMode: doc.emergencyTopUpMode ?? undefined,
+    isCompletedSavings: Boolean(doc.isCompletedSavings ?? false),
     stepUpSchedule: Array.isArray(doc.stepUpSchedule) ? doc.stepUpSchedule : [],
     equityReturnAssumption: Number(doc.equityReturnAssumption ?? 12),
     debtReturnAssumption: Number(doc.debtReturnAssumption ?? 6.5),
@@ -451,6 +453,8 @@ export const repository = {
           ? Number(input.postRetirementInflationRate)
           : undefined,
       payoutDurationYears,
+      ...(input.emergencyTopUpMode ? { emergencyTopUpMode: input.emergencyTopUpMode } : {}),
+      ...(input.isCompletedSavings ? { isCompletedSavings: true } : {}),
       stepUpSchedule,
       equityReturnAssumption: eqRet,
       debtReturnAssumption: dtRet,
@@ -502,6 +506,8 @@ export const repository = {
       inflationRate: baseDraft.inflationRate,
       postRetirementInflationRate: baseDraft.postRetirementInflationRate,
       payoutDurationYears: baseDraft.payoutDurationYears,
+      ...(baseDraft.emergencyTopUpMode ? { emergencyTopUpMode: baseDraft.emergencyTopUpMode } : {}),
+      ...(baseDraft.isCompletedSavings ? { isCompletedSavings: true } : {}),
       stepUpSchedule: baseDraft.stepUpSchedule,
       equityReturnAssumption: baseDraft.equityReturnAssumption,
       debtReturnAssumption: baseDraft.debtReturnAssumption,
@@ -815,6 +821,10 @@ export const repository = {
       safePatch.postRetirementInflationRate = Number(patch.postRetirementInflationRate);
     if (patch.payoutDurationYears !== undefined)
       safePatch.payoutDurationYears = Math.max(1, Math.min(10, Math.round(Number(patch.payoutDurationYears))));
+    if (patch.emergencyTopUpMode !== undefined)
+      safePatch.emergencyTopUpMode = patch.emergencyTopUpMode;
+    if (patch.isCompletedSavings !== undefined)
+      safePatch.isCompletedSavings = Boolean(patch.isCompletedSavings);
     if (patch.stepUpSchedule !== undefined) safePatch.stepUpSchedule = patch.stepUpSchedule;
     if (patch.equityReturnAssumption !== undefined)
       safePatch.equityReturnAssumption = Number(patch.equityReturnAssumption);

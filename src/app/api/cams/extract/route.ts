@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { apiError, ensureRepositoryReady, readSanitizedJson } from '../../../../server/lib/apiHelpers.ts';
 import {
   extractTextFromPdfBuffer,
+  isAbortOrTimeoutError,
   runCamsAiExtraction,
 } from '../../../../server/services/camsExtractor.ts';
 
@@ -93,7 +94,14 @@ export async function POST(request: Request) {
     return NextResponse.json(result);
   } catch (err) {
     const message = err instanceof Error ? err.message : 'CAMS extraction failed';
-    const status = message.toLowerCase().includes('password') ? 422 : 500;
-    return apiError(err, 'CAMS extraction failed', status);
+    const isPasswordErr = message.toLowerCase().includes('password');
+    const isTimeoutErr = isAbortOrTimeoutError(err);
+    const status = isPasswordErr ? 422 : isTimeoutErr ? 504 : 500;
+    const displayErr = isTimeoutErr
+      ? new Error(
+          'Gemini AI request timed out while reading the statement. Please try Gemini Flash Lite (Fast) or upload smaller chunks.'
+        )
+      : err;
+    return apiError(displayErr, 'CAMS extraction failed', status);
   }
 }
