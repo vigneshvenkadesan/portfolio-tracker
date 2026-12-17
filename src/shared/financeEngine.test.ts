@@ -19,6 +19,7 @@ import {
   evaluateGoalFundsForYear,
   getEffectiveGoalCoverage,
   getNextScheduledSipDate,
+  isEquityFundType,
   isExecutedInvestment,
   resolveCurrentYearActualSip,
   resolveGoalTimeline,
@@ -1111,6 +1112,133 @@ test('Retirement PPF lump sum categorizes as DEBT in FIFO holdings and goal allo
   });
   assert.equal(proj.rebalancing.actualDebtValue, 268900);
   assert.equal(proj.rebalancing.actualEquityValue, 0);
+});
+
+test('FD and RD debt lump sums categorize as DEBT in FIFO holdings and goal allocation', () => {
+  const startDate = '2026-01-01';
+  const durationMonths = 120;
+  const endDate = calculateGoalEndDate(startDate, durationMonths);
+  const goal: GoalDoc = {
+    _id: 'g-fd-rd',
+    name: 'Home Reserve',
+    type: 'HOME',
+    startYear: 2026,
+    targetYear: 2035,
+    startDate,
+    endDate,
+    durationMonths,
+    durationYears: 10,
+    startingCorpus: 0,
+    initialMonthlySip: 10000,
+    baseTargetNeed: 1500000,
+    inflationRate: 6,
+    payoutDurationYears: 1,
+    stepUpSchedule: [{ fromYear: 2026, toYear: 2035, stepUpPercent: 5 }],
+    equityReturnAssumption: 12,
+    debtReturnAssumption: 7,
+    rebalanceDriftThreshold: 5,
+    glidePath: buildDefaultGlidePath({
+      type: 'HOME',
+      startYear: 2026,
+      targetYear: 2035,
+      startDate,
+      endDate,
+      durationMonths,
+      equityReturnAssumption: 12,
+      debtReturnAssumption: 7,
+    }),
+    createdAt: '2026-12-17',
+    updatedAt: '2026-12-17',
+  };
+
+  const fdInv: InvestmentDoc = {
+    _id: 'inv-fd-1',
+    date: '2026-04-01',
+    goalId: goal._id,
+    fundHouse: 'Bank Fixed Deposit (FD)',
+    fundType: 'FD',
+    category: 'FD',
+    schemeName: 'Fixed Deposit (FD)',
+    folioNumber: 'FD',
+    isin: '',
+    transactionType: 'PURCHASE',
+    amount: 200000,
+    units: 20000,
+    nav: 10,
+    accountHolder: 'Primary',
+    notes: 'Lump Sum Fixed Deposit (FD)',
+    source: 'MANUAL',
+    executionStatus: 'EXECUTED',
+  };
+
+  const rdInv: InvestmentDoc = {
+    _id: 'inv-rd-1',
+    date: '2026-05-01',
+    goalId: goal._id,
+    fundHouse: 'Bank / Post Office (RD)',
+    fundType: 'RD',
+    category: 'RD',
+    schemeName: 'Recurring Deposit (RD)',
+    folioNumber: 'RD',
+    isin: '',
+    transactionType: 'PURCHASE',
+    amount: 60000,
+    units: 6000,
+    nav: 10,
+    accountHolder: 'Primary',
+    notes: 'Recurring Deposit (RD) Contribution',
+    source: 'MANUAL',
+    executionStatus: 'EXECUTED',
+  };
+
+  const holdingsValuations: HoldingDoc[] = [
+    {
+      _id: 'h-fd-1',
+      goalId: goal._id,
+      fundHouse: 'Bank Fixed Deposit (FD)',
+      fundType: 'FD',
+      category: 'FD',
+      schemeName: 'Fixed Deposit (FD)',
+      folioNumber: 'FD',
+      isin: '',
+      currentNav: 10.7,
+      currentValueOverride: null,
+      status: 'ACTIVE',
+      notes: '',
+      updatedAt: '2026-12-17',
+    },
+    {
+      _id: 'h-rd-1',
+      goalId: goal._id,
+      fundHouse: 'Bank / Post Office (RD)',
+      fundType: 'RD',
+      category: 'RD',
+      schemeName: 'Recurring Deposit (RD)',
+      folioNumber: 'RD',
+      isin: '',
+      currentNav: 10.5,
+      currentValueOverride: null,
+      status: 'ACTIVE',
+      notes: '',
+      updatedAt: '2026-12-17',
+    },
+  ];
+
+  const fifo = calculateFifoHoldings({
+    goals: [goal],
+    investments: [fdInv, rdInv],
+    redemptions: [],
+    holdingsValuations,
+  });
+
+  const fdOut = fifo.find((h) => h.fundType === 'FD')!;
+  const rdOut = fifo.find((h) => h.fundType === 'RD')!;
+  assert.equal(fdOut.assetClass, 'DEBT');
+  assert.equal(fdOut.currentValue, 214000);
+  assert.equal(rdOut.assetClass, 'DEBT');
+  assert.equal(rdOut.currentValue, 63000);
+  assert.equal(isEquityFundType('FD'), false);
+  assert.equal(isEquityFundType('RD'), false);
 });
 
 test('Child Education goal ending 2046 withdraws over 4 years through 2050 cleanly without false depletion', () => {

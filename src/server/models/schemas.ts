@@ -1,4 +1,5 @@
 import mongoose, { Schema, type Model } from 'mongoose';
+import { ALL_FUND_TYPES } from '../../shared/types.ts';
 
 const StepUpTierSchema = new Schema(
   {
@@ -151,7 +152,7 @@ const InvestmentSchema = new Schema(
     fundHouse: { type: String, required: true, trim: true },
     fundType: {
       type: String,
-      enum: ['EQUITY', 'DEBT', 'LIQUID', 'FD', 'EPF', 'PPF'],
+      enum: ALL_FUND_TYPES,
       required: true,
     },
     category: { type: String, default: 'General', trim: true },
@@ -211,7 +212,7 @@ const RedemptionSchema = new Schema(
     fundHouse: { type: String, required: true, trim: true },
     fundType: {
       type: String,
-      enum: ['EQUITY', 'DEBT', 'LIQUID', 'FD', 'EPF', 'PPF'],
+      enum: ALL_FUND_TYPES,
       required: true,
     },
     category: { type: String, default: 'General', trim: true },
@@ -245,7 +246,7 @@ const HoldingSchema = new Schema(
     fundHouse: { type: String, required: true, trim: true },
     fundType: {
       type: String,
-      enum: ['EQUITY', 'DEBT', 'LIQUID', 'FD', 'EPF', 'PPF'],
+      enum: ALL_FUND_TYPES,
       required: true,
     },
     category: { type: String, default: 'General', trim: true },
@@ -325,7 +326,7 @@ const SipScheduleSchema = new Schema(
     assetAllocation: { type: String, enum: ['EQUITY', 'DEBT'], default: 'EQUITY' },
     fundType: {
       type: String,
-      enum: ['EQUITY', 'DEBT', 'LIQUID', 'FD', 'EPF', 'PPF'],
+      enum: ALL_FUND_TYPES,
       default: 'EQUITY',
     },
     amount: { type: Number, required: true, min: 0 },

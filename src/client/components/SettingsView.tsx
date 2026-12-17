@@ -255,7 +255,37 @@ export function SettingsView({
           </button>
         </form>
 
-        <div className="overflow-x-auto border-t-[3px] border-[var(--ink)]">
+        {/* Mobile Card Layout for Folio Rules */}
+        <div className="md:hidden border-t-[3px] border-[var(--ink)] divide-y-2 divide-[var(--ink)]">
+          {folioMappings.length === 0 ? (
+            <div className="py-8 text-center font-mono text-xs uppercase">
+              NO FOLIO RULES SAVED YET.
+            </div>
+          ) : (
+            folioMappings.map((m) => (
+              <div key={m._id} className="py-3.5 flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="font-mono text-xs font-extrabold uppercase">
+                    FOLIO {m.folioNumber} → {goalMap.get(m.defaultGoalId) ?? m.defaultGoalId}
+                  </div>
+                  <div className="font-extrabold text-sm mt-0.5 leading-snug">{m.schemeName}</div>
+                  {m.isin && <div className="font-mono text-[11px] uppercase">{m.isin}</div>}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleDeleteMapping(m._id)}
+                  className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center border-2 border-[var(--ink)] bg-[var(--paper)] hover:bg-[var(--vermilion)] shrink-0"
+                  aria-label="Remove folio mapping"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* Desktop Table */}
+        <div className="hidden md:block overflow-x-auto border-t-[3px] border-[var(--ink)]">
           <table className="w-full text-left border-collapse text-xs min-w-[640px]">
             <thead>
               <tr className="border-b-[3px] border-[var(--ink)] font-mono uppercase">

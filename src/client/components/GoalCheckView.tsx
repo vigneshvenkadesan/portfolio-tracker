@@ -605,36 +605,26 @@ export function GoalCheckView({
             NO ACTIVE FUNDS HELD FOR {activeGoal.name.toUpperCase()} YET. IMPORT CAMS OR ADD A LUMP SUM TO VALIDATE FUND PERFORMANCE.
           </div>
         ) : (
-          <div className="overflow-x-auto border-[3px] border-[var(--ink)] bg-[var(--paper)]">
-            <table className="w-full text-left border-collapse text-xs font-mono tabular-nums min-w-[820px]">
-              <thead className="bg-[var(--yellow)] border-b-[3px] border-[var(--ink)] uppercase">
-                <tr>
-                  <th className="py-3 px-3">FUND NAME · FOLIO</th>
-                  <th className="py-3 px-3 text-right">INVESTED / HELD</th>
-                  <th className="py-3 px-3 text-right">{checkYear} RETURN %</th>
-                  <th className="py-3 px-3 text-right">BENCHMARK %</th>
-                  <th className="py-3 px-3 text-right">ALPHA</th>
-                  <th className="py-3 px-3">VERDICT</th>
-                  <th className="py-3 px-3">NEXT-YR ACTION</th>
-                </tr>
-              </thead>
-              <tbody>
-                {checkResult.fundEvaluations.map((f) => {
-                  const hasUserOverride =
-                    fundOverrides[f.holdingKey] !== undefined &&
-                    fundOverrides[f.holdingKey] !== null;
-                  return (
-                    <tr
-                      key={f.holdingKey}
-                      className={`border-b-2 border-[var(--ink)] ${
-                        f.verdict === 'LAGGED' ? 'bg-[var(--yellow)]/45' : ''
-                      }`}
-                    >
-                      <td className="py-3 px-3">
-                        <div className="font-sans font-extrabold text-xs sm:text-sm">
+          <>
+            {/* Mobile Card Layout for Fund Benchmark Validation */}
+            <div className="md:hidden space-y-3">
+              {checkResult.fundEvaluations.map((f) => {
+                const hasUserOverride =
+                  fundOverrides[f.holdingKey] !== undefined &&
+                  fundOverrides[f.holdingKey] !== null;
+                return (
+                  <div
+                    key={f.holdingKey}
+                    className={`p-4 border-[3px] border-[var(--ink)] space-y-3 font-mono text-xs tabular-nums ${
+                      f.verdict === 'LAGGED' ? 'bg-[var(--yellow)]/45' : 'bg-[var(--paper)]'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-sans font-extrabold text-sm leading-snug">
                           {f.schemeName}
                         </div>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px]">
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px]">
                           <span
                             className={`px-1.5 py-0.5 border border-[var(--ink)] font-bold ${
                               f.assetClass === 'EQUITY'
@@ -651,128 +641,291 @@ export function GoalCheckView({
                             </span>
                           )}
                         </div>
-                      </td>
+                      </div>
+                      <span
+                        className={`shrink-0 px-2 py-0.5 border border-[var(--ink)] font-extrabold text-[10px] uppercase ${
+                          f.verdict === 'BEAT'
+                            ? 'bg-[var(--lime)]'
+                            : f.verdict === 'INLINE'
+                              ? 'bg-[var(--mint)]'
+                              : f.verdict === 'LAGGED'
+                                ? 'bg-[var(--vermilion)]'
+                                : 'bg-[var(--paper)]'
+                        }`}
+                      >
+                        {f.verdict === 'BEAT'
+                          ? '▲ BEAT'
+                          : f.verdict === 'INLINE'
+                            ? '● NEAR'
+                            : f.verdict === 'LAGGED'
+                              ? '▼ LAGGED'
+                              : '○ NO DATA'}
+                      </span>
+                    </div>
 
-                      <td className="py-3 px-3 text-right whitespace-nowrap">
-                        <div className="font-extrabold">
-                          {formatINR(f.currentValue, currencyFormat)}
-                        </div>
-                        <div className="text-[10px] text-[var(--ink)]/75">
-                          COST {formatINR(f.netInvested, currencyFormat)}
-                        </div>
-                      </td>
+                    <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[var(--ink)]/25">
+                      <div>
+                        <span className="block text-[10px] uppercase">HELD / COST</span>
+                        <strong>{formatINR(f.currentValue, currencyFormat)}</strong>
+                        <span className="block text-[10px] text-[var(--ink)]/75">
+                          {formatINR(f.netInvested, currencyFormat)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="block text-[10px] uppercase">BENCHMARK</span>
+                        <strong>{f.benchmarkPercent.toFixed(1)}%</strong>
+                      </div>
+                      <div>
+                        <span className="block text-[10px] uppercase">ALPHA</span>
+                        <strong
+                          className={
+                            f.alphaPercent >= 0
+                              ? 'text-[var(--gain)]'
+                              : f.verdict === 'LAGGED'
+                                ? 'text-[var(--loss)]'
+                                : 'text-[var(--ink)]'
+                          }
+                        >
+                          {f.alphaPercent >= 0 ? '+' : ''}
+                          {f.alphaPercent.toFixed(2)}%
+                        </strong>
+                      </div>
+                    </div>
 
-                      <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                        <div className="inline-flex flex-col items-end gap-0.5">
-                          <div className="inline-flex items-center gap-1">
-                            <input
-                              type="number"
-                              step={0.1}
-                              aria-label={`${checkYear} return percent for ${f.schemeName}`}
-                              value={
-                                hasUserOverride
-                                  ? fundOverrides[f.holdingKey]!
-                                  : f.computedReturnPercent
-                              }
-                              onChange={(e) => {
-                                const raw = e.target.value;
-                                setFundOverrides((prev) => ({
-                                  ...prev,
-                                  [f.holdingKey]: raw === '' ? null : Number(raw),
-                                }));
-                              }}
-                              className={`w-20 border-2 border-[var(--ink)] px-2 py-1 text-right text-xs font-extrabold ${
-                                hasUserOverride ? 'bg-[var(--lime)]' : 'bg-[var(--paper)]'
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--ink)]/25">
+                      <label className="inline-flex items-center gap-2">
+                        <span className="text-[10px] font-bold uppercase">
+                          {checkYear} % ({RETURN_METHOD_LABEL[f.returnMethod] ?? f.returnMethod})
+                        </span>
+                        <input
+                          type="number"
+                          step={0.1}
+                          aria-label={`${checkYear} return percent for ${f.schemeName} mobile`}
+                          value={
+                            hasUserOverride
+                              ? fundOverrides[f.holdingKey]!
+                              : f.computedReturnPercent
+                          }
+                          onChange={(e) => {
+                            const raw = e.target.value;
+                            setFundOverrides((prev) => ({
+                              ...prev,
+                              [f.holdingKey]: raw === '' ? null : Number(raw),
+                            }));
+                          }}
+                          className={`w-24 min-h-[44px] border-2 border-[var(--ink)] px-2.5 text-right text-sm font-extrabold ${
+                            hasUserOverride ? 'bg-[var(--lime)]' : 'bg-[var(--paper)]'
+                          }`}
+                        />
+                      </label>
+                      {hasUserOverride && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFundOverrides((prev) => {
+                              const copy = { ...prev };
+                              delete copy[f.holdingKey];
+                              return copy;
+                            })
+                          }
+                          className="min-h-[44px] px-3 border-2 border-[var(--ink)] bg-[var(--paper)] hover:bg-[var(--yellow)] font-bold uppercase text-xs"
+                        >
+                          RESET
+                        </button>
+                      )}
+                    </div>
+
+                    <p className="font-sans text-xs">{f.recommendation}</p>
+                    {f.verdict === 'LAGGED' && f.activeSipScheduleId && (
+                      <button
+                        type="button"
+                        disabled={pausingScheduleId === f.activeSipScheduleId}
+                        onClick={() =>
+                          handlePauseLaggingSip(f.activeSipScheduleId!, f.schemeName)
+                        }
+                        className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 border-2 border-[var(--ink)] bg-[var(--paper)] hover:bg-[var(--lime)] font-mono text-xs font-extrabold uppercase"
+                      >
+                        <PauseCircle className="w-4 h-4" />
+                        {pausingScheduleId === f.activeSipScheduleId
+                          ? 'PAUSING...'
+                          : 'PAUSE SIP SCHEDULE'}
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Desktop Table Layout */}
+            <div className="hidden md:block overflow-x-auto border-[3px] border-[var(--ink)] bg-[var(--paper)]">
+              <table className="w-full text-left border-collapse text-xs font-mono tabular-nums min-w-[820px]">
+                <thead className="bg-[var(--yellow)] border-b-[3px] border-[var(--ink)] uppercase">
+                  <tr>
+                    <th className="py-3 px-3">FUND NAME · FOLIO</th>
+                    <th className="py-3 px-3 text-right">INVESTED / HELD</th>
+                    <th className="py-3 px-3 text-right">{checkYear} RETURN %</th>
+                    <th className="py-3 px-3 text-right">BENCHMARK %</th>
+                    <th className="py-3 px-3 text-right">ALPHA</th>
+                    <th className="py-3 px-3">VERDICT</th>
+                    <th className="py-3 px-3">NEXT-YR ACTION</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {checkResult.fundEvaluations.map((f) => {
+                    const hasUserOverride =
+                      fundOverrides[f.holdingKey] !== undefined &&
+                      fundOverrides[f.holdingKey] !== null;
+                    return (
+                      <tr
+                        key={f.holdingKey}
+                        className={`border-b-2 border-[var(--ink)] ${
+                          f.verdict === 'LAGGED' ? 'bg-[var(--yellow)]/45' : ''
+                        }`}
+                      >
+                        <td className="py-3 px-3">
+                          <div className="font-sans font-extrabold text-xs sm:text-sm">
+                            {f.schemeName}
+                          </div>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px]">
+                            <span
+                              className={`px-1.5 py-0.5 border border-[var(--ink)] font-bold ${
+                                f.assetClass === 'EQUITY'
+                                  ? 'bg-[var(--vermilion)]'
+                                  : 'bg-[var(--lilac)]'
                               }`}
-                            />
-                            {hasUserOverride && (
+                            >
+                              {f.assetClass}
+                            </span>
+                            <span>FOLIO {f.folioNumber}</span>
+                            {f.automatedMonthlySip > 0 && (
+                              <span className="px-1.5 py-0.5 bg-[var(--lime)] border border-[var(--ink)] font-bold">
+                                SIP {formatINR(f.automatedMonthlySip, 'FULL')}/MO
+                              </span>
+                            )}
+                          </div>
+                        </td>
+
+                        <td className="py-3 px-3 text-right whitespace-nowrap">
+                          <div className="font-extrabold">
+                            {formatINR(f.currentValue, currencyFormat)}
+                          </div>
+                          <div className="text-[10px] text-[var(--ink)]/75">
+                            COST {formatINR(f.netInvested, currencyFormat)}
+                          </div>
+                        </td>
+
+                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                          <div className="inline-flex flex-col items-end gap-0.5">
+                            <div className="inline-flex items-center gap-1">
+                              <input
+                                type="number"
+                                step={0.1}
+                                aria-label={`${checkYear} return percent for ${f.schemeName}`}
+                                value={
+                                  hasUserOverride
+                                    ? fundOverrides[f.holdingKey]!
+                                    : f.computedReturnPercent
+                                }
+                                onChange={(e) => {
+                                  const raw = e.target.value;
+                                  setFundOverrides((prev) => ({
+                                    ...prev,
+                                    [f.holdingKey]: raw === '' ? null : Number(raw),
+                                  }));
+                                }}
+                                className={`w-20 border-2 border-[var(--ink)] px-2 py-1 text-right text-xs font-extrabold ${
+                                  hasUserOverride ? 'bg-[var(--lime)]' : 'bg-[var(--paper)]'
+                                }`}
+                              />
+                              {hasUserOverride && (
+                                <button
+                                  type="button"
+                                  title="Reset to calculated return"
+                                  onClick={() =>
+                                    setFundOverrides((prev) => {
+                                      const copy = { ...prev };
+                                      delete copy[f.holdingKey];
+                                      return copy;
+                                    })
+                                  }
+                                  className="p-1 border border-[var(--ink)] bg-[var(--paper)] hover:bg-[var(--yellow)]"
+                                >
+                                  <RotateCcw className="w-3 h-3" />
+                                </button>
+                              )}
+                            </div>
+                            <span className="text-[9px] uppercase text-[var(--ink)]/70">
+                              {RETURN_METHOD_LABEL[f.returnMethod] ?? f.returnMethod}
+                            </span>
+                          </div>
+                        </td>
+
+                        <td className="py-3 px-3 text-right whitespace-nowrap font-bold">
+                          {f.benchmarkPercent.toFixed(1)}%
+                        </td>
+
+                        <td
+                          className={`py-3 px-3 text-right whitespace-nowrap font-extrabold ${
+                            f.alphaPercent >= 0
+                              ? 'text-[var(--gain)]'
+                              : f.verdict === 'LAGGED'
+                                ? 'text-[var(--loss)]'
+                                : 'text-[var(--ink)]'
+                          }`}
+                        >
+                          {f.alphaPercent >= 0 ? '+' : ''}
+                          {f.alphaPercent.toFixed(2)}%
+                        </td>
+
+                        <td className="py-3 px-3 whitespace-nowrap">
+                          <span
+                            className={`inline-block px-2 py-0.5 border border-[var(--ink)] font-extrabold text-[10px] uppercase ${
+                              f.verdict === 'BEAT'
+                                ? 'bg-[var(--lime)]'
+                                : f.verdict === 'INLINE'
+                                  ? 'bg-[var(--mint)]'
+                                  : f.verdict === 'LAGGED'
+                                    ? 'bg-[var(--vermilion)]'
+                                    : 'bg-[var(--paper)]'
+                            }`}
+                          >
+                            {f.verdict === 'BEAT'
+                              ? '▲ BEAT BENCHMARK'
+                              : f.verdict === 'INLINE'
+                                ? '● NEAR BENCHMARK'
+                                : f.verdict === 'LAGGED'
+                                  ? '▼ LAGGED'
+                                  : '○ NO DATA'}
+                          </span>
+                        </td>
+
+                        <td className="py-3 px-3 font-sans text-xs">
+                          <div className="space-y-1.5">
+                            <div>{f.recommendation}</div>
+                            {f.verdict === 'LAGGED' && f.activeSipScheduleId && (
                               <button
                                 type="button"
-                                title="Reset to calculated return"
+                                disabled={pausingScheduleId === f.activeSipScheduleId}
                                 onClick={() =>
-                                  setFundOverrides((prev) => {
-                                    const copy = { ...prev };
-                                    delete copy[f.holdingKey];
-                                    return copy;
-                                  })
+                                  handlePauseLaggingSip(f.activeSipScheduleId!, f.schemeName)
                                 }
-                                className="p-1 border border-[var(--ink)] bg-[var(--paper)] hover:bg-[var(--yellow)]"
+                                className="inline-flex items-center gap-1 px-2 py-1 border-2 border-[var(--ink)] bg-[var(--paper)] hover:bg-[var(--lime)] font-mono text-[10px] font-extrabold uppercase"
                               >
-                                <RotateCcw className="w-3 h-3" />
+                                <PauseCircle className="w-3 h-3" />
+                                {pausingScheduleId === f.activeSipScheduleId
+                                  ? 'PAUSING...'
+                                  : 'PAUSE SIP SCHEDULE'}
                               </button>
                             )}
                           </div>
-                          <span className="text-[9px] uppercase text-[var(--ink)]/70">
-                            {RETURN_METHOD_LABEL[f.returnMethod] ?? f.returnMethod}
-                          </span>
-                        </div>
-                      </td>
-
-                      <td className="py-3 px-3 text-right whitespace-nowrap font-bold">
-                        {f.benchmarkPercent.toFixed(1)}%
-                      </td>
-
-                      <td
-                        className={`py-3 px-3 text-right whitespace-nowrap font-extrabold ${
-                          f.alphaPercent >= 0
-                            ? 'text-[var(--gain)]'
-                            : f.verdict === 'LAGGED'
-                              ? 'text-[var(--loss)]'
-                              : 'text-[var(--ink)]'
-                        }`}
-                      >
-                        {f.alphaPercent >= 0 ? '+' : ''}
-                        {f.alphaPercent.toFixed(2)}%
-                      </td>
-
-                      <td className="py-3 px-3 whitespace-nowrap">
-                        <span
-                          className={`inline-block px-2 py-0.5 border border-[var(--ink)] font-extrabold text-[10px] uppercase ${
-                            f.verdict === 'BEAT'
-                              ? 'bg-[var(--lime)]'
-                              : f.verdict === 'INLINE'
-                                ? 'bg-[var(--mint)]'
-                                : f.verdict === 'LAGGED'
-                                  ? 'bg-[var(--vermilion)]'
-                                  : 'bg-[var(--paper)]'
-                          }`}
-                        >
-                          {f.verdict === 'BEAT'
-                            ? '▲ BEAT BENCHMARK'
-                            : f.verdict === 'INLINE'
-                              ? '● NEAR BENCHMARK'
-                              : f.verdict === 'LAGGED'
-                                ? '▼ LAGGED'
-                                : '○ NO DATA'}
-                        </span>
-                      </td>
-
-                      <td className="py-3 px-3 font-sans text-xs">
-                        <div className="space-y-1.5">
-                          <div>{f.recommendation}</div>
-                          {f.verdict === 'LAGGED' && f.activeSipScheduleId && (
-                            <button
-                              type="button"
-                              disabled={pausingScheduleId === f.activeSipScheduleId}
-                              onClick={() =>
-                                handlePauseLaggingSip(f.activeSipScheduleId!, f.schemeName)
-                              }
-                              className="inline-flex items-center gap-1 px-2 py-1 border-2 border-[var(--ink)] bg-[var(--paper)] hover:bg-[var(--lime)] font-mono text-[10px] font-extrabold uppercase"
-                            >
-                              <PauseCircle className="w-3 h-3" />
-                              {pausingScheduleId === f.activeSipScheduleId
-                                ? 'PAUSING...'
-                                : 'PAUSE SIP SCHEDULE'}
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </section>
 

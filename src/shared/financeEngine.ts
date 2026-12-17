@@ -2959,6 +2959,8 @@ const PLACEHOLDER_SCHEDULE_FOLIOS = new Set([
   'lumpsum',
   'ppf',
   'epf',
+  'fd',
+  'rd',
   'rebalance-sip',
 ]);
 

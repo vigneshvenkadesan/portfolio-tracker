@@ -92,6 +92,7 @@ export function SipManagementView({
     'ALL'
   );
   const [runAsOfDate, setRunAsOfDate] = useState(todayIso);
+  const [selectedCalendarDate, setSelectedCalendarDate] = useState(todayIso);
   const [runningScheduler, setRunningScheduler] = useState(false);
   const { isLocked: schedulerLocked, runLocked: runSchedulerLocked } = useSubmitLock();
   const [bannerMessage, setBannerMessage] = useState<string | null>(null);
@@ -800,11 +801,18 @@ export function SipManagementView({
                   const iso = `${calYear}-${pad2(calMonth + 1)}-${pad2(day)}`;
                   const events = calendarData.byDate.get(iso) ?? [];
                   const isToday = iso === todayIso;
+                  const isSelected = iso === selectedCalendarDate;
                   return (
-                    <div
+                    <button
+                      type="button"
                       key={iso}
-                      className={`min-h-[72px] sm:min-h-[82px] p-1.5 border-r-2 border-b-2 border-[#2A2A27] flex flex-col justify-between ${
-                        isToday ? 'bg-[#1F1F1B] outline outline-2 outline-[var(--lime)] -outline-offset-2' : ''
+                      onClick={() => setSelectedCalendarDate(iso)}
+                      className={`min-h-[54px] sm:min-h-[82px] p-1 sm:p-1.5 border-r-2 border-b-2 border-[#2A2A27] flex flex-col justify-between text-left ${
+                        isSelected
+                          ? 'bg-[#252521] outline outline-2 outline-[var(--lime)] -outline-offset-2'
+                          : isToday
+                            ? 'bg-[#1F1F1B] outline outline-2 outline-[var(--yellow)] -outline-offset-2'
+                            : ''
                       }`}
                     >
                       <span
@@ -814,7 +822,22 @@ export function SipManagementView({
                       >
                         {pad2(day)}
                       </span>
-                      <div className="space-y-1 mt-1">
+                      {/* Mobile compact status dots */}
+                      <div className="sm:hidden flex flex-wrap gap-1 mt-1">
+                        {events.slice(0, 4).map((ev) => {
+                          const bg =
+                            ev.status === 'EXECUTED'
+                              ? 'bg-[var(--mint)]'
+                              : ev.status === 'PENDING'
+                                ? 'bg-[var(--yellow)]'
+                                : ev.status === 'MISSED' || ev.status === 'SKIPPED'
+                                  ? 'bg-[var(--vermilion)]'
+                                  : 'bg-[var(--lime)]';
+                          return <span key={ev.id} className={`w-2 h-2 ${bg} inline-block`} />;
+                        })}
+                      </div>
+                      {/* Tablet/Desktop compact labels */}
+                      <div className="hidden sm:block space-y-1 mt-1 w-full">
                         {events.slice(0, 2).map((ev) => {
                           const bg =
                             ev.status === 'EXECUTED'
@@ -828,7 +851,7 @@ export function SipManagementView({
                             <div
                               key={ev.id}
                               title={`${ev.goalName} · ${ev.portfolioName} · ${formatINR(ev.amount, 'FULL')} (${ev.status})`}
-                              className={`${bg} px-1 py-0.5 font-mono text-[9px] sm:text-[10px] font-bold truncate leading-tight`}
+                              className={`${bg} px-1 py-0.5 font-mono text-[10px] font-bold truncate leading-tight`}
                             >
                               {formatINR(ev.amount, 'COMPACT')}
                             </div>
@@ -840,10 +863,49 @@ export function SipManagementView({
                           </span>
                         )}
                       </div>
-                    </div>
+                    </button>
                   );
                 })}
               </div>
+
+              {/* Mobile Day Agenda Panel (tap any calendar date above) */}
+              {(() => {
+                const selectedEvents = calendarData.byDate.get(selectedCalendarDate) ?? [];
+                return (
+                  <div className="sm:hidden p-3 border-2 border-[#2A2A27] bg-[#161614] space-y-2">
+                    <div className="font-mono text-[11px] uppercase text-[var(--lime)] flex items-center justify-between">
+                      <span>SELECTED: {formatDateShort(selectedCalendarDate)}</span>
+                      <span>{selectedEvents.length} SIP(S)</span>
+                    </div>
+                    {selectedEvents.length === 0 ? (
+                      <p className="font-mono text-xs text-[var(--muted-ink)]">
+                        NO SCHEDULED SIPS ON THIS DATE. TAP ANOTHER DAY WITH DOTS ABOVE.
+                      </p>
+                    ) : (
+                      <div className="space-y-1.5">
+                        {selectedEvents.map((ev) => (
+                          <div
+                            key={ev.id}
+                            className="p-2 border border-[#2A2A27] flex items-center justify-between gap-2 font-mono text-xs"
+                          >
+                            <div className="min-w-0">
+                              <div className="font-sans font-extrabold text-xs text-[var(--paper)] truncate">
+                                {ev.portfolioName}
+                              </div>
+                              <div className="text-[10px] text-[var(--muted-ink)] uppercase">
+                                {ev.goalName} · {ev.status}
+                              </div>
+                            </div>
+                            <strong className="text-[var(--lime)] tabular-nums shrink-0">
+                              {formatINR(ev.amount, 'FULL')}
+                            </strong>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* Upcoming 60-Day Timeline Strip */}
               <div className="pt-2">
@@ -1119,7 +1181,128 @@ export function SipManagementView({
               </div>
             </div>
 
-            <div className="overflow-x-auto border-t-[3px] border-[var(--ink)]">
+            {/* Mobile Card Layout for Automated SIP Schedules */}
+            <div className="md:hidden border-t-[3px] border-[var(--ink)] divide-y-2 divide-[var(--ink)]">
+              {filteredSchedules.length === 0 ? (
+                <div className="py-10 text-center font-mono text-xs uppercase">
+                  NO SIP SCHEDULES IN THIS VIEW. CLICK &ldquo;NEW SIP SCHEDULE&rdquo; TO CONFIGURE ONE.
+                </div>
+              ) : (
+                filteredSchedules.map((sched) => {
+                  const nextDate = getNextScheduledSipDate(sched, todayIso);
+                  const isPaused = sched.status === 'PAUSED';
+                  const isActive = sched.status === 'ACTIVE';
+                  return (
+                    <div key={sched._id} className="py-4 space-y-3">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-mono text-[11px] uppercase">
+                            {goalMap.get(sched.goalId)?.name ?? 'Goal'} · {sched.assetAllocation}
+                          </div>
+                          <div className="font-extrabold text-sm leading-snug">
+                            {resolveDisplayFundName(sched)}
+                          </div>
+                          <div className="font-mono text-[10px] uppercase mt-0.5">
+                            {sched.frequency} DAY {sched.dayOfMonth} · NEXT{' '}
+                            {nextDate ? formatDateShort(nextDate) : '—'}
+                          </div>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <div className="font-mono font-extrabold text-sm tabular-nums">
+                            {formatINR(sched.amount, 'FULL')}
+                          </div>
+                          <div
+                            className={`font-mono text-[10px] font-bold uppercase ${
+                              sched.status === 'ACTIVE'
+                                ? 'text-[var(--gain)]'
+                                : sched.status === 'CANCELLED'
+                                  ? 'text-[var(--loss)]'
+                                  : ''
+                            }`}
+                          >
+                            {sched.status}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => openEditScheduleModal(sched)}
+                          className="min-h-[44px] px-2 border-2 border-[var(--ink)] bg-[var(--paper)] hover:bg-[var(--lime)] font-mono text-[11px] font-bold uppercase inline-flex items-center justify-center gap-1"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                          EDIT
+                        </button>
+                        {(isActive || isPaused) && (
+                          <button
+                            type="button"
+                            disabled={busyId === sched._id}
+                            onClick={() => handleTogglePauseSchedule(sched)}
+                            className="min-h-[44px] px-2 border-2 border-[var(--ink)] bg-[var(--paper)] hover:bg-[var(--yellow)] font-mono text-[11px] font-bold uppercase inline-flex items-center justify-center gap-1"
+                          >
+                            {isPaused ? (
+                              <>
+                                <PlayCircle className="w-3.5 h-3.5" />
+                                RESUME
+                              </>
+                            ) : (
+                              <>
+                                <PauseCircle className="w-3.5 h-3.5" />
+                                PAUSE
+                              </>
+                            )}
+                          </button>
+                        )}
+                        {isActive && (
+                          <button
+                            type="button"
+                            disabled={busyId === sched._id}
+                            onClick={() => handleSkipNext(sched)}
+                            className="min-h-[44px] px-2 border-2 border-[var(--ink)] bg-[var(--paper)] hover:bg-[var(--yellow)] font-mono text-[11px] font-bold uppercase inline-flex items-center justify-center gap-1"
+                          >
+                            <SkipForward className="w-3.5 h-3.5" />
+                            SKIP
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setHistoryScheduleFilter(sched._id)}
+                          className="min-h-[44px] px-2 border-2 border-[var(--ink)] bg-[var(--paper)] hover:bg-[var(--lilac)] font-mono text-[11px] font-bold uppercase inline-flex items-center justify-center gap-1"
+                        >
+                          <History className="w-3.5 h-3.5" />
+                          LOG
+                        </button>
+                        {sched.status !== 'CANCELLED' && sched.status !== 'COMPLETED' && (
+                          <button
+                            type="button"
+                            disabled={busyId === sched._id}
+                            onClick={() => handleCancelSchedule(sched)}
+                            className="min-h-[44px] px-2 border-2 border-[var(--ink)] bg-[var(--paper)] hover:bg-[var(--vermilion)] font-mono text-[11px] font-bold uppercase inline-flex items-center justify-center gap-1"
+                          >
+                            <XCircle className="w-3.5 h-3.5" />
+                            STOP
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={busyId === sched._id}
+                          onClick={() => handleDeleteSchedule(sched)}
+                          aria-label={`Delete schedule ${resolveDisplayFundName(sched)} mobile`}
+                          className="min-h-[44px] px-2 border-2 border-[var(--ink)] bg-[var(--paper)] hover:bg-[var(--vermilion)] font-mono text-[11px] font-bold uppercase inline-flex items-center justify-center gap-1"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          DEL
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            {/* Desktop Table Layout */}
+            <div className="hidden md:block overflow-x-auto border-t-[3px] border-[var(--ink)]">
               <table className="w-full text-left border-collapse text-xs min-w-[880px]">
                 <thead>
                   <tr className="border-b-[3px] border-[var(--ink)] font-mono uppercase">
@@ -1311,7 +1494,76 @@ export function SipManagementView({
               </div>
             </div>
 
-            <div className="overflow-x-auto border-t-[3px] border-[var(--ink)]">
+            {/* Mobile Card Layout for Execution Audit Trail */}
+            <div className="md:hidden border-t-[3px] border-[var(--ink)] divide-y-2 divide-[var(--ink)]">
+              {filteredHistory.length === 0 ? (
+                <div className="py-8 text-center font-mono text-xs uppercase">
+                  NO GENERATED SCHEDULED SIP ENTRIES YET.
+                </div>
+              ) : (
+                filteredHistory.map((entry) => {
+                  const st = entry.executionStatus ?? 'EXECUTED';
+                  const latestAudit =
+                    entry.auditTrail && entry.auditTrail.length > 0
+                      ? entry.auditTrail[entry.auditTrail.length - 1]
+                      : null;
+                  return (
+                    <div key={entry._id} className="py-3.5 space-y-2 font-mono text-xs">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="text-[11px] uppercase tabular-nums">
+                            {formatDateShort(entry.scheduledDate || entry.date)} ·{' '}
+                            {goalMap.get(entry.goalId)?.name ?? 'Goal'}
+                          </div>
+                          <div className="font-sans font-extrabold text-sm leading-snug">
+                            {resolveDisplayFundName(entry)}
+                          </div>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <strong className="tabular-nums">
+                            {formatINR(entry.amount, 'FULL')}
+                          </strong>
+                          <div
+                            className={`text-[10px] font-bold uppercase ${
+                              st === 'EXECUTED'
+                                ? 'text-[var(--gain)]'
+                                : st === 'MISSED'
+                                  ? 'text-[var(--loss)]'
+                                  : ''
+                            }`}
+                          >
+                            {st}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-[var(--ink)]/25">
+                        <span className="text-[11px] truncate">
+                          {latestAudit
+                            ? `${latestAudit.action} · ${latestAudit.note || ''}`
+                            : entry.notes}
+                        </span>
+                        {st !== 'EXECUTED' ? (
+                          <button
+                            type="button"
+                            onClick={() => openConfirmModal(entry)}
+                            className="min-h-[44px] px-3 border-2 border-[var(--ink)] bg-[var(--lime)] text-[11px] font-extrabold uppercase shrink-0"
+                          >
+                            CONFIRM
+                          </button>
+                        ) : (
+                          <span className="text-[10px] uppercase text-[var(--gain)] shrink-0">
+                            IN PORTFOLIO
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            {/* Desktop Table Layout */}
+            <div className="hidden md:block overflow-x-auto border-t-[3px] border-[var(--ink)]">
               <table className="w-full text-left border-collapse text-xs min-w-[760px]">
                 <thead>
                   <tr className="border-b-[3px] border-[var(--ink)] font-mono uppercase">

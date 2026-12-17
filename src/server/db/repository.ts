@@ -2278,7 +2278,7 @@ export const repository = {
 
     const assetAllocation = input.assetAllocation === 'DEBT' ? 'DEBT' : 'EQUITY';
     const fundType: FundType =
-      input.fundType && ['EQUITY', 'DEBT', 'LIQUID', 'FD', 'EPF', 'PPF'].includes(input.fundType)
+      input.fundType && ['EQUITY', 'DEBT', 'LIQUID', 'FD', 'RD', 'EPF', 'PPF'].includes(input.fundType)
         ? input.fundType
         : assetAllocation === 'DEBT'
           ? 'DEBT'
@@ -2368,7 +2368,7 @@ export const repository = {
         safePatch.fundType = patch.assetAllocation === 'DEBT' ? 'DEBT' : 'EQUITY';
       }
     }
-    if (patch.fundType && ['EQUITY', 'DEBT', 'LIQUID', 'FD', 'EPF', 'PPF'].includes(patch.fundType)) {
+    if (patch.fundType && ['EQUITY', 'DEBT', 'LIQUID', 'FD', 'RD', 'EPF', 'PPF'].includes(patch.fundType)) {
       safePatch.fundType = patch.fundType;
     }
     if (patch.amount !== undefined) {

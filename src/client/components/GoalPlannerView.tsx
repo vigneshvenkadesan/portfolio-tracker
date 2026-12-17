@@ -850,17 +850,17 @@ export function GoalPlannerView({
       {/* BAND 1: GOAL SWITCHER + HERO SUMMARY */}
       <section className="poster-band bg-[var(--hero)] text-[var(--ink)]">
         {/* Action Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
           <button
             type="button"
             onClick={onBackToOverview}
-            className="poster-btn-secondary inline-flex items-center gap-1.5 px-3.5 text-xs uppercase"
+            className="poster-btn-secondary inline-flex items-center justify-center sm:justify-start gap-1.5 px-3.5 text-xs uppercase self-start"
           >
             <ArrowLeft className="w-4 h-4 stroke-[2.5]" />
             OVERVIEW
           </button>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 shrink-0 w-full sm:w-auto">
             {hasUnsavedChanges && (
               <button
                 type="button"
@@ -2971,8 +2971,84 @@ export function GoalPlannerView({
                 )}
               </div>
             ) : (
-              <div className="overflow-x-auto border-[3px] border-[var(--ink)] bg-[var(--paper)]">
-                <table className="w-full text-left border-collapse text-xs font-mono tabular-nums min-w-[680px]">
+              <>
+                {/* Mobile Card Layout for Automated SIP Split */}
+                <div className="md:hidden border-[3px] border-[var(--ink)] bg-[var(--paper)] divide-y-2 divide-[var(--ink)] font-mono text-xs tabular-nums">
+                  {sipAlignment.scheduleRows.map((sr) => (
+                    <div key={sr.scheduleId} className="p-3.5 space-y-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-sans font-extrabold text-sm leading-snug">
+                            {sr.displayFundName}
+                          </div>
+                          <div className="text-[10px] text-[var(--ink)]/75 uppercase">
+                            {sr.assetAllocation} · FOLIO {sr.folioNumber} · DAY {sr.dayOfMonth}
+                          </div>
+                        </div>
+                        <span
+                          className={`shrink-0 px-2 py-0.5 border border-[var(--ink)] font-bold text-[10px] ${
+                            sr.assetAllocation === 'EQUITY'
+                              ? 'bg-[var(--vermilion)]'
+                              : 'bg-[var(--lilac)]'
+                          }`}
+                        >
+                          {sr.shareOfTotalSipPercent.toFixed(0)}%
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[var(--ink)]/25">
+                        <div>
+                          <span className="block text-[10px] uppercase">CURRENT/MO</span>
+                          <strong>{formatINR(sr.monthlyEquivalentAmount, 'FULL')}</strong>
+                        </div>
+                        <div>
+                          <span className="block text-[10px] uppercase">SUGGESTED</span>
+                          <strong>
+                            {sr.suggestedMonthlyAmount === 0
+                              ? 'PAUSE'
+                              : formatINR(sr.suggestedMonthlyAmount, 'FULL')}
+                          </strong>
+                        </div>
+                        <div
+                          className={
+                            sr.deltaMonthlyAmount === 0
+                              ? 'text-[var(--ink)]/70'
+                              : sr.deltaMonthlyAmount > 0
+                                ? 'text-[var(--gain)]'
+                                : 'text-[var(--loss)]'
+                          }
+                        >
+                          <span className="block text-[10px] uppercase text-[var(--ink)]">DELTA</span>
+                          <strong>
+                            {sr.deltaMonthlyAmount === 0
+                              ? 'ALIGNED'
+                              : formatINR(sr.deltaMonthlyAmount, 'FULL', { signed: true })}
+                          </strong>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                  {sipAlignment.missingAssetLeg && (
+                    <div className="p-3.5 bg-[var(--yellow)]/55 space-y-1">
+                      <div className="font-extrabold uppercase">
+                        + SUGGESTED {sipAlignment.missingAssetLeg} SIP SCHEDULE
+                      </div>
+                      <div className="font-bold text-[var(--gain)]">
+                        +
+                        {formatINR(
+                          sipAlignment.missingAssetLeg === 'DEBT'
+                            ? sipAlignment.recommendedDebtMonthly
+                            : sipAlignment.recommendedEquityMonthly,
+                          'FULL'
+                        )}
+                        /MO (MONTHLY)
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Desktop Table Layout for Automated SIP Split */}
+                <div className="hidden md:block overflow-x-auto border-[3px] border-[var(--ink)] bg-[var(--paper)]">
+                  <table className="w-full text-left border-collapse text-xs font-mono tabular-nums min-w-[680px]">
                   <thead className="bg-[var(--mint)] border-b-[3px] border-[var(--ink)] uppercase">
                     <tr>
                       <th className="py-2.5 px-3">FUND NAME · FOLIO</th>
@@ -3064,7 +3140,8 @@ export function GoalPlannerView({
                     )}
                   </tbody>
                 </table>
-              </div>
+                </div>
+              </>
             )}
           </div>
 
@@ -3085,8 +3162,65 @@ export function GoalPlannerView({
                 NO ACTIVE FUNDS HELD OR SCHEDULED FOR THIS GOAL YET. ADD A LUMP SUM OR IMPORT A CAMS STATEMENT.
               </div>
             ) : (
-              <div className="overflow-x-auto border-[3px] border-[var(--ink)] bg-[var(--paper)]">
-                <table className="w-full text-left border-collapse text-xs font-mono tabular-nums min-w-[700px]">
+              <>
+                {/* Mobile Card Layout for Fund Holdings & SIP Map */}
+                <div className="md:hidden border-[3px] border-[var(--ink)] bg-[var(--paper)] divide-y-2 divide-[var(--ink)] font-mono text-xs tabular-nums">
+                  {sipAlignment.fundHoldings.map((fh) => (
+                    <div key={fh.key} className="p-3.5 space-y-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-sans font-extrabold text-sm leading-snug">
+                            {fh.schemeName}
+                          </div>
+                          <div className="text-[10px] text-[var(--ink)]/75 uppercase">
+                            {fh.fundHouse} · {fh.folioNumber} · {fh.category}
+                          </div>
+                        </div>
+                        <span
+                          className={`shrink-0 px-2 py-0.5 border border-[var(--ink)] font-bold text-[10px] ${
+                            fh.assetClass === 'EQUITY'
+                              ? 'bg-[var(--vermilion)]'
+                              : 'bg-[var(--lilac)]'
+                          }`}
+                        >
+                          {fh.holdingSharePercent.toFixed(1)}%
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[var(--ink)]/25">
+                        <div>
+                          <span className="block text-[10px] uppercase">HELD</span>
+                          <strong>{formatINR(fh.currentValue, currencyFormat)}</strong>
+                        </div>
+                        <div>
+                          <span className="block text-[10px] uppercase">INVESTED</span>
+                          <span>{formatINR(fh.netInvested, currencyFormat)}</span>
+                        </div>
+                        <div>
+                          <span className="block text-[10px] uppercase">AUTO SIP</span>
+                          <strong>
+                            {fh.monthlySipAmount > 0
+                              ? `${formatINR(fh.monthlySipAmount, 'FULL')}/MO`
+                              : '₹0'}
+                          </strong>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                  <div className="p-3.5 bg-[var(--ink)] text-[var(--lime)] flex flex-wrap items-center justify-between gap-2 font-extrabold">
+                    <span>TOTAL ({sipAlignment.fundHoldings.length})</span>
+                    <span>
+                      {formatINR(
+                        sipAlignment.fundHoldings.reduce((s, f) => s + f.currentValue, 0),
+                        currencyFormat
+                      )}{' '}
+                      · {formatINR(sipAlignment.scheduledMonthlyTotal, 'FULL')}/MO
+                    </span>
+                  </div>
+                </div>
+
+                {/* Desktop Table Layout */}
+                <div className="hidden md:block overflow-x-auto border-[3px] border-[var(--ink)] bg-[var(--paper)]">
+                  <table className="w-full text-left border-collapse text-xs font-mono tabular-nums min-w-[700px]">
                   <thead className="bg-[var(--yellow)] border-b-[3px] border-[var(--ink)] uppercase">
                     <tr>
                       <th className="py-2.5 px-3">FUND NAME · FOLIO</th>
@@ -3193,7 +3327,8 @@ export function GoalPlannerView({
                     </tr>
                   </tbody>
                 </table>
-              </div>
+                </div>
+              </>
             )}
           </div>
         </section>
@@ -3285,12 +3420,16 @@ export function GoalPlannerView({
         </div>
 
         {showSheetWorkbook && (
-          <div className="overflow-x-auto max-h-[560px] border-t-[3px] border-[var(--ink)]">
-            {sheetTab === 'CALCULATOR' ? (
-              <table className="w-full text-left border-collapse text-xs min-w-[980px]">
-                <thead className="sticky top-0 z-10 bg-[var(--mint)]">
-                  <tr className="border-b-[3px] border-[var(--ink)] font-mono uppercase">
-                    <th className="py-3 pr-3 whitespace-nowrap">
+          <div>
+            <p className="md:hidden font-mono text-[10px] uppercase mb-2 text-[var(--ink)]/75">
+              ← SWIPE SPREADSHEET COLUMNS HORIZONTALLY →
+            </p>
+            <div className="overflow-x-auto max-h-[560px] border-t-[3px] border-[var(--ink)]">
+              {sheetTab === 'CALCULATOR' ? (
+                <table className="w-full text-left border-collapse text-xs min-w-[980px]">
+                  <thead className="sticky top-0 z-10 bg-[var(--mint)]">
+                    <tr className="border-b-[3px] border-[var(--ink)] font-mono uppercase">
+                      <th className="py-3 pr-3 whitespace-nowrap sticky left-0 z-20 bg-[var(--mint)]">
                       {draftGoal.currentAge !== undefined ? 'AGE · YEAR' : 'YEAR'}
                     </th>
                     <th className="py-3 px-3 text-right whitespace-nowrap">
@@ -3690,6 +3829,7 @@ export function GoalPlannerView({
                 </tbody>
               </table>
             )}
+            </div>
           </div>
         )}
       </section>

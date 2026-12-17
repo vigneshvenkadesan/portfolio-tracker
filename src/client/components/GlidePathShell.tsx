@@ -10,11 +10,13 @@ import {
   Compass,
   FileUp,
   Heart,
+  Menu,
   Plus,
   RefreshCw,
   Settings,
   Sparkles,
   Target,
+  X,
 } from 'lucide-react';
 import type {
   CurrencyFormat,
@@ -98,16 +100,15 @@ const NAV_ITEMS: Array<{
   { id: 'settings', label: 'Settings', mobileLabel: 'Settings', icon: Settings },
 ];
 
-const MOBILE_TABS: NavTab[] = [
-  'overview',
-  'goals',
-  'goal-check',
-  'sips',
+const MOBILE_PRIMARY_TABS: NavTab[] = ['overview', 'goals', 'goal-check', 'sips'];
+
+const MOBILE_MORE_TABS: NavTab[] = [
   'advisor',
   'cams',
   'transactions',
   'review',
   'thanks',
+  'settings',
 ];
 
 export function GlidePathShell() {
@@ -118,6 +119,7 @@ export function GlidePathShell() {
   const [selectedGoalId, setSelectedGoalId] = useState<string | null>(null);
   const [wizardOpen, setWizardOpen] = useState(false);
   const [lumpSumGoalId, setLumpSumGoalId] = useState<string | null>(null);
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
 
   const [dashboard, setDashboard] = useState<DashboardSummary | null>(null);
   const [goals, setGoals] = useState<GoalDoc[]>([]);
@@ -135,6 +137,7 @@ export function GlidePathShell() {
 
   const navigateTab = useCallback(
     (tab: NavTab) => {
+      setMobileMoreOpen(false);
       const targetPath = TAB_TO_PATH[tab];
       if (pathname !== targetPath) {
         router.push(targetPath);
@@ -250,15 +253,18 @@ export function GlidePathShell() {
             })}
           </nav>
 
-          {/* Zone 3: Primary Action + Mobile Settings */}
-          <div className="flex items-center gap-2 shrink-0">
+          {/* Zone 3: Primary Action + Mobile Currency & Settings */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={toggleCurrencyFormat}
               title="Toggle Indian Lakhs/Crores vs full digits"
-              className="hidden sm:inline-flex items-center justify-center min-h-[44px] px-3 border-2 border-[var(--paper)] text-[var(--paper)] hover:border-[var(--lime)] hover:text-[var(--lime)] font-mono text-xs uppercase whitespace-nowrap shrink-0 transition-colors"
+              className="inline-flex items-center justify-center min-h-[44px] px-2.5 sm:px-3 border-2 border-[var(--paper)] text-[var(--paper)] hover:border-[var(--lime)] hover:text-[var(--lime)] font-mono text-xs uppercase whitespace-nowrap shrink-0 transition-colors"
             >
-              {currencyFormat === 'COMPACT' ? '₹ L/CR' : '₹ FULL'}
+              <span className="sm:hidden">{currencyFormat === 'COMPACT' ? '₹ L' : '₹ F'}</span>
+              <span className="hidden sm:inline">
+                {currencyFormat === 'COMPACT' ? '₹ L/CR' : '₹ FULL'}
+              </span>
             </button>
             <button
               type="button"
@@ -275,10 +281,11 @@ export function GlidePathShell() {
             <button
               type="button"
               onClick={() => setWizardOpen(true)}
-              className="poster-btn-primary inline-flex items-center gap-1.5 px-3.5 sm:px-5 text-xs sm:text-sm uppercase tracking-wide whitespace-nowrap shrink-0"
+              className="poster-btn-primary inline-flex items-center gap-1.5 px-3 sm:px-5 text-xs sm:text-sm uppercase tracking-wide whitespace-nowrap shrink-0"
             >
               <Plus className="w-4 h-4 stroke-[3]" />
-              <span>New Goal</span>
+              <span className="sm:hidden">Goal</span>
+              <span className="hidden sm:inline">New Goal</span>
             </button>
           </div>
         </div>
@@ -438,16 +445,65 @@ export function GlidePathShell() {
         )}
       </main>
 
-      {/* Mobile Bottom Navigation Bar on Ink */}
+      {/* Mobile "More" Drawer (Thumb-friendly access to remaining pages) */}
+      {mobileMoreOpen && (
+        <div className="md:hidden fixed inset-0 z-50 flex flex-col justify-end bg-[var(--ink)]/70">
+          <div
+            className="flex-1"
+            onClick={() => setMobileMoreOpen(false)}
+            aria-hidden="true"
+          />
+          <div className="on-ink bg-[var(--ink)] text-[var(--paper)] border-t-[3px] border-[var(--lime)] p-4 pb-safe space-y-3">
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--paper)]/25">
+              <span className="font-mono text-xs uppercase tracking-wider text-[var(--lime)]">
+                ALL SECTIONS &amp; TOOLS
+              </span>
+              <button
+                type="button"
+                onClick={() => setMobileMoreOpen(false)}
+                aria-label="Close navigation menu"
+                className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center border-2 border-[var(--paper)] text-[var(--paper)]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              {MOBILE_MORE_TABS.map((tabId) => {
+                const item = NAV_ITEMS.find((n) => n.id === tabId)!;
+                const Icon = item.icon;
+                const active = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => navigateTab(item.id)}
+                    aria-current={active ? 'page' : undefined}
+                    className={`min-h-[52px] px-3.5 flex items-center gap-2.5 border-2 font-mono text-xs font-extrabold uppercase text-left transition-colors ${
+                      active
+                        ? 'bg-[var(--lime)] text-[var(--ink)] border-[var(--lime)]'
+                        : 'border-[var(--paper)]/40 text-[var(--paper)] hover:border-[var(--lime)]'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span className="truncate">{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Mobile Bottom Navigation Bar on Ink (5 spacious thumb tabs) */}
       <nav
         aria-label="Mobile navigation"
         className="on-ink md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[var(--ink)] text-[var(--paper)] border-t-[3px] border-[var(--ink)] pb-safe"
       >
-        <div className="grid grid-cols-9 h-16 items-stretch">
-          {MOBILE_TABS.map((tabId) => {
+        <div className="grid grid-cols-5 h-16 items-stretch">
+          {MOBILE_PRIMARY_TABS.map((tabId) => {
             const item = NAV_ITEMS.find((n) => n.id === tabId)!;
             const Icon = item.icon;
-            const active = activeTab === item.id;
+            const active = activeTab === item.id && !mobileMoreOpen;
             return (
               <button
                 key={item.id}
@@ -467,6 +523,21 @@ export function GlidePathShell() {
               </button>
             );
           })}
+          <button
+            type="button"
+            onClick={() => setMobileMoreOpen((v) => !v)}
+            aria-expanded={mobileMoreOpen}
+            className={`min-h-[44px] flex flex-col items-center justify-center gap-1 border-t-[3px] transition-colors ${
+              mobileMoreOpen || MOBILE_MORE_TABS.includes(activeTab)
+                ? 'text-[var(--lime)] border-[var(--lime)]'
+                : 'text-[var(--paper)] border-transparent'
+            }`}
+          >
+            <Menu className="w-[18px] h-[18px]" />
+            <span className="font-mono text-[10px] uppercase tracking-wider leading-none">
+              More
+            </span>
+          </button>
         </div>
       </nav>
 

@@ -42,6 +42,8 @@ const DEBT_SUBCATEGORIES = [
   'Gilt / Corporate Bond',
   'PPF',
   'EPF',
+  'FD',
+  'RD',
   'Debt Mutual Fund',
 ];
 
@@ -73,6 +75,24 @@ const DEBT_SPECIAL_PRESETS: Record<string, DebtSpecialPreset> = {
     defaultFolio: 'EPF',
     defaultDescription: 'Lump Sum EPF Contribution',
     matcher: /\bepf\b|employee(?:s'|s)? provident fund/i,
+  },
+  FD: {
+    label: 'FD (Fixed Deposit)',
+    fundType: 'FD',
+    defaultFundName: 'Fixed Deposit (FD)',
+    defaultAmc: 'Bank Fixed Deposit (FD)',
+    defaultFolio: 'FD',
+    defaultDescription: 'Lump Sum Fixed Deposit (FD)',
+    matcher: /\bfd\b|fixed deposit/i,
+  },
+  RD: {
+    label: 'RD (Recurring Deposit)',
+    fundType: 'RD',
+    defaultFundName: 'Recurring Deposit (RD)',
+    defaultAmc: 'Bank / Post Office (RD)',
+    defaultFolio: 'RD',
+    defaultDescription: 'Recurring Deposit (RD) Contribution',
+    matcher: /\brd\b|recurring deposit/i,
   },
 };
 

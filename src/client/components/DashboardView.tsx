@@ -549,8 +549,8 @@ export function DashboardView({
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="relative">
+            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full md:w-auto">
+              <div className="relative col-span-2 sm:col-span-1">
                 <Search className="w-4 h-4 text-[var(--ink)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
@@ -558,7 +558,7 @@ export function DashboardView({
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Search fund or folio..."
                   aria-label="Search holdings"
-                  className="poster-input pl-9 pr-3 py-1.5 text-xs w-44 sm:w-48"
+                  className="poster-input pl-9 pr-3 py-1.5 text-xs w-full sm:w-48"
                 />
               </div>
 
@@ -566,7 +566,7 @@ export function DashboardView({
                 aria-label="Filter holdings by goal"
                 value={goalFilter}
                 onChange={(e) => setGoalFilter(e.target.value)}
-                className="poster-input px-3 py-1.5 text-xs font-mono uppercase"
+                className="poster-input px-3 py-1.5 text-xs font-mono uppercase w-full sm:w-auto"
               >
                 <option value="ALL">ALL GOALS</option>
                 {dashboard.goalSummaries.map((g) => (
@@ -580,7 +580,7 @@ export function DashboardView({
                 aria-label="Filter holdings by status"
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value as 'ALL' | 'ACTIVE' | 'REDEEMED')}
-                className="poster-input px-3 py-1.5 text-xs font-mono uppercase"
+                className="poster-input px-3 py-1.5 text-xs font-mono uppercase w-full sm:w-auto"
               >
                 <option value="ACTIVE">ACTIVE</option>
                 <option value="REDEEMED">REDEEMED</option>
@@ -589,7 +589,57 @@ export function DashboardView({
             </div>
           </div>
 
-          <div className="overflow-x-auto border-t-[3px] border-[var(--ink)]">
+          {/* Mobile Card Layout for Holdings */}
+          <div className="md:hidden border-t-[3px] border-[var(--ink)] divide-y-2 divide-[var(--ink)]">
+            {filteredHoldings.length === 0 ? (
+              <div className="py-10 text-center font-mono text-sm">
+                NO HOLDINGS MATCH THIS FILTER.
+              </div>
+            ) : (
+              filteredHoldings.map((h) => {
+                const positive = h.totalGains >= 0;
+                return (
+                  <div key={h.key} className="py-4 space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-extrabold text-sm leading-snug">{h.schemeName}</div>
+                        <div className="font-mono text-[11px] uppercase mt-0.5 truncate">
+                          {h.goalName} · {h.fundType} · {h.folioNumber}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => openValuationEditor(h)}
+                        className="inline-flex items-center gap-1 min-h-[44px] px-3 border-2 border-[var(--ink)] bg-[var(--paper)] hover:bg-[var(--lime)] text-xs font-extrabold uppercase shrink-0"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                        NAV
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 font-mono text-xs tabular-nums pt-1 border-t border-[var(--ink)]/25">
+                      <div>
+                        <span className="block text-[10px] uppercase">INVESTED</span>
+                        <span>{formatINR(h.netInvested, currencyFormat)}</span>
+                      </div>
+                      <div>
+                        <span className="block text-[10px] uppercase">VALUE</span>
+                        <strong>{formatINR(h.currentValue, currencyFormat)}</strong>
+                      </div>
+                      <div className={positive ? 'text-[var(--gain)]' : 'text-[var(--loss)]'}>
+                        <span className="block text-[10px] uppercase text-[var(--ink)]">GAIN</span>
+                        <strong>
+                          {positive ? '▲' : '▼'} {formatPercent(h.returnPercent, 1)}
+                        </strong>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {/* Desktop Table Layout for Holdings */}
+          <div className="hidden md:block overflow-x-auto border-t-[3px] border-[var(--ink)]">
             <table className="w-full text-left border-collapse min-w-[680px]">
               <thead>
                 <tr className="border-b-[3px] border-[var(--ink)] font-mono text-xs uppercase">
@@ -1002,7 +1052,7 @@ export function DashboardView({
 
               <div>
                 <label className="block font-mono text-xs uppercase mb-1.5">
-                  MANUAL VALUE OVERRIDE (OPTIONAL — EPF / PPF / FD)
+                  MANUAL VALUE OVERRIDE (OPTIONAL — EPF / PPF / FD / RD)
                 </label>
                 <input
                   type="number"

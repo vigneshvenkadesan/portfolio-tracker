@@ -750,7 +750,7 @@ interface AiNarrationClassification {
   transactionType: CamsTransactionType;
 }
 
-const VALID_FUND_TYPES: FundType[] = ['EQUITY', 'DEBT', 'LIQUID', 'FD', 'EPF', 'PPF'];
+const VALID_FUND_TYPES: FundType[] = ['EQUITY', 'DEBT', 'LIQUID', 'FD', 'RD', 'EPF', 'PPF'];
 const VALID_TX_TYPES: CamsTransactionType[] = [
   'SIP',
   'PURCHASE',

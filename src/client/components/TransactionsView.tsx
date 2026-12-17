@@ -336,8 +336,8 @@ export function TransactionsView({
             </button>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="relative flex-1 sm:flex-initial">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2.5 w-full lg:w-auto">
+            <div className="relative col-span-2 sm:col-span-1 sm:flex-initial">
               <Search className="w-4 h-4 text-[var(--ink)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
@@ -353,7 +353,7 @@ export function TransactionsView({
               aria-label="Filter transactions by goal"
               value={goalFilter}
               onChange={(e) => setGoalFilter(e.target.value)}
-              className="poster-input px-3 py-1.5 text-xs font-mono uppercase"
+              className="poster-input px-3 py-1.5 text-xs font-mono uppercase w-full sm:w-auto"
             >
               <option value="ALL">ALL GOALS</option>
               {goals.map((g) => (
@@ -369,7 +369,7 @@ export function TransactionsView({
                 onChange={(e) =>
                   setStatusFilter(e.target.value as 'ALL' | TransactionExecutionStatus)
                 }
-                className="poster-input px-3 py-1.5 text-xs font-mono uppercase"
+                className="poster-input px-3 py-1.5 text-xs font-mono uppercase w-full sm:w-auto"
               >
                 <option value="ALL">ALL STATUSES</option>
                 <option value="EXECUTED">● EXECUTED</option>
@@ -381,8 +381,155 @@ export function TransactionsView({
           </div>
         </div>
 
-        {/* Scrollable Table Box (2px ink row rules, no zebra striping, no vertical borders, right-aligned DM Mono numbers) */}
-        <div className="overflow-x-auto border-t-[3px] border-[var(--ink)]">
+        {/* Mobile Card Layout for Ledger Entries */}
+        <div className="md:hidden border-t-[3px] border-[var(--ink)] divide-y-2 divide-[var(--ink)]">
+          {ledgerTab === 'investments' ? (
+            filteredInvestments.length === 0 ? (
+              <div className="py-10 text-center font-mono text-sm uppercase">
+                NO INVESTMENT TRANSACTIONS FOUND.
+              </div>
+            ) : (
+              filteredInvestments.map((inv) => {
+                const execStatus: TransactionExecutionStatus = inv.executionStatus ?? 'EXECUTED';
+                const isPending = execStatus === 'PENDING';
+                const isBusy = updatingStatusId === inv._id;
+                return (
+                  <div
+                    key={inv._id}
+                    className={`py-4 space-y-2.5 px-1 ${isPending ? 'bg-[var(--yellow)]/60' : ''}`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-mono text-[11px] uppercase tabular-nums">
+                          {formatDateShort(inv.date)} · {goalNameMap.get(inv.goalId) ?? 'UNASSIGNED'}
+                        </div>
+                        <div className="font-extrabold text-sm leading-snug mt-0.5">
+                          {inv.schemeName}
+                        </div>
+                        <div className="font-mono text-[11px] uppercase truncate">
+                          {inv.fundType} · {inv.transactionType} · {inv.folioNumber}
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <div className="font-mono font-extrabold text-sm tabular-nums">
+                          {formatINR(inv.amount, currencyFormat)}
+                        </div>
+                        <div
+                          className={`font-mono text-[10px] font-extrabold uppercase ${
+                            execStatus === 'EXECUTED'
+                              ? 'text-[var(--gain)]'
+                              : execStatus === 'MISSED'
+                                ? 'text-[var(--loss)]'
+                                : 'text-[var(--ink)]'
+                          }`}
+                        >
+                          {execStatus}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--ink)]/25 font-mono text-[11px] tabular-nums">
+                      <span>
+                        {inv.units.toFixed(3)} UNITS @ ₹{inv.nav.toFixed(2)}
+                      </span>
+                      <div className="inline-flex items-center gap-1.5">
+                        {isPending && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleUpdateExecutionStatus(inv, 'EXECUTED')}
+                              className="min-h-[44px] px-3 inline-flex items-center gap-1 border-2 border-[var(--ink)] bg-[var(--lime)] text-[var(--ink)] text-xs font-extrabold uppercase"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                              CONFIRM
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleUpdateExecutionStatus(inv, 'SKIPPED')}
+                              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center border-2 border-[var(--ink)] bg-[var(--paper)] hover:bg-[var(--lilac)]"
+                              aria-label="Skip scheduled SIP"
+                            >
+                              <SkipForward className="w-4 h-4" />
+                            </button>
+                          </>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => openEditInvestment(inv)}
+                          className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center border-2 border-[var(--ink)] bg-[var(--paper)] hover:bg-[var(--lime)]"
+                          aria-label="Edit investment"
+                        >
+                          <Edit3 className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteInvestment(inv._id)}
+                          className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center border-2 border-[var(--ink)] bg-[var(--paper)] hover:bg-[var(--vermilion)]"
+                          aria-label="Delete investment"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            )
+          ) : filteredRedemptions.length === 0 ? (
+            <div className="py-10 text-center font-mono text-sm uppercase">
+              NO REDEMPTION OR SWITCH-OUT TRANSACTIONS RECORDED.
+            </div>
+          ) : (
+            filteredRedemptions.map((red) => (
+              <div key={red._id} className="py-4 space-y-2.5 px-1">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-mono text-[11px] uppercase tabular-nums">
+                      {formatDateShort(red.date)} · {goalNameMap.get(red.goalId) ?? 'UNASSIGNED'}
+                    </div>
+                    <div className="font-extrabold text-sm leading-snug mt-0.5">
+                      {red.schemeName}
+                    </div>
+                    <div className="font-mono text-[11px] uppercase text-[var(--loss)] font-extrabold">
+                      ▼ {red.transactionType} · {red.folioNumber}
+                    </div>
+                  </div>
+                  <div className="font-mono font-extrabold text-sm tabular-nums shrink-0">
+                    {formatINR(red.amount, currencyFormat)}
+                  </div>
+                </div>
+                <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--ink)]/25 font-mono text-[11px] tabular-nums">
+                  <span className="truncate">
+                    {red.units.toFixed(3)} UNITS @ ₹{red.nav.toFixed(2)}
+                  </span>
+                  <div className="inline-flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => openEditRedemption(red)}
+                      className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center border-2 border-[var(--ink)] bg-[var(--paper)] hover:bg-[var(--lime)]"
+                      aria-label="Edit redemption"
+                    >
+                      <Edit3 className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteRedemption(red._id)}
+                      className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center border-2 border-[var(--ink)] bg-[var(--paper)] hover:bg-[var(--vermilion)]"
+                      aria-label="Delete redemption"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* Desktop Table Box */}
+        <div className="hidden md:block overflow-x-auto border-t-[3px] border-[var(--ink)]">
           {ledgerTab === 'investments' ? (
             <table className="w-full text-left border-collapse text-xs min-w-[880px]">
               <thead>
@@ -601,12 +748,12 @@ export function TransactionsView({
       {/* Add / Edit Modal (Poster Style: Paper bg, 2px Ink border, Square, Lime submit) */}
       {modalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--ink)]/75 p-4"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[var(--ink)]/75 sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-label="Transaction entry modal"
         >
-          <div className="w-full max-w-lg border-[3px] border-[var(--ink)] bg-[var(--paper)] text-[var(--ink)] max-h-[92vh] overflow-y-auto">
+          <div className="w-full max-w-lg border-[3px] border-[var(--ink)] bg-[var(--paper)] text-[var(--ink)] max-h-[92vh] overflow-y-auto pb-safe">
             <div className="on-ink bg-[var(--ink)] text-[var(--paper)] px-5 py-4 flex items-center justify-between border-b-2 border-[var(--ink)]">
               <h3 className="poster-display text-xl uppercase">
                 {editingId ? 'EDIT' : 'ADD'}{' '}
@@ -695,7 +842,7 @@ export function TransactionsView({
                     onChange={(e) => setFundType(e.target.value as FundType)}
                     className="poster-input w-full px-2 py-2 text-sm font-mono"
                   >
-                    {(['EQUITY', 'DEBT', 'LIQUID', 'FD', 'EPF', 'PPF'] as FundType[]).map((ft) => (
+                    {(['EQUITY', 'DEBT', 'LIQUID', 'FD', 'RD', 'EPF', 'PPF'] as FundType[]).map((ft) => (
                       <option key={ft} value={ft}>
                         {ft}
                       </option>

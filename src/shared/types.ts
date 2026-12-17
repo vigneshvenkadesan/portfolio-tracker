@@ -8,7 +8,9 @@ export type GoalType =
 
 export type EmergencyTopUpMode = 'STANDARD_SIP' | 'AUTO_INFLATION_SIP' | 'ANNUAL_LUMP_SUM';
 
-export type FundType = 'EQUITY' | 'DEBT' | 'LIQUID' | 'FD' | 'EPF' | 'PPF';
+export type FundType = 'EQUITY' | 'DEBT' | 'LIQUID' | 'FD' | 'RD' | 'EPF' | 'PPF';
+
+export const ALL_FUND_TYPES: FundType[] = ['EQUITY', 'DEBT', 'LIQUID', 'FD', 'RD', 'EPF', 'PPF'];
 
 export type InvestmentTransactionType =
   | 'SIP'

@@ -874,7 +874,104 @@ export function CamsImportView({
           {/* Portfolio-Level Goal Assignment Table on Mint */}
           <section className="poster-band bg-[var(--mint)] text-[var(--ink)]">
             <h3 className="poster-section-title mb-4">EXTRACTED PORTFOLIOS</h3>
-            <div className="overflow-x-auto border-t-[3px] border-[var(--ink)]">
+
+            {/* Mobile Card Layout for Portfolios */}
+            <div className="md:hidden border-t-[3px] border-[var(--ink)] divide-y-2 divide-[var(--ink)]">
+              {portfolios.map((p) => {
+                const needsGoal = p.selected && p.hasAmount && !p.assignedGoalId;
+                return (
+                  <div
+                    key={p.portfolioKey}
+                    className={`py-4 space-y-3 ${needsGoal ? 'bg-[var(--yellow)] px-2' : ''}`}
+                  >
+                    <div className="flex items-start gap-3">
+                      <input
+                        type="checkbox"
+                        checked={p.selected}
+                        disabled={p.newTransactionsCount === 0}
+                        onChange={(e) => togglePortfolioSelection(p.portfolioKey, e.target.checked)}
+                        aria-label={`Include ${p.schemeName} folio ${p.folioNumber} mobile`}
+                        className="w-5 h-5 mt-0.5 accent-[var(--ink)] shrink-0"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="font-extrabold text-sm leading-snug">{p.schemeName}</div>
+                        <div className="font-mono text-[11px] mt-0.5">
+                          {p.fundHouse} · {p.folioNumber}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2 font-mono text-xs tabular-nums pt-2 border-t border-[var(--ink)]/25">
+                      <div>
+                        <span className="block text-[10px] uppercase">MARKET</span>
+                        <strong>{formatINR(p.marketValue, currencyFormat)}</strong>
+                      </div>
+                      <div>
+                        <span className="block text-[10px] uppercase">COST</span>
+                        <span>{formatINR(p.costValue, currencyFormat)}</span>
+                      </div>
+                      <div>
+                        <span className="block text-[10px] uppercase">TXNS</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPortfolioFilter(p.portfolioKey);
+                            setTxTableExpanded(true);
+                          }}
+                          className="font-extrabold underline text-left"
+                        >
+                          {p.inflowsCount}IN/{p.outflowsCount}OUT
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-12 gap-2">
+                      <select
+                        aria-label={`Asset type for ${p.schemeName} mobile`}
+                        value={p.fundType}
+                        onChange={(e) =>
+                          updatePortfolioFundType(p.portfolioKey, e.target.value as FundType)
+                        }
+                        className="col-span-4 poster-input px-2 py-2 font-mono text-xs uppercase"
+                      >
+                        {(['EQUITY', 'DEBT', 'LIQUID', 'FD', 'RD', 'EPF', 'PPF'] as FundType[]).map(
+                          (ft) => (
+                            <option key={ft} value={ft}>
+                              {ft}
+                            </option>
+                          )
+                        )}
+                      </select>
+                      <select
+                        aria-label={`Tag goal for ${p.schemeName} mobile`}
+                        value={p.assignedGoalId}
+                        disabled={!p.selected}
+                        onChange={(e) => {
+                          if (e.target.value === '__CREATE_NEW__') {
+                            setQuickGoalTargetPortfolioKey(p.portfolioKey);
+                            setShowQuickGoal(true);
+                            return;
+                          }
+                          assignPortfolioGoal(p.portfolioKey, e.target.value);
+                        }}
+                        className="col-span-8 poster-input px-2.5 py-2 text-xs font-mono"
+                      >
+                        <option value="">— SELECT GOAL —</option>
+                        {goals.map((g) => (
+                          <option key={g._id} value={g._id}>
+                            {g.name} ({g.targetYear})
+                          </option>
+                        ))}
+                        <option value="__CREATE_NEW__">+ CREATE NEW GOAL...</option>
+                      </select>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Desktop Table */}
+            <div className="hidden md:block overflow-x-auto border-t-[3px] border-[var(--ink)]">
               <table className="w-full text-left border-collapse text-xs min-w-[880px]">
                 <thead>
                   <tr className="border-b-[3px] border-[var(--ink)] font-mono uppercase">
@@ -926,7 +1023,7 @@ export function CamsImportView({
                             }
                             className="border-2 border-[var(--ink)] bg-[var(--paper)] px-2 py-1 font-mono text-xs uppercase"
                           >
-                            {(['EQUITY', 'DEBT', 'LIQUID', 'FD', 'EPF', 'PPF'] as FundType[]).map(
+                            {(['EQUITY', 'DEBT', 'LIQUID', 'FD', 'RD', 'EPF', 'PPF'] as FundType[]).map(
                               (ft) => (
                                 <option key={ft} value={ft}>
                                   {ft}
@@ -1054,8 +1151,90 @@ export function CamsImportView({
           </div>
 
           {txTableExpanded && (
-            <div className="overflow-x-auto max-h-[540px] border-t-[3px] border-[var(--ink)]">
-              <table className="w-full text-left border-collapse text-xs min-w-[900px]">
+            <>
+              {/* Mobile Card Layout for Transactions Preview */}
+              <div className="md:hidden border-t-[3px] border-[var(--ink)] divide-y-2 divide-[var(--ink)] max-h-[540px] overflow-y-auto">
+                {filteredRows.map((row) => (
+                  <div
+                    key={row.tempId}
+                    className={`py-3.5 space-y-2.5 font-mono text-xs ${
+                      row.isDuplicate || row.targetCollection === 'ignore' ? 'opacity-60' : ''
+                    }`}
+                  >
+                    <div className="flex items-start gap-2.5">
+                      <input
+                        type="checkbox"
+                        checked={row.selected}
+                        disabled={row.targetCollection === 'ignore'}
+                        onChange={(e) => updateRow(row.tempId, { selected: e.target.checked })}
+                        className="w-5 h-5 mt-0.5 accent-[var(--ink)] shrink-0"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-baseline justify-between gap-2">
+                          <span className="text-[11px] uppercase tabular-nums">{row.date}</span>
+                          <strong className="tabular-nums text-sm">
+                            {formatINR(row.amount, currencyFormat)}
+                          </strong>
+                        </div>
+                        <div className="font-sans font-extrabold text-sm leading-snug">
+                          {row.schemeName}
+                        </div>
+                        <div className="text-[10px] uppercase">
+                          {row.transactionType} · {row.units.toFixed(3)}U @ ₹{row.nav.toFixed(2)} ·{' '}
+                          {row.isDuplicate
+                            ? 'DUP SKIP'
+                            : row.targetCollection === 'ignore'
+                              ? 'INFO'
+                              : !row.suggestedGoalId
+                                ? 'NEEDS GOAL'
+                                : 'READY'}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <select
+                        aria-label="Route collection mobile"
+                        value={row.targetCollection}
+                        onChange={(e) => {
+                          const targetCollection = e.target.value as
+                            | 'investments'
+                            | 'redemptions'
+                            | 'ignore';
+                          updateRow(row.tempId, {
+                            targetCollection,
+                            selected: targetCollection !== 'ignore' && !row.isDuplicate,
+                          });
+                        }}
+                        className="poster-input px-2 py-1.5 font-mono text-xs"
+                      >
+                        <option value="investments">→ INVEST</option>
+                        <option value="redemptions">→ REDEEM</option>
+                        <option value="ignore">SKIP / INFO</option>
+                      </select>
+                      <select
+                        aria-label="Assign goal mobile"
+                        value={row.suggestedGoalId}
+                        onChange={(e) =>
+                          updateRow(row.tempId, { suggestedGoalId: e.target.value })
+                        }
+                        className="poster-input px-2 py-1.5 font-mono text-xs"
+                      >
+                        <option value="">— GOAL —</option>
+                        {goals.map((g) => (
+                          <option key={g._id} value={g._id}>
+                            {g.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Desktop Table */}
+              <div className="hidden md:block overflow-x-auto max-h-[540px] border-t-[3px] border-[var(--ink)]">
+                <table className="w-full text-left border-collapse text-xs min-w-[900px]">
                 <thead className="sticky top-0 z-10 bg-[var(--paper)]">
                   <tr className="border-b-[3px] border-[var(--ink)] font-mono uppercase">
                     <th className="py-3 pr-2 w-10">
@@ -1181,6 +1360,7 @@ export function CamsImportView({
                 </tbody>
               </table>
             </div>
+            </>
           )}
         </section>
       )}

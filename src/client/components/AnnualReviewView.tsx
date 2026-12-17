@@ -1173,7 +1173,98 @@ export function AnnualReviewView({
       <section className="poster-band bg-[var(--mint)] text-[var(--ink)]">
         <h2 className="poster-section-title mb-4">AUDIT SNAPSHOTS</h2>
 
-        <div className="overflow-x-auto border-t-[3px] border-[var(--ink)]">
+        {/* Mobile Card Layout for Audit Snapshots */}
+        <div className="md:hidden border-t-[3px] border-[var(--ink)] divide-y-2 divide-[var(--ink)]">
+          {snapshots.map((snap) => {
+            const isExpanded = expandedId === snap._id;
+            const alpha = snap.gainPercent - snap.benchmarkReturnPercent;
+            return (
+              <div key={snap._id} className="py-4 space-y-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setExpandedId(isExpanded ? null : snap._id)}
+                    className="flex items-center gap-2 text-left min-h-[44px] flex-1 min-w-0"
+                  >
+                    {isExpanded ? (
+                      <ChevronDown className="w-4 h-4 shrink-0" />
+                    ) : (
+                      <ChevronRight className="w-4 h-4 shrink-0" />
+                    )}
+                    <div className="min-w-0">
+                      <div className="font-extrabold text-sm truncate">{snap.label}</div>
+                      <div className="font-mono text-[11px]">{formatDateShort(snap.snapshotDate)}</div>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDelete(snap._id)}
+                    aria-label="Delete snapshot"
+                    className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center border-2 border-[var(--ink)] bg-[var(--paper)] hover:bg-[var(--vermilion)] shrink-0"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 font-mono text-xs tabular-nums pt-2 border-t border-[var(--ink)]/25">
+                  <div>
+                    <span className="block text-[10px] uppercase">VALUE</span>
+                    <strong>{formatINR(snap.currentValue, currencyFormat)}</strong>
+                  </div>
+                  <div className={snap.gains >= 0 ? 'text-[var(--gain)]' : 'text-[var(--loss)]'}>
+                    <span className="block text-[10px] uppercase text-[var(--ink)]">GAIN</span>
+                    <strong>{formatPercent(snap.gainPercent, 1)}</strong>
+                  </div>
+                  <div>
+                    <span className="block text-[10px] uppercase">FUNDING</span>
+                    <strong>{formatPercent(snap.goalFundingRatio, 1)}</strong>
+                  </div>
+                </div>
+                <div className="font-mono text-[11px] uppercase tabular-nums">
+                  BENCHMARK {formatPercent(snap.benchmarkReturnPercent, 2)} ·{' '}
+                  <span className={alpha >= 0 ? 'text-[var(--gain)]' : 'text-[var(--loss)]'}>
+                    {alpha >= 0 ? '▲ +' : '▼ '}
+                    {alpha.toFixed(2)}% ALPHA
+                  </span>
+                </div>
+
+                {isExpanded && (
+                  <div className="p-3 border-2 border-[var(--ink)] bg-[var(--paper)] space-y-2 text-xs">
+                    {snap.notes && (
+                      <p className="font-mono text-xs">
+                        <strong>NOTES:</strong> {snap.notes}
+                      </p>
+                    )}
+                    {snap.holdings.map((h, i) => (
+                      <div
+                        key={i}
+                        className="py-1.5 border-t border-[var(--ink)]/30 flex items-center justify-between gap-2 font-mono"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-sans font-extrabold truncate">{h.goalName}</div>
+                          <div className="text-[11px] truncate">{h.schemeName}</div>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <strong>{formatINR(h.currentValue, currencyFormat)}</strong>
+                          <div
+                            className={`text-[10px] ${
+                              h.gains >= 0 ? 'text-[var(--gain)]' : 'text-[var(--loss)]'
+                            }`}
+                          >
+                            {formatINR(h.gains, currencyFormat, { signed: true })}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Desktop Table Layout */}
+        <div className="hidden md:block overflow-x-auto border-t-[3px] border-[var(--ink)]">
           <table className="w-full text-left border-collapse text-xs min-w-[820px]">
             <thead>
               <tr className="border-b-[3px] border-[var(--ink)] font-mono uppercase">
@@ -1322,12 +1413,12 @@ export function AnnualReviewView({
       {/* Capture Snapshot Modal */}
       {showModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--ink)]/75 p-4"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[var(--ink)]/75 sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-label="Capture annual audit snapshot"
         >
-          <div className="w-full max-w-md border-[3px] border-[var(--ink)] bg-[var(--paper)] text-[var(--ink)]">
+          <div className="w-full max-w-md border-[3px] border-[var(--ink)] bg-[var(--paper)] text-[var(--ink)] max-h-[92vh] overflow-y-auto pb-safe">
             <div className="on-ink bg-[var(--ink)] text-[var(--paper)] px-5 py-4 flex items-center justify-between border-b-2 border-[var(--ink)]">
               <h3 className="poster-display text-xl uppercase">CAPTURE AUDIT SNAPSHOT</h3>
               <button
