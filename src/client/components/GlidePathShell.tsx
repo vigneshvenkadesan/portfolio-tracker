@@ -9,7 +9,9 @@ import {
   ClipboardCheck,
   Compass,
   FileUp,
+  Heart,
   Plus,
+  RefreshCw,
   Settings,
   Sparkles,
   Target,
@@ -35,7 +37,9 @@ import { GoalCheckView } from './GoalCheckView.tsx';
 import { GoalPlannerView } from './GoalPlannerView.tsx';
 import { SettingsView } from './SettingsView.tsx';
 import { SipManagementView } from './SipManagementView.tsx';
+import { ThanksView } from './ThanksView.tsx';
 import { TransactionsView } from './TransactionsView.tsx';
+import { useDelayedLoading, WorkspaceSkeleton } from '../loadingUX.tsx';
 
 type NavTab =
   | 'overview'
@@ -46,6 +50,7 @@ type NavTab =
   | 'transactions'
   | 'cams'
   | 'review'
+  | 'thanks'
   | 'settings';
 
 const TAB_TO_PATH: Record<NavTab, string> = {
@@ -57,6 +62,7 @@ const TAB_TO_PATH: Record<NavTab, string> = {
   cams: '/import',
   transactions: '/ledger',
   review: '/review',
+  thanks: '/thanks',
   settings: '/settings',
 };
 
@@ -69,6 +75,7 @@ function pathnameToTab(pathname: string | null): NavTab {
   if (pathname.startsWith('/import') || pathname.startsWith('/cams')) return 'cams';
   if (pathname.startsWith('/ledger') || pathname.startsWith('/transactions')) return 'transactions';
   if (pathname.startsWith('/review')) return 'review';
+  if (pathname.startsWith('/thanks')) return 'thanks';
   if (pathname.startsWith('/settings')) return 'settings';
   return 'overview';
 }
@@ -87,6 +94,7 @@ const NAV_ITEMS: Array<{
   { id: 'cams', label: 'Import', mobileLabel: 'Import', icon: FileUp },
   { id: 'transactions', label: 'Ledger', mobileLabel: 'Ledger', icon: ArrowLeftRight },
   { id: 'review', label: 'Review', mobileLabel: 'Review', icon: CalendarCheck },
+  { id: 'thanks', label: 'Thanks', mobileLabel: 'Thanks', icon: Heart },
   { id: 'settings', label: 'Settings', mobileLabel: 'Settings', icon: Settings },
 ];
 
@@ -99,6 +107,7 @@ const MOBILE_TABS: NavTab[] = [
   'cams',
   'transactions',
   'review',
+  'thanks',
 ];
 
 export function GlidePathShell() {
@@ -121,6 +130,8 @@ export function GlidePathShell() {
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const showSkeleton = useDelayedLoading(loading, 300);
+  const showSlowNotice = useDelayedLoading(loading, 8000);
 
   const navigateTab = useCallback(
     (tab: NavTab) => {
@@ -276,18 +287,11 @@ export function GlidePathShell() {
       {/* Main Edge-to-Edge Poster Workspace */}
       <main className="flex-1 w-full pb-20 md:pb-0">
         {loading ? (
-          <div className="w-full">
-            <div className="poster-band bg-[var(--vermilion)]">
-              <div className="h-6 w-40 bg-[var(--ink)]/20 mb-4" />
-              <div className="h-24 w-3/4 bg-[var(--ink)]/20" />
-            </div>
-            <div className="poster-band bg-[var(--ink)]">
-              <div className="h-64 w-full bg-[var(--paper)]/10" />
-            </div>
-            <div className="poster-band bg-[var(--mint)]">
-              <div className="h-48 w-full bg-[var(--ink)]/10" />
-            </div>
-          </div>
+          showSkeleton ? (
+            <WorkspaceSkeleton slowNotice={showSlowNotice} onRetry={fetchAll} />
+          ) : (
+            <div className="min-h-[60vh] bg-[var(--paper)]" aria-busy="true" />
+          )
         ) : error || !dashboard || !settings ? (
           <div className="poster-band bg-[var(--yellow)] text-[var(--ink)]">
             <h1 className="poster-section-title">CONNECTION ERROR</h1>
@@ -297,9 +301,10 @@ export function GlidePathShell() {
             <button
               type="button"
               onClick={fetchAll}
-              className="mt-4 poster-btn-primary px-6 text-sm uppercase"
+              className="mt-4 poster-btn-primary inline-flex items-center gap-2 px-6 text-sm uppercase"
             >
-              Retry
+              <RefreshCw className="w-4 h-4" />
+              RETRY
             </button>
           </div>
         ) : (
@@ -413,6 +418,13 @@ export function GlidePathShell() {
               />
             )}
 
+            {activeTab === 'thanks' && (
+              <ThanksView
+                onNavigateOverview={() => navigateTab('overview')}
+                onNavigateGoals={() => navigateTab('goals')}
+              />
+            )}
+
             {activeTab === 'settings' && (
               <SettingsView
                 settings={settings}
@@ -431,7 +443,7 @@ export function GlidePathShell() {
         aria-label="Mobile navigation"
         className="on-ink md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[var(--ink)] text-[var(--paper)] border-t-[3px] border-[var(--ink)] pb-safe"
       >
-        <div className="grid grid-cols-8 h-16 items-stretch">
+        <div className="grid grid-cols-9 h-16 items-stretch">
           {MOBILE_TABS.map((tabId) => {
             const item = NAV_ITEMS.find((n) => n.id === tabId)!;
             const Icon = item.icon;

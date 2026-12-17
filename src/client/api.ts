@@ -1,3 +1,9 @@
+import {
+  CAMS_PDF_TIMEOUT_MS,
+  CAMS_TEXT_TIMEOUT_MS,
+  combineAbortSignals,
+  DEFAULT_REQUEST_TIMEOUT_MS,
+} from '../shared/loadingHelpers.ts';
 import type {
   CamsExtractionResponse,
   DashboardSummary,
@@ -16,26 +22,43 @@ import type {
   UserSettingsDoc,
 } from '../shared/types.ts';
 
-async function request<T>(url: string, options?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
-    cache: 'no-store',
-    ...options,
-    headers: {
-      ...(options?.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
-      ...(options?.headers ?? {}),
-    },
-  });
-  if (!res.ok) {
-    let message = `Request failed (${res.status})`;
-    try {
-      const errBody = await res.json();
-      if (errBody?.error) message = String(errBody.error);
-    } catch {
-      // ignore json parse failure
+interface ApiRequestOptions extends RequestInit {
+  timeoutMs?: number;
+}
+
+async function request<T>(url: string, options?: ApiRequestOptions): Promise<T> {
+  const { timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS, signal: callerSignal, ...fetchOpts } =
+    options ?? {};
+  const timeoutSignal =
+    typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal
+      ? AbortSignal.timeout(timeoutMs)
+      : undefined;
+  const { signal, cleanup } = combineAbortSignals(callerSignal, timeoutSignal);
+
+  try {
+    const res = await fetch(url, {
+      cache: 'no-store',
+      ...fetchOpts,
+      signal,
+      headers: {
+        ...(fetchOpts.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
+        ...(fetchOpts.headers ?? {}),
+      },
+    });
+    if (!res.ok) {
+      let message = `Request failed (${res.status})`;
+      try {
+        const errBody = await res.json();
+        if (errBody?.error) message = String(errBody.error);
+      } catch {
+        // ignore json parse failure
+      }
+      throw new Error(message);
     }
-    throw new Error(message);
+    return (await res.json()) as T;
+  } finally {
+    cleanup();
   }
-  return (await res.json()) as T;
 }
 
 export interface SettingsResponse extends UserSettingsDoc {
@@ -44,7 +67,7 @@ export interface SettingsResponse extends UserSettingsDoc {
 }
 
 export const api = {
-  getDashboard: () => request<DashboardSummary>('/api/dashboard'),
+  getDashboard: (signal?: AbortSignal) => request<DashboardSummary>('/api/dashboard', { signal }),
 
   listGoals: () => request<GoalDoc[]>('/api/goals'),
   createGoal: (payload: Partial<GoalDoc>) =>
@@ -178,17 +201,19 @@ export const api = {
     }),
 
   getCamsSample: () => request<{ sampleText: string }>('/api/cams/sample'),
-  extractCamsPdf: (formData: FormData) =>
+  extractCamsPdf: (formData: FormData, signal?: AbortSignal) =>
     request<CamsExtractionResponse>('/api/cams/extract', {
       method: 'POST',
       body: formData,
-      signal: typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal ? AbortSignal.timeout(180000) : undefined,
+      timeoutMs: CAMS_PDF_TIMEOUT_MS,
+      signal,
     }),
-  extractCamsText: (statementText: string, model: string) =>
+  extractCamsText: (statementText: string, model: string, signal?: AbortSignal) =>
     request<CamsExtractionResponse>('/api/cams/extract', {
       method: 'POST',
       body: JSON.stringify({ statementText, model }),
-      signal: typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal ? AbortSignal.timeout(90000) : undefined,
+      timeoutMs: CAMS_TEXT_TIMEOUT_MS,
+      signal,
     }),
   importCamsRows: (payload: {
     rows: Array<{

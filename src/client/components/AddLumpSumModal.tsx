@@ -19,6 +19,7 @@ import type {
   InvestmentDoc,
 } from '../../shared/types.ts';
 import { api } from '../api.ts';
+import { ActionButtonContent, useSubmitLock } from '../loadingUX.tsx';
 
 interface AddLumpSumModalProps {
   open: boolean;
@@ -122,6 +123,7 @@ export function AddLumpSumModal({
   const [customizeSip, setCustomizeSip] = useState(false);
   const [customMonthlySip, setCustomMonthlySip] = useState('');
   const [saving, setSaving] = useState(false);
+  const { isLocked: submitLocked, runLocked: runSaveLocked } = useSubmitLock();
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -397,76 +399,78 @@ export function AddLumpSumModal({
       ? Number((matchedExisting.remainingUnits + resolvedUnits).toFixed(4))
       : resolvedUnits;
 
-    setSaving(true);
-    try {
-      await api.importCamsRows({
-        rows: [
-          {
-            date,
-            goalId,
-            fundHouse: resolvedAmc,
-            fundType: resolvedFundType,
-            category: resolvedCategory,
-            schemeName: trimmedFund,
-            folioNumber: resolvedFolio,
-            isin: matchedExisting?.isin ?? '',
-            transactionType: 'PURCHASE',
-            targetCollection: 'investments',
-            amount: Number(numAmount.toFixed(2)),
-            units: resolvedUnits,
-            nav: Number(resolvedPurchaseNav.toFixed(4)),
-            description:
-              notes.trim() ||
-              activeDebtPreset?.defaultDescription ||
-              `Lump Sum ${assetCategory} Portfolio Addition`,
-          },
-        ],
-        portfolios: [
-          {
-            goalId,
-            fundHouse: resolvedAmc,
-            fundType: resolvedFundType,
-            category: resolvedCategory,
-            schemeName: trimmedFund,
-            folioNumber: resolvedFolio,
-            isin: matchedExisting?.isin ?? '',
-            latestNav: Number(resolvedLatestNav.toFixed(4)),
-            closingUnits: resolvedClosingUnits,
-            marketValue: resolvedMarketValue,
-          },
-        ],
-        rememberMappings: true,
-      });
+    await runSaveLocked(async () => {
+      setSaving(true);
+      try {
+        await api.importCamsRows({
+          rows: [
+            {
+              date,
+              goalId,
+              fundHouse: resolvedAmc,
+              fundType: resolvedFundType,
+              category: resolvedCategory,
+              schemeName: trimmedFund,
+              folioNumber: resolvedFolio,
+              isin: matchedExisting?.isin ?? '',
+              transactionType: 'PURCHASE',
+              targetCollection: 'investments',
+              amount: Number(numAmount.toFixed(2)),
+              units: resolvedUnits,
+              nav: Number(resolvedPurchaseNav.toFixed(4)),
+              description:
+                notes.trim() ||
+                activeDebtPreset?.defaultDescription ||
+                `Lump Sum ${assetCategory} Portfolio Addition`,
+            },
+          ],
+          portfolios: [
+            {
+              goalId,
+              fundHouse: resolvedAmc,
+              fundType: resolvedFundType,
+              category: resolvedCategory,
+              schemeName: trimmedFund,
+              folioNumber: resolvedFolio,
+              isin: matchedExisting?.isin ?? '',
+              latestNav: Number(resolvedLatestNav.toFixed(4)),
+              closingUnits: resolvedClosingUnits,
+              marketValue: resolvedMarketValue,
+            },
+          ],
+          rememberMappings: true,
+        });
 
-      if (customizeSip && sipPreview) {
-        const nextSipValue = Math.max(0, Math.round(sipPreview.parsedCustomSip));
-        try {
-          await api.modifyGoalSip(goalId, {
-            action: 'MODIFY',
-            newMonthlySip: nextSipValue,
-            effectiveDate: sipPreview.effectiveDate,
-            applyForwardYears: true,
-            reason: `Customised monthly SIP after ₹${Math.round(numAmount).toLocaleString('en-IN')} lump sum addition`,
-            strategyChosen: 'CUSTOM',
-          });
-        } catch (sipErr) {
-          await onImported();
-          setError(
-            sipErr instanceof Error
-              ? `Lump sum was saved, but updating the SIP failed: ${sipErr.message}`
-              : 'Lump sum was saved, but updating the monthly SIP failed.'
-          );
-          return;
+        if (customizeSip && sipPreview) {
+          const nextSipValue = Math.max(0, Math.round(sipPreview.parsedCustomSip));
+          try {
+            await api.modifyGoalSip(goalId, {
+              action: 'MODIFY',
+              newMonthlySip: nextSipValue,
+              effectiveDate: sipPreview.effectiveDate,
+              applyForwardYears: true,
+              reason: `Customised monthly SIP after ₹${Math.round(numAmount).toLocaleString('en-IN')} lump sum addition`,
+              strategyChosen: 'CUSTOM',
+            });
+          } catch (sipErr) {
+            await onImported();
+            setError(
+              sipErr instanceof Error
+                ? `Lump sum was saved, but updating the SIP failed: ${sipErr.message}`
+                : 'Lump sum was saved, but updating the monthly SIP failed.'
+            );
+            return;
+          }
         }
-      }
 
-      await onImported();
-      onClose();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to save lump sum investment');
-    } finally {
-      setSaving(false);
-    }
+        await onImported();
+        onClose();
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Unable to save lump sum investment');
+      } finally {
+        setSaving(false);
+      }
+    });
   };
 
   const subCatOptions = assetCategory === 'EQUITY' ? EQUITY_SUBCATEGORIES : DEBT_SUBCATEGORIES;
@@ -853,17 +857,15 @@ export function AddLumpSumModal({
             </button>
             <button
               type="submit"
-              disabled={saving}
+              disabled={saving || submitLocked}
               className="poster-btn-primary inline-flex items-center gap-1.5 px-5 text-xs uppercase"
             >
-              {saving ? (
-                'IMPORTING...'
-              ) : (
-                <>
-                  <Check className="w-4 h-4 stroke-[3]" />
-                  {customizeSip ? 'IMPORT LUMP SUM & UPDATE SIP' : 'IMPORT LUMP SUM TO GOAL'}
-                </>
-              )}
+              <ActionButtonContent
+                busy={saving || submitLocked}
+                idleLabel={customizeSip ? 'IMPORT LUMP SUM & UPDATE SIP' : 'IMPORT LUMP SUM TO GOAL'}
+                busyLabel="IMPORTING..."
+                idleIcon={<Check className="w-4 h-4 stroke-[3]" />}
+              />
             </button>
           </div>
         </form>

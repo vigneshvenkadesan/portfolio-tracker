@@ -29,6 +29,7 @@ import type {
   SipScheduleDoc,
 } from '../../shared/types.ts';
 import { api } from '../api.ts';
+import { ActionButtonContent, useSubmitLock } from '../loadingUX.tsx';
 import { GoalIllustration, getGoalMotifKind } from './GoalVisuals.tsx';
 
 interface GoalCheckViewProps {
@@ -91,6 +92,7 @@ export function GoalCheckView({
   const [nextYearSipInput, setNextYearSipInput] = useState<string>('');
   const [nextYearEqPctInput, setNextYearEqPctInput] = useState<string>('');
   const [saving, setSaving] = useState(false);
+  const { isLocked: saveLocked, runLocked: runSaveLocked } = useSubmitLock();
   const [pausingScheduleId, setPausingScheduleId] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -236,102 +238,104 @@ export function GoalCheckView({
     };
   }, [activeGoal, checkResult, investments, parsedNextSip, parsedNextEqPct, parsedNextDtPct]);
 
-  const handleSaveBenchmarksOnly = async () => {
-    if (!activeGoal || !checkResult) return;
-    setSaving(true);
-    setStatusMessage(null);
-    setErrorMessage(null);
-    try {
-      const cleanedOverrides: Record<string, number> = {};
-      for (const [k, v] of Object.entries(fundOverrides)) {
-        if (v !== null && v !== undefined && Number.isFinite(Number(v))) {
-          cleanedOverrides[k] = Number(v);
+  const handleSaveBenchmarksOnly = () =>
+    runSaveLocked(async () => {
+      if (!activeGoal || !checkResult) return;
+      setSaving(true);
+      setStatusMessage(null);
+      setErrorMessage(null);
+      try {
+        const cleanedOverrides: Record<string, number> = {};
+        for (const [k, v] of Object.entries(fundOverrides)) {
+          if (v !== null && v !== undefined && Number.isFinite(Number(v))) {
+            cleanedOverrides[k] = Number(v);
+          }
         }
+        const nextGlide = activeGoal.glidePath.map((entry) =>
+          entry.year === checkYear
+            ? {
+                ...entry,
+                actualEquityBenchmarkPercent: parsedEqBench,
+                actualDebtBenchmarkPercent: parsedDtBench,
+                fundReturnOverrides:
+                  Object.keys(cleanedOverrides).length > 0 ? cleanedOverrides : null,
+              }
+            : entry
+        );
+        await api.updateGoal(activeGoal._id, { glidePath: nextGlide });
+        await onRefresh();
+        setStatusMessage(
+          `SAVED ${checkYear} BENCHMARKS (${parsedEqBench}% EQ / ${parsedDtBench}% DT) FOR ${activeGoal.name.toUpperCase()}.`
+        );
+      } catch (err) {
+        setErrorMessage(err instanceof Error ? err.message : 'Unable to save benchmarks.');
+      } finally {
+        setSaving(false);
       }
-      const nextGlide = activeGoal.glidePath.map((entry) =>
-        entry.year === checkYear
-          ? {
+    });
+
+  const handleApplyNextYearFix = () =>
+    runSaveLocked(async () => {
+      if (!activeGoal || !checkResult) return;
+      setSaving(true);
+      setStatusMessage(null);
+      setErrorMessage(null);
+      try {
+        const cleanedOverrides: Record<string, number> = {};
+        for (const [k, v] of Object.entries(fundOverrides)) {
+          if (v !== null && v !== undefined && Number.isFinite(Number(v))) {
+            cleanedOverrides[k] = Number(v);
+          }
+        }
+
+        const updatedGlide = activeGoal.glidePath.map((entry) => {
+          if (entry.year === checkYear) {
+            return {
               ...entry,
               actualEquityBenchmarkPercent: parsedEqBench,
               actualDebtBenchmarkPercent: parsedDtBench,
               fundReturnOverrides:
                 Object.keys(cleanedOverrides).length > 0 ? cleanedOverrides : null,
-            }
-          : entry
-      );
-      await api.updateGoal(activeGoal._id, { glidePath: nextGlide });
-      await onRefresh();
-      setStatusMessage(
-        `SAVED ${checkYear} BENCHMARKS (${parsedEqBench}% EQ / ${parsedDtBench}% DT) FOR ${activeGoal.name.toUpperCase()}.`
-      );
-    } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'Unable to save benchmarks.');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleApplyNextYearFix = async () => {
-    if (!activeGoal || !checkResult) return;
-    setSaving(true);
-    setStatusMessage(null);
-    setErrorMessage(null);
-    try {
-      const cleanedOverrides: Record<string, number> = {};
-      for (const [k, v] of Object.entries(fundOverrides)) {
-        if (v !== null && v !== undefined && Number.isFinite(Number(v))) {
-          cleanedOverrides[k] = Number(v);
-        }
-      }
-
-      const updatedGlide = activeGoal.glidePath.map((entry) => {
-        if (entry.year === checkYear) {
-          return {
-            ...entry,
-            actualEquityBenchmarkPercent: parsedEqBench,
-            actualDebtBenchmarkPercent: parsedDtBench,
-            fundReturnOverrides:
-              Object.keys(cleanedOverrides).length > 0 ? cleanedOverrides : null,
-          };
-        }
-        if (entry.year === checkResult.nextYear) {
-          return {
-            ...entry,
-            equityPercent: parsedNextEqPct,
-            debtPercent: parsedNextDtPct,
-          };
-        }
-        return entry;
-      });
-
-      await api.updateGoal(activeGoal._id, { glidePath: updatedGlide });
-
-      const sipChanged =
-        checkResult.hasNextYearInPlan &&
-        parsedNextSip !== checkResult.nextYearCurrentSip;
-      if (checkResult.hasNextYearInPlan) {
-        await api.modifyGoalSip(activeGoal._id, {
-          action: 'MODIFY',
-          newMonthlySip: parsedNextSip,
-          effectiveDate: checkResult.nextYearStartDate,
-          applyForwardYears: true,
-          strategyChosen: 'MAINTAIN_DATE',
-          reason: `${checkYear} Yearly Plan Check (${parsedEqBench}% Eq / ${parsedDtBench}% Dt benchmark) — Fixed ${checkResult.nextYear} SIP to ${formatINR(parsedNextSip, 'FULL')}/mo (${parsedNextEqPct}/${parsedNextDtPct} Eq/Debt)`,
+            };
+          }
+          if (entry.year === checkResult.nextYear) {
+            return {
+              ...entry,
+              equityPercent: parsedNextEqPct,
+              debtPercent: parsedNextDtPct,
+            };
+          }
+          return entry;
         });
-      }
 
-      await onRefresh();
-      setStatusMessage(
-        sipChanged || checkResult.hasNextYearInPlan
-          ? `FIXED ${checkResult.nextYear} PLAN: ${formatINR(parsedNextSip, 'FULL')}/MO (${parsedNextEqPct}% EQ / ${parsedNextDtPct}% DT) & SAVED ${checkYear} BENCHMARKS.`
-          : `SAVED ${checkYear} YEARLY CHECK & BENCHMARKS.`
-      );
-    } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'Unable to apply next-year fix.');
-    } finally {
-      setSaving(false);
-    }
-  };
+        await api.updateGoal(activeGoal._id, { glidePath: updatedGlide });
+
+        const sipChanged =
+          checkResult.hasNextYearInPlan &&
+          parsedNextSip !== checkResult.nextYearCurrentSip;
+        if (checkResult.hasNextYearInPlan) {
+          await api.modifyGoalSip(activeGoal._id, {
+            action: 'MODIFY',
+            newMonthlySip: parsedNextSip,
+            effectiveDate: checkResult.nextYearStartDate,
+            applyForwardYears: true,
+            strategyChosen: 'MAINTAIN_DATE',
+            reason: `${checkYear} Yearly Plan Check (${parsedEqBench}% Eq / ${parsedDtBench}% Dt benchmark) — Fixed ${checkResult.nextYear} SIP to ${formatINR(parsedNextSip, 'FULL')}/mo (${parsedNextEqPct}/${parsedNextDtPct} Eq/Debt)`,
+          });
+        }
+
+        await onRefresh();
+        setStatusMessage(
+          sipChanged || checkResult.hasNextYearInPlan
+            ? `FIXED ${checkResult.nextYear} PLAN: ${formatINR(parsedNextSip, 'FULL')}/MO (${parsedNextEqPct}% EQ / ${parsedNextDtPct}% DT) & SAVED ${checkYear} BENCHMARKS.`
+            : `SAVED ${checkYear} YEARLY CHECK & BENCHMARKS.`
+        );
+      } catch (err) {
+        setErrorMessage(err instanceof Error ? err.message : 'Unable to apply next-year fix.');
+      } finally {
+        setSaving(false);
+      }
+    });
 
   const handlePauseLaggingSip = async (scheduleId: string, schemeName: string) => {
     setPausingScheduleId(scheduleId);
@@ -582,12 +586,16 @@ export function GoalCheckView({
 
             <button
               type="button"
-              disabled={saving}
+              disabled={saving || saveLocked}
               onClick={handleSaveBenchmarksOnly}
               className="poster-btn-secondary inline-flex items-center gap-1.5 px-4 text-xs uppercase whitespace-nowrap"
             >
-              <Save className="w-3.5 h-3.5" />
-              SAVE BENCHMARKS
+              <ActionButtonContent
+                busy={saving || saveLocked}
+                idleLabel="SAVE BENCHMARKS"
+                busyLabel="SAVING..."
+                idleIcon={<Save className="w-3.5 h-3.5" />}
+              />
             </button>
           </div>
         </div>
@@ -792,11 +800,15 @@ export function GoalCheckView({
             </span>
             <button
               type="button"
-              disabled={saving}
+              disabled={saving || saveLocked}
               onClick={handleSaveBenchmarksOnly}
-              className="poster-btn-primary px-4 text-xs uppercase"
+              className="poster-btn-primary inline-flex items-center gap-1.5 px-4 text-xs uppercase"
             >
-              SAVE {checkYear} BENCHMARK CHECK
+              <ActionButtonContent
+                busy={saving || saveLocked}
+                idleLabel={`SAVE ${checkYear} BENCHMARK CHECK`}
+                busyLabel="SAVING..."
+              />
             </button>
           </div>
         ) : (
@@ -913,12 +925,16 @@ export function GoalCheckView({
 
                 <button
                   type="button"
-                  disabled={saving}
+                  disabled={saving || saveLocked}
                   onClick={handleApplyNextYearFix}
                   className="poster-btn-primary inline-flex items-center gap-2 px-5 text-xs sm:text-sm uppercase whitespace-nowrap"
                 >
-                  <Check className="w-4 h-4 stroke-[3]" />
-                  {saving ? 'SAVING FIX...' : `FIX IN ${checkResult.nextYear} & SAVE`}
+                  <ActionButtonContent
+                    busy={saving || saveLocked}
+                    idleLabel={`FIX IN ${checkResult.nextYear} & SAVE`}
+                    busyLabel="SAVING FIX..."
+                    idleIcon={<Check className="w-4 h-4 stroke-[3]" />}
+                  />
                 </button>
               </div>
             </div>

@@ -39,6 +39,7 @@ import type {
   TransactionExecutionStatus,
 } from '../../shared/types.ts';
 import { api } from '../api.ts';
+import { ActionButtonContent, useSubmitLock } from '../loadingUX.tsx';
 import { SipModifyModal } from './SipModifyModal.tsx';
 
 interface SipManagementViewProps {
@@ -92,6 +93,7 @@ export function SipManagementView({
   );
   const [runAsOfDate, setRunAsOfDate] = useState(todayIso);
   const [runningScheduler, setRunningScheduler] = useState(false);
+  const { isLocked: schedulerLocked, runLocked: runSchedulerLocked } = useSubmitLock();
   const [bannerMessage, setBannerMessage] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -519,23 +521,24 @@ export function SipManagementView({
     }
   };
 
-  const handleRunScheduler = async () => {
-    setRunningScheduler(true);
-    setBannerMessage(null);
-    try {
-      const res = await api.runDueSipSchedules(runAsOfDate);
-      setBannerMessage(
-        res.generatedCount > 0
-          ? `Generated ${res.generatedCount} PENDING SIP ${res.generatedCount === 1 ? 'entry' : 'entries'} up to ${formatDateShort(res.asOfDate)} (idempotent · awaiting execution confirmation).`
-          : `All due SIP schedules up to ${formatDateShort(res.asOfDate)} are already up to date (0 duplicates).`
-      );
-      await onRefresh();
-    } catch (err) {
-      setBannerMessage(err instanceof Error ? err.message : 'Failed to run SIP scheduler');
-    } finally {
-      setRunningScheduler(false);
-    }
-  };
+  const handleRunScheduler = () =>
+    runSchedulerLocked(async () => {
+      setRunningScheduler(true);
+      setBannerMessage(null);
+      try {
+        const res = await api.runDueSipSchedules(runAsOfDate);
+        setBannerMessage(
+          res.generatedCount > 0
+            ? `Generated ${res.generatedCount} PENDING SIP ${res.generatedCount === 1 ? 'entry' : 'entries'} up to ${formatDateShort(res.asOfDate)} (idempotent · awaiting execution confirmation).`
+            : `All due SIP schedules up to ${formatDateShort(res.asOfDate)} are already up to date (0 duplicates).`
+        );
+        await onRefresh();
+      } catch (err) {
+        setBannerMessage(err instanceof Error ? err.message : 'Failed to run SIP scheduler');
+      } finally {
+        setRunningScheduler(false);
+      }
+    });
 
   const openConfirmModal = (entry: InvestmentDoc) => {
     setConfirmTx(entry);
@@ -639,12 +642,16 @@ export function SipManagementView({
               />
               <button
                 type="button"
-                disabled={runningScheduler}
+                disabled={runningScheduler || schedulerLocked}
                 onClick={handleRunScheduler}
                 className="poster-btn-ink inline-flex items-center gap-1.5 px-3.5 text-xs uppercase border-0 border-l-2 border-[var(--ink)] whitespace-nowrap"
               >
-                <RefreshCw className={`w-3.5 h-3.5 ${runningScheduler ? 'animate-spin' : ''}`} />
-                {runningScheduler ? 'RUNNING...' : 'RUN DUE SIPS'}
+                <ActionButtonContent
+                  busy={runningScheduler || schedulerLocked}
+                  idleLabel="RUN DUE SIPS"
+                  busyLabel="RUNNING..."
+                  idleIcon={<RefreshCw className="w-3.5 h-3.5" />}
+                />
               </button>
             </div>
             <button

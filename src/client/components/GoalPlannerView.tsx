@@ -72,6 +72,7 @@ import {
   type GoalStatusKey,
 } from './GoalVisuals.tsx';
 import { SipModifyModal } from './SipModifyModal.tsx';
+import { ActionButtonContent, useSubmitLock } from '../loadingUX.tsx';
 
 interface GoalPlannerViewProps {
   goals: GoalDoc[];
@@ -115,6 +116,7 @@ export function GoalPlannerView({
   const [draftGoal, setDraftGoal] = useState<GoalDoc | null>(activeGoal);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [saving, setSaving] = useState(false);
+  const { isLocked: saveLocked, runLocked: runSaveLocked } = useSubmitLock();
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
 
   const [chartMode, setChartMode] = useState<JourneyChartMode>('TARGET_VS_PROJECTED');
@@ -128,6 +130,7 @@ export function GoalPlannerView({
   const [showSheetWorkbook, setShowSheetWorkbook] = useState(true);
   const [sheetTab, setSheetTab] = useState<SheetTab>('CALCULATOR');
   const [applyingSipRebalance, setApplyingSipRebalance] = useState(false);
+  const { isLocked: sipRebalanceLocked, runLocked: runSipRebalanceLocked } = useSubmitLock();
   const [sipRebalanceMessage, setSipRebalanceMessage] = useState<string | null>(null);
 
   useEffect(() => {
@@ -565,19 +568,24 @@ export function GoalPlannerView({
     }
   };
 
-  const handleSaveGoal = async () => {
-    if (!draftGoal) return;
-    setSaving(true);
-    setSaveMessage(null);
-    try {
-      await api.updateGoal(draftGoal._id, draftGoal);
-      setHasUnsavedChanges(false);
-      setSaveMessage('Saved');
-      await onRefresh();
-    } finally {
-      setSaving(false);
-    }
-  };
+  const handleSaveGoal = () =>
+    runSaveLocked(async () => {
+      if (!draftGoal) return;
+      setSaving(true);
+      setSaveMessage(null);
+      try {
+        await api.updateGoal(draftGoal._id, draftGoal);
+        setHasUnsavedChanges(false);
+        setSaveMessage('Saved');
+        await onRefresh();
+      } catch (err) {
+        setSaveMessage(
+          err instanceof Error ? `Save failed: ${err.message}` : 'Unable to save goal changes'
+        );
+      } finally {
+        setSaving(false);
+      }
+    });
 
   const handleResetChanges = () => {
     if (!activeGoal) return;
@@ -893,12 +901,16 @@ export function GoalPlannerView({
             </button>
             <button
               type="button"
-              disabled={!hasUnsavedChanges || saving}
+              disabled={!hasUnsavedChanges || saving || saveLocked}
               onClick={handleSaveGoal}
               className="poster-btn-primary inline-flex items-center gap-1.5 px-4 text-xs uppercase whitespace-nowrap"
             >
-              <Save className="w-3.5 h-3.5" />
-              {saving ? 'SAVING...' : 'SAVE PLAN'}
+              <ActionButtonContent
+                busy={saving || saveLocked}
+                idleLabel="SAVE PLAN"
+                busyLabel="SAVING..."
+                idleIcon={<Save className="w-3.5 h-3.5" />}
+              />
             </button>
             <button
               type="button"
@@ -2926,15 +2938,19 @@ export function GoalPlannerView({
                 sipAlignment.scheduleRows.length > 0 && (
                   <button
                     type="button"
-                    disabled={applyingSipRebalance}
-                    onClick={handleApplySipRebalance}
-                    className="poster-btn-primary px-4 text-xs uppercase whitespace-nowrap"
+                    disabled={applyingSipRebalance || sipRebalanceLocked}
+                    onClick={() => runSipRebalanceLocked(handleApplySipRebalance)}
+                    className="poster-btn-primary inline-flex items-center gap-1.5 px-4 text-xs uppercase whitespace-nowrap"
                   >
-                    {applyingSipRebalance
-                      ? 'APPLYING SPLIT...'
-                      : sipAlignment.missingAssetLeg
-                        ? `APPLY SPLIT & ADD ${sipAlignment.missingAssetLeg} SIP`
-                        : 'APPLY REBALANCED SPLIT TO SIPS'}
+                    <ActionButtonContent
+                      busy={applyingSipRebalance || sipRebalanceLocked}
+                      idleLabel={
+                        sipAlignment.missingAssetLeg
+                          ? `APPLY SPLIT & ADD ${sipAlignment.missingAssetLeg} SIP`
+                          : 'APPLY REBALANCED SPLIT TO SIPS'
+                      }
+                      busyLabel="APPLYING SPLIT..."
+                    />
                   </button>
                 )}
             </div>

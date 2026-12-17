@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Download, FileSpreadsheet, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import type { CurrencyFormat, FolioGoalMappingDoc, GoalDoc } from '../../shared/types.ts';
 import { api, type SettingsResponse } from '../api.ts';
+import { ActionButtonContent, useSubmitLock } from '../loadingUX.tsx';
 
 interface SettingsViewProps {
   settings: SettingsResponse;
@@ -23,6 +24,7 @@ export function SettingsView({
   const [isin, setIsin] = useState('');
   const [defaultGoalId, setDefaultGoalId] = useState(goals[0]?._id ?? '');
   const [resetting, setResetting] = useState(false);
+  const { isLocked: resetLocked, runLocked: runResetLocked } = useSubmitLock();
 
   useEffect(() => {
     setDefaultGoalId((prev) =>
@@ -53,15 +55,16 @@ export function SettingsView({
     await onRefresh();
   };
 
-  const handleResetSeed = async () => {
-    setResetting(true);
-    try {
-      await api.resetSeedData();
-      await onRefresh();
-    } finally {
-      setResetting(false);
-    }
-  };
+  const handleResetSeed = () =>
+    runResetLocked(async () => {
+      setResetting(true);
+      try {
+        await api.resetSeedData();
+        await onRefresh();
+      } finally {
+        setResetting(false);
+      }
+    });
 
   return (
     <div className="w-full">
@@ -182,12 +185,16 @@ export function SettingsView({
             </div>
             <button
               type="button"
-              disabled={resetting}
+              disabled={resetting || resetLocked}
               onClick={handleResetSeed}
               className="poster-btn-ink inline-flex items-center gap-1.5 px-4 text-xs uppercase whitespace-nowrap shrink-0"
             >
-              <RotateCcw className="w-3.5 h-3.5" />
-              {resetting ? 'CLEARING...' : 'CLEAR ALL'}
+              <ActionButtonContent
+                busy={resetting || resetLocked}
+                idleLabel="CLEAR ALL"
+                busyLabel="CLEARING..."
+                idleIcon={<RotateCcw className="w-3.5 h-3.5" />}
+              />
             </button>
           </div>
         </div>

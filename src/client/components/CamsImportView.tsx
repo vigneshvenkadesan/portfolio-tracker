@@ -1,17 +1,18 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronDown,
   ChevronUp,
   FileSpreadsheet,
   FileText,
   FolderPlus,
-  Loader2,
   Lock,
+  RefreshCw,
   Sparkles,
   Tag,
   Upload,
   X,
 } from 'lucide-react';
+import { CAMS_EXTRACTION_STAGES, classifyRequestError } from '../../shared/loadingHelpers.ts';
 import { formatDateShort, formatINR } from '../../shared/formatters.ts';
 import type {
   CamsExtractionResponse,
@@ -23,6 +24,12 @@ import type {
   GoalType,
 } from '../../shared/types.ts';
 import { api } from '../api.ts';
+import {
+  ActionButtonContent,
+  MultiStepProgressPanel,
+  useDelayedLoading,
+  useSubmitLock,
+} from '../loadingUX.tsx';
 
 interface CamsImportViewProps {
   goals: GoalDoc[];
@@ -45,7 +52,13 @@ export function CamsImportView({
   const [isDragging, setIsDragging] = useState(false);
 
   const [extracting, setExtracting] = useState(false);
+  const [extractElapsedMs, setExtractElapsedMs] = useState(0);
+  const [cancelNotice, setCancelNotice] = useState<string | null>(null);
+  const [canRetryFastModel, setCanRetryFastModel] = useState(false);
   const [importing, setImporting] = useState(false);
+  const { isLocked: extractLocked, runLocked: runExtractLocked } = useSubmitLock();
+  const { isLocked: importLocked, runLocked: runImportLocked } = useSubmitLock();
+  const showExtractProgress = useDelayedLoading(extracting, 300);
   const [error, setError] = useState<string | null>(null);
   const [importSuccess, setImportSuccess] = useState<{
     investmentsInserted: number;
@@ -82,9 +95,30 @@ export function CamsImportView({
   const [creatingGoal, setCreatingGoal] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const extractAbortRef = useRef<AbortController | null>(null);
+  const userCancelledRef = useRef(false);
+
+  useEffect(() => {
+    if (!extracting) {
+      setExtractElapsedMs(0);
+      return;
+    }
+    const startedAt = Date.now();
+    const interval = window.setInterval(() => {
+      setExtractElapsedMs(Date.now() - startedAt);
+    }, 250);
+    return () => window.clearInterval(interval);
+  }, [extracting]);
+
+  useEffect(() => {
+    return () => {
+      extractAbortRef.current?.abort();
+    };
+  }, []);
 
   const handleLoadSample = async () => {
     setError(null);
+    setCancelNotice(null);
     try {
       const { sampleText } = await api.getCamsSample();
       setInputMode('text');
@@ -94,54 +128,76 @@ export function CamsImportView({
     }
   };
 
-  const handleExtract = async () => {
-    setError(null);
-    setImportSuccess(null);
-    setExtracting(true);
-    try {
-      let result: CamsExtractionResponse;
-      if (inputMode === 'pdf') {
-        if (!selectedFile) {
-          throw new Error('Select a CAMS / KFintech / MFCentral PDF statement first.');
-        }
-        const formData = new FormData();
-        formData.append('file', selectedFile);
-        if (pdfPassword.trim()) formData.append('password', pdfPassword.trim());
-        formData.append('model', model);
-        result = await api.extractCamsPdf(formData);
-        setPdfPassword('');
-      } else {
-        if (!statementText.trim()) {
-          throw new Error('Paste CAMS statement text or load the sample CAS statement.');
-        }
-        result = await api.extractCamsText(statementText, model);
-      }
+  const handleCancelExtraction = () => {
+    userCancelledRef.current = true;
+    extractAbortRef.current?.abort();
+  };
 
-      setPortfolios(result.portfolios);
-      setRows(result.rows);
-      setPortfolioFilter('ALL');
-      setTxTableExpanded(result.rows.length <= 60);
-      setExtractionMeta({
-        chunksProcessed: result.chunksProcessed,
-        pagesExtracted: result.pagesExtracted,
-        extractionMethod: result.extractionMethod,
-        modelUsed: result.modelUsed,
-        statementPeriod: result.statementPeriod,
-        dateFrom: result.summary.dateFrom,
-        dateTo: result.summary.dateTo,
-        ignoredCount: result.summary.ignoredCount,
-      });
-    } catch (err) {
-      if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
-        setError(
-          'Extraction timed out waiting for the server. Please try Gemini Flash Lite or split large PDFs.'
-        );
-      } else {
-        setError(err instanceof Error ? err.message : 'Extraction failed');
+  const handleExtract = async (overrideModel?: string) => {
+    const activeModel = overrideModel ?? model;
+    if (overrideModel) setModel(overrideModel);
+    await runExtractLocked(async () => {
+      setError(null);
+      setCancelNotice(null);
+      setCanRetryFastModel(false);
+      setImportSuccess(null);
+      userCancelledRef.current = false;
+
+      const controller = new AbortController();
+      extractAbortRef.current = controller;
+      setExtracting(true);
+      try {
+        let result: CamsExtractionResponse;
+        if (inputMode === 'pdf') {
+          if (!selectedFile) {
+            throw new Error('Select a CAMS / KFintech / MFCentral PDF statement first.');
+          }
+          const formData = new FormData();
+          formData.append('file', selectedFile);
+          if (pdfPassword.trim()) formData.append('password', pdfPassword.trim());
+          formData.append('model', activeModel);
+          result = await api.extractCamsPdf(formData, controller.signal);
+          setPdfPassword('');
+        } else {
+          if (!statementText.trim()) {
+            throw new Error('Paste CAMS statement text or load the sample CAS statement.');
+          }
+          result = await api.extractCamsText(statementText, activeModel, controller.signal);
+        }
+
+        setPortfolios(result.portfolios);
+        setRows(result.rows);
+        setPortfolioFilter('ALL');
+        setTxTableExpanded(result.rows.length <= 60);
+        setExtractionMeta({
+          chunksProcessed: result.chunksProcessed,
+          pagesExtracted: result.pagesExtracted,
+          extractionMethod: result.extractionMethod,
+          modelUsed: result.modelUsed,
+          statementPeriod: result.statementPeriod,
+          dateFrom: result.summary.dateFrom,
+          dateTo: result.summary.dateTo,
+          ignoredCount: result.summary.ignoredCount,
+        });
+      } catch (err) {
+        const classified = classifyRequestError(err, {
+          userCancelled: userCancelledRef.current,
+          timeoutLabel:
+            'Extraction timed out waiting for the server. Retry or switch to Gemini Flash Lite (Faster).',
+        });
+        if (classified.kind === 'CANCELLED') {
+          setCancelNotice('CAS extraction cancelled. Your uploaded file and settings remain intact.');
+        } else {
+          setError(classified.message);
+          setCanRetryFastModel(
+            classified.kind === 'TIMEOUT' || activeModel !== 'gemini-3.5-flash-lite'
+          );
+        }
+      } finally {
+        extractAbortRef.current = null;
+        setExtracting(false);
       }
-    } finally {
-      setExtracting(false);
-    }
+    });
   };
 
   const assignPortfolioGoal = (portfolioKey: string, goalId: string) => {
@@ -274,6 +330,7 @@ export function CamsImportView({
 
   const canCommitImport =
     !importing &&
+    !importLocked &&
     summary.selectedCount > 0 &&
     summary.untaggedPortfoliosCount === 0 &&
     summary.untaggedRowsCount === 0;
@@ -291,56 +348,59 @@ export function CamsImportView({
       return;
     }
 
-    setError(null);
-    setImporting(true);
-    try {
-      const selectedPortfolios = portfolios
-        .filter((p) => p.selected && p.assignedGoalId)
-        .map((p) => ({
-          goalId: p.assignedGoalId,
-          fundHouse: p.fundHouse,
-          fundType: p.fundType,
-          category: p.category,
-          schemeName: p.schemeName,
-          folioNumber: p.folioNumber,
-          isin: p.isin,
-          latestNav: p.latestNav,
-          closingUnits: p.closingUnits,
-          marketValue: p.marketValue,
-        }));
+    await runImportLocked(async () => {
+      setError(null);
+      setCancelNotice(null);
+      setImporting(true);
+      try {
+        const selectedPortfolios = portfolios
+          .filter((p) => p.selected && p.assignedGoalId)
+          .map((p) => ({
+            goalId: p.assignedGoalId,
+            fundHouse: p.fundHouse,
+            fundType: p.fundType,
+            category: p.category,
+            schemeName: p.schemeName,
+            folioNumber: p.folioNumber,
+            isin: p.isin,
+            latestNav: p.latestNav,
+            closingUnits: p.closingUnits,
+            marketValue: p.marketValue,
+          }));
 
-      const res = await api.importCamsRows({
-        rows: approved.map((r) => ({
-          date: r.date,
-          goalId: r.suggestedGoalId,
-          fundHouse: r.fundHouse,
-          fundType: r.fundType,
-          category: r.category,
-          schemeName: r.schemeName,
-          folioNumber: r.folioNumber,
-          isin: r.isin,
-          transactionType: r.transactionType,
-          targetCollection: r.targetCollection as 'investments' | 'redemptions',
-          amount: r.amount,
-          units: r.units,
-          nav: r.nav,
-          description: r.description,
-        })),
-        portfolios: selectedPortfolios,
-        rememberMappings,
-      });
+        const res = await api.importCamsRows({
+          rows: approved.map((r) => ({
+            date: r.date,
+            goalId: r.suggestedGoalId,
+            fundHouse: r.fundHouse,
+            fundType: r.fundType,
+            category: r.category,
+            schemeName: r.schemeName,
+            folioNumber: r.folioNumber,
+            isin: r.isin,
+            transactionType: r.transactionType,
+            targetCollection: r.targetCollection as 'investments' | 'redemptions',
+            amount: r.amount,
+            units: r.units,
+            nav: r.nav,
+            description: r.description,
+          })),
+          portfolios: selectedPortfolios,
+          rememberMappings,
+        });
 
-      setImportSuccess(res);
-      setPortfolios([]);
-      setRows([]);
-      setExtractionMeta(null);
-      setSelectedFile(null);
-      await onImportComplete();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Bulk import failed');
-    } finally {
-      setImporting(false);
-    }
+        setImportSuccess(res);
+        setPortfolios([]);
+        setRows([]);
+        setExtractionMeta(null);
+        setSelectedFile(null);
+        await onImportComplete();
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Bulk import failed');
+      } finally {
+        setImporting(false);
+      }
+    });
   };
 
   return (
@@ -378,9 +438,45 @@ export function CamsImportView({
           </div>
         )}
 
+        {cancelNotice && !extracting && (
+          <div className="mt-5 p-4 bg-[var(--paper)] border-2 border-[var(--ink)] font-mono text-xs flex flex-wrap items-center justify-between gap-3">
+            <span>○ {cancelNotice}</span>
+            <button
+              type="button"
+              onClick={() => handleExtract()}
+              className="poster-btn-primary inline-flex items-center gap-1.5 px-3 py-1 text-xs uppercase"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              RETRY
+            </button>
+          </div>
+        )}
+
         {error && (
-          <div className="mt-5 p-4 bg-[var(--yellow)] border-2 border-[var(--ink)] font-mono text-xs font-medium text-[var(--loss)]">
-            ▼ {error}
+          <div className="mt-5 p-4 bg-[var(--yellow)] border-2 border-[var(--ink)] font-mono text-xs font-medium text-[var(--loss)] flex flex-wrap items-center justify-between gap-3">
+            <span>▼ {error}</span>
+            <div className="flex flex-wrap items-center gap-2 shrink-0 text-[var(--ink)]">
+              <button
+                type="button"
+                disabled={extracting || extractLocked}
+                onClick={() => handleExtract()}
+                className="poster-btn-primary inline-flex items-center gap-1.5 px-3 py-1 text-xs uppercase"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                RETRY
+              </button>
+              {canRetryFastModel && (
+                <button
+                  type="button"
+                  disabled={extracting || extractLocked}
+                  onClick={() => handleExtract('gemini-3.5-flash-lite')}
+                  className="poster-btn-secondary inline-flex items-center gap-1.5 px-3 py-1 text-xs uppercase"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  TRY FLASH LITE
+                </button>
+              )}
+            </div>
           </div>
         )}
       </section>
@@ -497,27 +593,41 @@ export function CamsImportView({
                 </div>
               </div>
 
-              <div className="flex justify-end">
+              <div className="flex justify-end gap-2">
+                {extracting && (
+                  <button
+                    type="button"
+                    onClick={handleCancelExtraction}
+                    className="poster-btn-secondary inline-flex items-center gap-1.5 px-4 text-xs uppercase whitespace-nowrap"
+                  >
+                    <X className="w-4 h-4" />
+                    CANCEL
+                  </button>
+                )}
                 <button
                   type="button"
-                  disabled={extracting || !selectedFile}
-                  onClick={handleExtract}
+                  disabled={extracting || extractLocked || !selectedFile}
+                  onClick={() => handleExtract()}
                   className="poster-btn-primary inline-flex items-center gap-2 px-6 text-sm uppercase whitespace-nowrap"
                 >
-                  {extracting ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      EXTRACTING...
-                    </>
-                  ) : (
-                    <>
-                      <Sparkles className="w-4 h-4" />
-                      EXTRACT STATEMENT
-                    </>
-                  )}
+                  <ActionButtonContent
+                    busy={extracting || extractLocked}
+                    idleLabel="EXTRACT STATEMENT"
+                    busyLabel="EXTRACTING..."
+                    idleIcon={<Sparkles className="w-4 h-4" />}
+                  />
                 </button>
               </div>
             </div>
+
+            {showExtractProgress && (
+              <MultiStepProgressPanel
+                title="AI CAS EXTRACTION"
+                stages={CAMS_EXTRACTION_STAGES}
+                elapsedMs={extractElapsedMs}
+                onCancel={handleCancelExtraction}
+              />
+            )}
           </div>
         ) : (
           <div className="space-y-4">
@@ -530,26 +640,40 @@ export function CamsImportView({
               placeholder="Paste CAMS / MFCentral text or click Load Sample CAS..."
               className="poster-input w-full p-3.5 text-xs font-mono"
             />
-            <div className="flex justify-end">
+            <div className="flex justify-end gap-2">
+              {extracting && (
+                <button
+                  type="button"
+                  onClick={handleCancelExtraction}
+                  className="poster-btn-secondary inline-flex items-center gap-1.5 px-4 text-xs uppercase whitespace-nowrap"
+                >
+                  <X className="w-4 h-4" />
+                  CANCEL
+                </button>
+              )}
               <button
                 type="button"
-                disabled={extracting || !statementText.trim()}
-                onClick={handleExtract}
+                disabled={extracting || extractLocked || !statementText.trim()}
+                onClick={() => handleExtract()}
                 className="poster-btn-primary inline-flex items-center gap-2 px-6 text-sm uppercase whitespace-nowrap"
               >
-                {extracting ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    EXTRACTING...
-                  </>
-                ) : (
-                  <>
-                    <Sparkles className="w-4 h-4" />
-                    EXTRACT STATEMENT
-                  </>
-                )}
+                <ActionButtonContent
+                  busy={extracting || extractLocked}
+                  idleLabel="EXTRACT STATEMENT"
+                  busyLabel="EXTRACTING..."
+                  idleIcon={<Sparkles className="w-4 h-4" />}
+                />
               </button>
             </div>
+
+            {showExtractProgress && (
+              <MultiStepProgressPanel
+                title="AI CAS EXTRACTION"
+                stages={CAMS_EXTRACTION_STAGES}
+                elapsedMs={extractElapsedMs}
+                onCancel={handleCancelExtraction}
+              />
+            )}
           </div>
         )}
       </section>
@@ -603,11 +727,13 @@ export function CamsImportView({
                   onClick={handleConfirmImport}
                   className="poster-btn-primary inline-flex items-center gap-2 px-5 text-xs sm:text-sm uppercase whitespace-nowrap"
                 >
-                  {importing ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      IMPORTING...
-                    </>
+                  {importing || importLocked ? (
+                    <ActionButtonContent
+                      busy={importing || importLocked}
+                      idleLabel={`CONFIRM & IMPORT (${summary.selectedCount} TX)`}
+                      busyLabel="IMPORTING..."
+                      idleIcon={<FileSpreadsheet className="w-4 h-4" />}
+                    />
                   ) : summary.untaggedPortfoliosCount > 0 ? (
                     <>
                       <Tag className="w-4 h-4" />

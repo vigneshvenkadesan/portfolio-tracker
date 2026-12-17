@@ -32,6 +32,7 @@ import type {
   StepUpTier,
 } from '../../shared/types.ts';
 import { api } from '../api.ts';
+import { ActionButtonContent, useSubmitLock } from '../loadingUX.tsx';
 import { GoalIllustration, type GoalMotifKind } from './GoalVisuals.tsx';
 
 interface AddGoalWizardProps {
@@ -254,6 +255,7 @@ export function AddGoalWizard({
   const [isCompletedSavings, setIsCompletedSavings] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
+  const { isLocked: submitLocked, runLocked: runCreateLocked } = useSubmitLock();
   const [error, setError] = useState<string | null>(null);
 
   const syncTimeline = (nextStart: string, nextMonths: number, explicitEnd?: string) => {
@@ -548,60 +550,61 @@ export function AddGoalWizard({
 
   if (!open) return null;
 
-  const handleCreate = async () => {
-    setError(null);
-    setSubmitting(true);
-    try {
-      const created = await api.createGoal({
-        name: name.trim() || 'Financial Goal',
-        type: goalType,
-        startYear,
-        targetYear,
-        startDate,
-        endDate,
-        durationMonths,
-        durationYears,
-        currentAge: goalType === 'RETIREMENT' ? currentAge : undefined,
-        retirementAge:
-          goalType === 'RETIREMENT'
-            ? currentAge + Math.max(1, resolvedTimeline.periods.length)
-            : undefined,
-        lifeExpectancy: goalType === 'RETIREMENT' ? lifeExpectancy : undefined,
-        startingCorpus,
-        startingEquityCorpus,
-        startingDebtCorpus,
-        initialMonthlySip: Math.max(0, monthlySip),
-        baseTargetNeed: Math.max(10000, baseTargetNeed),
-        inflationRate,
-        postRetirementInflationRate:
-          goalType === 'RETIREMENT' ? postRetirementInflationRate : undefined,
-        payoutDurationYears: goalType === 'RETIREMENT' ? 1 : payoutDurationYears,
-        ...(goalType === 'EMERGENCY' ? { emergencyTopUpMode } : {}),
-        ...(goalType === 'CUSTOM' && isCompletedSavings ? { isCompletedSavings: true } : {}),
-        stepUpSchedule: stepUpTiers,
-        equityReturnAssumption: equityReturn,
-        debtReturnAssumption: debtReturn,
-        rebalanceDriftThreshold: 5,
-        glidePath,
-        sipControl: {
-          status: 'ACTIVE',
-          currentMonthlySip: Math.max(0, monthlySip),
-          sipDayOfMonth,
-          effectiveFromDate: startDate,
-          pausedFrom: null,
-          pausedUntil: null,
-          skippedMonths: [],
-        },
-      });
-      await onCreated(created);
-      setStep(0);
-      onClose();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to save goal');
-    } finally {
-      setSubmitting(false);
-    }
-  };
+  const handleCreate = () =>
+    runCreateLocked(async () => {
+      setError(null);
+      setSubmitting(true);
+      try {
+        const created = await api.createGoal({
+          name: name.trim() || 'Financial Goal',
+          type: goalType,
+          startYear,
+          targetYear,
+          startDate,
+          endDate,
+          durationMonths,
+          durationYears,
+          currentAge: goalType === 'RETIREMENT' ? currentAge : undefined,
+          retirementAge:
+            goalType === 'RETIREMENT'
+              ? currentAge + Math.max(1, resolvedTimeline.periods.length)
+              : undefined,
+          lifeExpectancy: goalType === 'RETIREMENT' ? lifeExpectancy : undefined,
+          startingCorpus,
+          startingEquityCorpus,
+          startingDebtCorpus,
+          initialMonthlySip: Math.max(0, monthlySip),
+          baseTargetNeed: Math.max(10000, baseTargetNeed),
+          inflationRate,
+          postRetirementInflationRate:
+            goalType === 'RETIREMENT' ? postRetirementInflationRate : undefined,
+          payoutDurationYears: goalType === 'RETIREMENT' ? 1 : payoutDurationYears,
+          ...(goalType === 'EMERGENCY' ? { emergencyTopUpMode } : {}),
+          ...(goalType === 'CUSTOM' && isCompletedSavings ? { isCompletedSavings: true } : {}),
+          stepUpSchedule: stepUpTiers,
+          equityReturnAssumption: equityReturn,
+          debtReturnAssumption: debtReturn,
+          rebalanceDriftThreshold: 5,
+          glidePath,
+          sipControl: {
+            status: 'ACTIVE',
+            currentMonthlySip: Math.max(0, monthlySip),
+            sipDayOfMonth,
+            effectiveFromDate: startDate,
+            pausedFrom: null,
+            pausedUntil: null,
+            skippedMonths: [],
+          },
+        });
+        await onCreated(created);
+        setStep(0);
+        onClose();
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Unable to save goal');
+      } finally {
+        setSubmitting(false);
+      }
+    });
 
   const yearsHorizon = Math.max(1, resolvedTimeline.periods.length);
 
@@ -1777,12 +1780,16 @@ export function AddGoalWizard({
           ) : (
             <button
               type="button"
-              disabled={submitting}
+              disabled={submitting || submitLocked}
               onClick={handleCreate}
               className="poster-btn-primary inline-flex items-center gap-2 px-5 text-xs sm:text-sm uppercase"
             >
-              <Check className="w-4 h-4 stroke-[3]" />
-              {submitting ? 'SAVING...' : 'CREATE GOAL'}
+              <ActionButtonContent
+                busy={submitting || submitLocked}
+                idleLabel="CREATE GOAL"
+                busyLabel="SAVING..."
+                idleIcon={<Check className="w-4 h-4 stroke-[3]" />}
+              />
             </button>
           )}
         </div>
