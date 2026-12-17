@@ -405,8 +405,8 @@ export function CamsImportView({
 
   return (
     <div className="w-full">
-      {/* BAND 1: IMPORT HEADER (VERMILION) */}
-      <section className="poster-band bg-[var(--vermilion)] text-[var(--ink)]">
+      {/* BAND 1: IMPORT HEADER */}
+      <section className="poster-band bg-[var(--hero)] text-[var(--ink)]">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div>
             <p className="font-mono text-xs uppercase tracking-wider">

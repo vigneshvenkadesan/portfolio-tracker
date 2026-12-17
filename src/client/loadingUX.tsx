@@ -118,7 +118,7 @@ export function WorkspaceSkeleton({ slowNotice, onRetry }: WorkspaceSkeletonProp
         </div>
       )}
 
-      <div className="poster-band bg-[var(--vermilion)]">
+      <div className="poster-band bg-[var(--hero)]">
         <div className="animate-pulse space-y-5">
           <div className="h-4 w-44 bg-[var(--ink)]/20" />
           <div className="h-20 sm:h-24 w-2/3 bg-[var(--ink)]/20" />

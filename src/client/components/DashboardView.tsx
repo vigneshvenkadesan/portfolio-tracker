@@ -300,8 +300,8 @@ export function DashboardView({
 
   return (
     <div className="w-full">
-      {/* BAND 1: HERO VALUE + KEY STATS (VERMILION) */}
-      <section className="poster-band bg-[var(--vermilion)] text-[var(--ink)]">
+      {/* BAND 1: HERO VALUE + KEY STATS */}
+      <section className="poster-band bg-[var(--hero)] text-[var(--ink)]">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
           <div className="font-mono text-xs sm:text-sm uppercase tracking-wider font-medium">
             PORTFOLIO VALUE · {enrichedGoals.length} {enrichedGoals.length === 1 ? 'GOAL' : 'GOALS'} ·{' '}

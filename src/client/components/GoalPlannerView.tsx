@@ -847,8 +847,8 @@ export function GoalPlannerView({
 
   return (
     <div className="w-full">
-      {/* BAND 1: GOAL SWITCHER + HERO SUMMARY (VERMILION) */}
-      <section className="poster-band bg-[var(--vermilion)] text-[var(--ink)]">
+      {/* BAND 1: GOAL SWITCHER + HERO SUMMARY */}
+      <section className="poster-band bg-[var(--hero)] text-[var(--ink)]">
         {/* Action Bar */}
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <button

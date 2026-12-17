@@ -610,8 +610,8 @@ export function SipManagementView({
 
   return (
     <div className="w-full">
-      {/* BAND 1: HERO COMMITMENTS (VERMILION) */}
-      <section className="poster-band bg-[var(--vermilion)] text-[var(--ink)]">
+      {/* BAND 1: HERO COMMITMENTS */}
+      <section className="poster-band bg-[var(--hero)] text-[var(--ink)]">
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
           <div>
             <p className="font-mono text-xs sm:text-sm uppercase tracking-wider">

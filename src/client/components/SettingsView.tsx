@@ -68,8 +68,8 @@ export function SettingsView({
 
   return (
     <div className="w-full">
-      {/* BAND 1: HEADER (VERMILION) */}
-      <section className="poster-band bg-[var(--vermilion)] text-[var(--ink)]">
+      {/* BAND 1: HEADER (HERO) */}
+      <section className="poster-band bg-[var(--hero)] text-[var(--ink)]">
         <p className="font-mono text-xs uppercase tracking-wider">
           WORKSPACE PREFERENCES · EXPORT ARCHIVES · AUTO-TAG RULES
         </p>

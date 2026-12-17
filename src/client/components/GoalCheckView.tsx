@@ -370,8 +370,8 @@ export function GoalCheckView({
 
   return (
     <div className="w-full">
-      {/* BAND 1: GOAL & YEAR CHECK HEADER + 4-POINT VERDICT (VERMILION) */}
-      <section className="poster-band bg-[var(--vermilion)] text-[var(--ink)]">
+      {/* BAND 1: GOAL & YEAR CHECK HEADER + 4-POINT VERDICT */}
+      <section className="poster-band bg-[var(--hero)] text-[var(--ink)]">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <button
             type="button"

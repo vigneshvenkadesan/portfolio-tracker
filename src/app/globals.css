@@ -3,6 +3,7 @@
 :root {
   --ink: #111111;
   --paper: #F1F1EA;
+  --hero: #9CC4F4;
   --vermilion: #FF5A1F;
   --lime: #D7FF3E;
   --yellow: #FFD23F;
@@ -20,6 +21,7 @@
 
   --color-ink: #111111;
   --color-paper: #F1F1EA;
+  --color-hero: #9CC4F4;
   --color-vermilion: #FF5A1F;
   --color-lime: #D7FF3E;
   --color-yellow: #FFD23F;

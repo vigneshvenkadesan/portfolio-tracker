@@ -44,8 +44,8 @@ const INSPIRED_PILLARS = [
 export function ThanksView({ onNavigateOverview, onNavigateGoals }: ThanksViewProps) {
   return (
     <div className="w-full">
-      {/* BAND 1: VERMILION TRIBUTE HERO */}
-      <section className="poster-band bg-[var(--vermilion)] text-[var(--ink)]">
+      {/* BAND 1: HERO TRIBUTE */}
+      <section className="poster-band bg-[var(--hero)] text-[var(--ink)]">
         <div className="max-w-6xl mx-auto flex flex-col md:flex-row items-start md:items-center gap-6 md:gap-10">
           <div className="shrink-0">
             <div className="w-36 h-36 sm:w-44 sm:h-44 border-[3px] border-[var(--ink)] bg-[var(--paper)] overflow-hidden shadow-[6px_6px_0_var(--ink)]">
