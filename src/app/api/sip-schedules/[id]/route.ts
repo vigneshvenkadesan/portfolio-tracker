@@ -3,8 +3,8 @@ import { repository } from '../../../../server/db/repository.ts';
 import {
   apiError,
   ensureRepositoryReady,
+  guardApiRoute,
   readSanitizedJson,
-  resolveOwnerId,
 } from '../../../../server/lib/apiHelpers.ts';
 import type { SipScheduleDoc } from '../../../../shared/types.ts';
 
@@ -17,10 +17,11 @@ interface RouteContext {
 export async function PATCH(request: Request, context: RouteContext) {
   try {
     await ensureRepositoryReady();
+    const auth = await guardApiRoute(request);
+    if (auth instanceof NextResponse) return auth;
     const { id } = await context.params;
-    const ownerId = resolveOwnerId();
     const body = await readSanitizedJson<Partial<SipScheduleDoc>>(request);
-    const updated = await repository.updateSipSchedule(id, ownerId, body ?? {});
+    const updated = await repository.updateSipSchedule(id, auth.userId, body ?? {});
     if (!updated) {
       return NextResponse.json({ error: 'SIP schedule not found' }, { status: 404 });
     }
@@ -30,12 +31,13 @@ export async function PATCH(request: Request, context: RouteContext) {
   }
 }
 
-export async function DELETE(_request: Request, context: RouteContext) {
+export async function DELETE(request: Request, context: RouteContext) {
   try {
     await ensureRepositoryReady();
+    const auth = await guardApiRoute(request);
+    if (auth instanceof NextResponse) return auth;
     const { id } = await context.params;
-    const ownerId = resolveOwnerId();
-    const ok = await repository.deleteSipSchedule(id, ownerId);
+    const ok = await repository.deleteSipSchedule(id, auth.userId);
     if (!ok) {
       return NextResponse.json({ error: 'SIP schedule not found' }, { status: 404 });
     }

@@ -47,6 +47,8 @@ import {
   extractAllocationBlocks,
   getEffectiveGoalCoverage,
   getStepUpForYear,
+  isEquityFundType,
+  isExecutedInvestment,
   reconstructOriginalGoal,
   resolveCurrentYearActualSip,
   resolveGoalTimeline,
@@ -777,26 +779,94 @@ export function GoalPlannerView({
   );
   const hasPlanRevisions = (draftGoal.planVersions?.length ?? 0) > 1;
 
-  const journeyChartData = projection.rows.map((r) => ({
-    year: String(r.year),
-    projectedCorpus: r.actualOrAnchoredCorpus,
-    originalCorpus: originalCorpusByYear.get(r.year) ?? null,
-    targetTrajectory: r.minimumCorpusRequired,
-    equityCorpus: r.expectedEquityCorpus,
-    debtCorpus: r.expectedDebtCorpus,
-    plannedMonthlySip: r.plannedMonthlySip,
-    equityPercent: r.targetEquityPercent,
-    debtPercent: r.targetDebtPercent,
-    blendedReturn: r.blendedReturnPercent,
-    phase: r.phase,
-  }));
+  const firstPlanYear = projection.rows[0]?.year ?? draftGoal.startYear;
+  const prePlanHistory = (() => {
+    const executedForGoal = investments.filter(
+      (inv) => inv.goalId === draftGoal._id && isExecutedInvestment(inv)
+    );
+    const earliestTxDate =
+      executedForGoal.length > 0
+        ? executedForGoal.reduce(
+            (min, inv) => (inv.date < min ? inv.date : min),
+            executedForGoal[0].date
+          )
+        : null;
+    const byYear = new Map<
+      number,
+      { total: number; eq: number; dt: number; months: Set<string> }
+    >();
+    for (const inv of executedForGoal) {
+      const yr = Number(inv.date.slice(0, 4));
+      if (!Number.isFinite(yr) || yr >= firstPlanYear) continue;
+      const cur = byYear.get(yr) ?? { total: 0, eq: 0, dt: 0, months: new Set<string>() };
+      cur.total += inv.amount;
+      if (isEquityFundType(inv.fundType)) cur.eq += inv.amount;
+      else cur.dt += inv.amount;
+      cur.months.add(inv.date.slice(0, 7));
+      byYear.set(yr, cur);
+    }
+    const years = Array.from(byYear.keys()).sort((a, b) => a - b);
+    let cumEq = 0;
+    let cumDt = 0;
+    const points = years.map((yr) => {
+      const bucket = byYear.get(yr)!;
+      cumEq += bucket.eq;
+      cumDt += bucket.dt;
+      const cumTotal = cumEq + cumDt;
+      const eqPct = cumTotal > 0 ? Math.round((cumEq / cumTotal) * 100) : 0;
+      const activeMonths = Math.max(1, bucket.months.size);
+      const monthlySip = Math.round(bucket.total / activeMonths);
+      const eqSip = Math.round(bucket.eq / activeMonths);
+      const dtSip = Math.max(0, monthlySip - eqSip);
+      return {
+        year: String(yr),
+        projectedCorpus: Math.round(cumTotal),
+        originalCorpus: null as number | null,
+        targetTrajectory: null as number | null,
+        equityCorpus: Math.round(cumEq),
+        debtCorpus: Math.round(cumDt),
+        plannedMonthlySip: monthlySip,
+        equityPercent: eqPct,
+        debtPercent: 100 - eqPct,
+        blendedReturn: 0,
+        phase: 'ACCUMULATION' as const,
+        sipPoint: {
+          year: String(yr),
+          monthlySip,
+          equitySip: eqSip,
+          debtSip: dtSip,
+        },
+      };
+    });
+    return { earliestTxDate, points };
+  })();
 
-  const sipChartData = accumulationRows.map((r) => ({
-    year: String(r.year),
-    monthlySip: r.plannedMonthlySip,
-    equitySip: r.targetEquityMonthlySip,
-    debtSip: r.targetDebtMonthlySip,
-  }));
+  const journeyChartData = [
+    ...prePlanHistory.points.map(({ sipPoint: _sip, ...pt }) => pt),
+    ...projection.rows.map((r) => ({
+      year: String(r.year),
+      projectedCorpus: r.actualOrAnchoredCorpus,
+      originalCorpus: originalCorpusByYear.get(r.year) ?? null,
+      targetTrajectory: r.minimumCorpusRequired,
+      equityCorpus: r.expectedEquityCorpus,
+      debtCorpus: r.expectedDebtCorpus,
+      plannedMonthlySip: r.plannedMonthlySip,
+      equityPercent: r.targetEquityPercent,
+      debtPercent: r.targetDebtPercent,
+      blendedReturn: r.blendedReturnPercent,
+      phase: r.phase,
+    })),
+  ];
+
+  const sipChartData = [
+    ...prePlanHistory.points.map((pt) => pt.sipPoint),
+    ...accumulationRows.map((r) => ({
+      year: String(r.year),
+      monthlySip: r.plannedMonthlySip,
+      equitySip: r.targetEquityMonthlySip,
+      debtSip: r.targetDebtMonthlySip,
+    })),
+  ];
   const hasMultiYearSpend =
     draftGoal.type === 'RETIREMENT' || (draftGoal.payoutDurationYears ?? 1) > 1;
   const drawdownRows = hasMultiYearSpend
@@ -850,17 +920,17 @@ export function GoalPlannerView({
       {/* BAND 1: GOAL SWITCHER + HERO SUMMARY */}
       <section className="poster-band bg-[var(--hero)] text-[var(--ink)]">
         {/* Action Bar */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3 mb-2.5 sm:mb-4">
           <button
             type="button"
             onClick={onBackToOverview}
-            className="poster-btn-secondary inline-flex items-center justify-center sm:justify-start gap-1.5 px-3.5 text-xs uppercase self-start"
+            className="poster-btn-secondary inline-flex items-center justify-center sm:justify-start gap-1.5 px-3 text-[11px] sm:text-xs uppercase self-start"
           >
-            <ArrowLeft className="w-4 h-4 stroke-[2.5]" />
+            <ArrowLeft className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[2.5]" />
             OVERVIEW
           </button>
 
-          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 shrink-0 w-full sm:w-auto">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 sm:gap-2 shrink-0 w-full sm:w-auto">
             {hasUnsavedChanges && (
               <button
                 type="button"
@@ -924,7 +994,7 @@ export function GoalPlannerView({
         </div>
 
         {/* Horizontal Goal Switcher Strip */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-2 no-scrollbar border-b-[3px] border-[var(--ink)] mb-5">
+        <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto pb-1.5 sm:pb-2 no-scrollbar border-b-[3px] border-[var(--ink)] mb-3 sm:mb-5">
           {goals.map((g) => {
             const selected = g._id === draftGoal._id;
             return (
@@ -932,7 +1002,7 @@ export function GoalPlannerView({
                 key={g._id}
                 type="button"
                 onClick={() => onSelectGoal(g._id)}
-                className={`min-h-[44px] px-4 text-xs font-extrabold uppercase whitespace-nowrap shrink-0 border-2 border-[var(--ink)] transition-colors ${
+                className={`min-h-[36px] sm:min-h-[44px] px-3 sm:px-4 text-[11px] sm:text-xs font-extrabold uppercase whitespace-nowrap shrink-0 border-2 border-[var(--ink)] transition-colors ${
                   selected
                     ? 'bg-[var(--ink)] text-[var(--lime)]'
                     : 'bg-[var(--paper)] text-[var(--ink)] hover:bg-[var(--yellow)]'
@@ -951,42 +1021,57 @@ export function GoalPlannerView({
         )}
 
         {/* Goal Title + Target Hero Number */}
-        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
-          <div className="flex items-start gap-4 min-w-0">
-            <GoalIllustration motif={motif} size={56} />
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-2.5 sm:gap-4">
+          <div className="flex items-start gap-2.5 sm:gap-4 min-w-0">
+            <span className="sm:hidden shrink-0">
+              <GoalIllustration motif={motif} size={40} />
+            </span>
+            <span className="hidden sm:inline-flex shrink-0">
+              <GoalIllustration motif={motif} size={56} />
+            </span>
             <div className="min-w-0">
-              <p className="font-mono text-xs uppercase tracking-wider tabular-nums">
-                {getGoalCategoryLabel(motif)} ·{' '}
-                {resolvedTimeline
-                  ? `${formatDateShort(resolvedTimeline.startDate)} → ${formatDateShort(resolvedTimeline.endDate)} · ${resolvedTimeline.durationLabel} (${resolvedTimeline.investmentMonths}M)`
-                  : `${draftGoal.targetYear} · ${yearsRemaining}Y`}{' '}
-                · {draftGoal.inflationRate}% INF
-                {draftGoal.type === 'RETIREMENT'
-                  ? ` / ${draftGoal.postRetirementInflationRate ?? draftGoal.inflationRate}% POST`
-                  : (draftGoal.payoutDurationYears ?? 1) > 1
-                    ? ` · ${draftGoal.payoutDurationYears}Y SPEND${spendEndDateLabel ? ` → ${spendEndDateLabel}` : ''}`
-                    : ' · 1-TIME'}
+              <p className="font-mono text-[10px] sm:text-xs uppercase tracking-wider tabular-nums">
+                <span className="sm:hidden">
+                  {draftGoal.startYear}→{draftGoal.targetYear} · {draftGoal.inflationRate}% INF
+                </span>
+                <span className="hidden sm:inline">
+                  {getGoalCategoryLabel(motif)} ·{' '}
+                  {resolvedTimeline
+                    ? `${formatDateShort(resolvedTimeline.startDate)} → ${formatDateShort(resolvedTimeline.endDate)} · ${resolvedTimeline.durationLabel} (${resolvedTimeline.investmentMonths}M)`
+                    : `${draftGoal.targetYear} · ${yearsRemaining}Y`}{' '}
+                  · {draftGoal.inflationRate}% INF
+                  {draftGoal.type === 'RETIREMENT'
+                    ? ` / ${draftGoal.postRetirementInflationRate ?? draftGoal.inflationRate}% POST`
+                    : (draftGoal.payoutDurationYears ?? 1) > 1
+                      ? ` · ${draftGoal.payoutDurationYears}Y SPEND${spendEndDateLabel ? ` → ${spendEndDateLabel}` : ''}`
+                      : ' · 1-TIME'}
+                </span>
               </p>
-              <h1 className="mt-1 poster-display text-4xl sm:text-5xl uppercase leading-none">
+              <h1 className="mt-0.5 sm:mt-1 poster-display text-2xl sm:text-5xl uppercase leading-none">
                 {draftGoal.name}
               </h1>
-              {/* On vermilion: ALWAYS ink with ▲ / ● / ▼ */}
-              <p className="mt-2 font-mono text-xs sm:text-sm font-medium uppercase text-[var(--ink)]">
+              {/* On hero: ALWAYS ink with ▲ / ● / ▼ */}
+              <p className="mt-1 sm:mt-2 font-mono text-[10px] sm:text-sm font-medium uppercase text-[var(--ink)]">
                 {status === 'NEEDS_ATTENTION' ? '▼' : status === 'AHEAD' ? '▲' : '●'} {statusLabel}
                 {' · '}
                 {surplusOrShortfall >= 0 ? '▲' : '▼'}{' '}
-                {formatINR(surplusOrShortfall, currencyFormat, { signed: true })} VS TARGET
+                {formatINR(surplusOrShortfall, currencyFormat, { signed: true })}
                 {projection.depletionYear !== null ? ` · DEPLETES ${projection.depletionYear}` : ''}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-4 shrink-0">
-            <CompactProgressRing percent={completionPercent} status={status} size={60} />
+          <div className="flex items-center gap-3 sm:gap-4 shrink-0 pt-2 sm:pt-0 border-t-2 sm:border-t-0 border-[var(--ink)]/25">
+            <span className="sm:hidden shrink-0">
+              <CompactProgressRing percent={completionPercent} status={status} size={44} />
+            </span>
+            <span className="hidden sm:inline-flex shrink-0">
+              <CompactProgressRing percent={completionPercent} status={status} size={60} />
+            </span>
             <div>
-              <span className="block font-mono text-[11px] uppercase">TARGET CORPUS</span>
+              <span className="block font-mono text-[10px] sm:text-[11px] uppercase">TARGET CORPUS</span>
               <span
-                className="poster-display text-4xl sm:text-5xl leading-none tabular-nums"
+                className="poster-display text-2xl sm:text-5xl leading-none tabular-nums"
                 style={{ ['--hero-fit' as string]: heroFit }}
               >
                 {heroTargetText}
@@ -1101,22 +1186,29 @@ export function GoalPlannerView({
 
       {/* BAND 2: WEALTH CURVE CHART (INK) */}
       <section className="on-ink poster-band bg-[var(--ink)] text-[var(--paper)]">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-5">
-          <h2 className="poster-section-title text-[var(--paper)]">WEALTH CURVE</h2>
-
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 sm:gap-4 mb-3 sm:mb-5">
           <div className="flex flex-wrap items-center gap-2">
+            <h2 className="poster-section-title text-[var(--paper)]">WEALTH CURVE</h2>
+            {prePlanHistory.points.length > 0 && prePlanHistory.earliestTxDate && (
+              <span className="font-mono text-[10px] sm:text-xs uppercase px-2 py-0.5 border-2 border-[var(--lime)] text-[var(--lime)] tabular-nums">
+                SIP FROM {formatDateShort(prePlanHistory.earliestTxDate)}
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar pb-0.5 sm:pb-0 sm:flex-wrap">
             {(
               [
                 { id: 'PORTFOLIO', label: 'CORPUS' },
-                { id: 'TARGET_VS_PROJECTED', label: 'TARGET VS PROJ' },
-                { id: 'EQUITY_VS_DEBT', label: 'EQ / DEBT' },
+                { id: 'TARGET_VS_PROJECTED', label: 'VS TARGET' },
+                { id: 'EQUITY_VS_DEBT', label: 'EQ/DEBT' },
               ] as const
             ).map((mode) => (
               <button
                 key={mode.id}
                 type="button"
                 onClick={() => setChartMode(mode.id)}
-                className={`min-h-[44px] px-3.5 text-xs font-extrabold uppercase border-2 transition-colors whitespace-nowrap ${
+                className={`min-h-[36px] sm:min-h-[44px] px-2.5 sm:px-3.5 text-[10px] sm:text-xs font-extrabold uppercase border-2 transition-colors whitespace-nowrap shrink-0 ${
                   chartMode === mode.id
                     ? 'bg-[var(--lime)] text-[var(--ink)] border-[var(--lime)]'
                     : 'bg-[var(--ink)] text-[var(--paper)] border-[var(--paper)] hover:border-[var(--lime)] hover:text-[var(--lime)]'
@@ -1130,33 +1222,33 @@ export function GoalPlannerView({
               <button
                 type="button"
                 onClick={() => setShowOriginalOverlay((v) => !v)}
-                className={`min-h-[44px] inline-flex items-center gap-1.5 px-3.5 text-xs font-extrabold uppercase border-2 transition-colors whitespace-nowrap ${
+                className={`min-h-[36px] sm:min-h-[44px] inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3.5 text-[10px] sm:text-xs font-extrabold uppercase border-2 transition-colors whitespace-nowrap shrink-0 ${
                   showOriginalOverlay
                     ? 'bg-[var(--lilac)] text-[var(--ink)] border-[var(--lilac)]'
                     : 'bg-[var(--ink)] text-[var(--paper)] border-[var(--paper)] hover:border-[var(--lime)]'
                 }`}
               >
-                <History className="w-3.5 h-3.5" />
-                VS ORIGINAL
+                <History className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+                ORIG
               </button>
             )}
 
             <button
               type="button"
               onClick={() => setShowSimulator((v) => !v)}
-              className={`min-h-[44px] inline-flex items-center gap-1.5 px-3.5 text-xs font-extrabold uppercase border-2 transition-colors whitespace-nowrap ${
+              className={`min-h-[36px] sm:min-h-[44px] inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3.5 text-[10px] sm:text-xs font-extrabold uppercase border-2 transition-colors whitespace-nowrap shrink-0 ${
                 showSimulator
                   ? 'bg-[var(--yellow)] text-[var(--ink)] border-[var(--yellow)]'
                   : 'bg-[var(--ink)] text-[var(--paper)] border-[var(--paper)] hover:border-[var(--lime)]'
               }`}
             >
-              <Sliders className="w-3.5 h-3.5" />
+              <Sliders className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
               WHAT-IF
             </button>
           </div>
         </div>
 
-        <div className="h-[280px] sm:h-[340px] w-full">
+        <div className="h-[195px] sm:h-[340px] w-full">
           <ResponsiveContainer width="100%" height="100%">
             {chartMode === 'PORTFOLIO' ? (
               <LineChart data={journeyChartData} margin={{ top: 10, right: 16, left: 4, bottom: 0 }}>

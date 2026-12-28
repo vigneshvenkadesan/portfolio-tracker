@@ -10,6 +10,7 @@ import {
   Compass,
   FileUp,
   Heart,
+  LogOut,
   Menu,
   Plus,
   RefreshCw,
@@ -19,6 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import type {
+  AuthUser,
   CurrencyFormat,
   DashboardSummary,
   FolioGoalMappingDoc,
@@ -129,6 +131,8 @@ export function GlidePathShell() {
   const [folioMappings, setFolioMappings] = useState<FolioGoalMappingDoc[]>([]);
   const [sipSchedules, setSipSchedules] = useState<SipScheduleDoc[]>([]);
   const [settings, setSettings] = useState<SettingsResponse | null>(null);
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  const [loggingOut, setLoggingOut] = useState(false);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -151,8 +155,9 @@ export function GlidePathShell() {
 
   const fetchAll = useCallback(async () => {
     try {
-      const [dashRes, goalsRes, invRes, redRes, snapRes, mapRes, sipRes, setRes] =
+      const [meRes, dashRes, goalsRes, invRes, redRes, snapRes, mapRes, sipRes, setRes] =
         await Promise.all([
+          api.getMe(),
           api.getDashboard(),
           api.listGoals(),
           api.listInvestments(),
@@ -162,6 +167,7 @@ export function GlidePathShell() {
           api.listSipSchedules(),
           api.getSettings(),
         ]);
+      setCurrentUser(meRes.user);
       setDashboard(dashRes);
       setGoals(goalsRes);
       setInvestments(invRes);
@@ -207,18 +213,31 @@ export function GlidePathShell() {
     navigateTab('goals');
   };
 
+  const handleLogout = async () => {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    try {
+      await api.logout();
+    } catch {
+      // Redirect to login even if server logout call fails
+    } finally {
+      router.replace('/login');
+      router.refresh();
+    }
+  };
+
   const currencyFormat: CurrencyFormat = settings?.currencyFormat ?? 'COMPACT';
 
   return (
     <div className="min-h-screen bg-[var(--paper)] text-[var(--ink)] flex flex-col">
       {/* Top Navigation Bar on Ink (No Sidebar) */}
       <header className="on-ink sticky top-0 z-40 w-full bg-[var(--ink)] text-[var(--paper)] border-b-[3px] border-[var(--ink)]">
-        <div className="w-full px-4 sm:px-8 h-14 md:h-[68px] flex items-center justify-between gap-4 md:gap-8">
+        <div className="w-full px-3 sm:px-8 h-12 md:h-[68px] flex items-center justify-between gap-2 md:gap-8">
           {/* Zone 1: Wordmark */}
           <button
             type="button"
             onClick={() => navigateTab('overview')}
-            className="poster-display text-2xl sm:text-[28px] uppercase tracking-tight text-[var(--paper)] hover:text-[var(--lime)] transition-colors whitespace-nowrap shrink-0 min-h-[44px] inline-flex items-center"
+            className="poster-display text-xl sm:text-[28px] uppercase tracking-tight text-[var(--paper)] hover:text-[var(--lime)] transition-colors whitespace-nowrap shrink-0 min-h-[40px] md:min-h-[44px] inline-flex items-center"
           >
             GLIDEPATH
           </button>
@@ -254,14 +273,14 @@ export function GlidePathShell() {
           </nav>
 
           {/* Zone 3: Primary Action + Mobile Currency & Settings */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={toggleCurrencyFormat}
               title="Toggle Indian Lakhs/Crores vs full digits"
-              className="inline-flex items-center justify-center min-h-[44px] px-2.5 sm:px-3 border-2 border-[var(--paper)] text-[var(--paper)] hover:border-[var(--lime)] hover:text-[var(--lime)] font-mono text-xs uppercase whitespace-nowrap shrink-0 transition-colors"
+              className="inline-flex items-center justify-center min-h-[38px] md:min-h-[44px] px-2 sm:px-3 border-2 border-[var(--paper)] text-[var(--paper)] hover:border-[var(--lime)] hover:text-[var(--lime)] font-mono text-[11px] sm:text-xs uppercase whitespace-nowrap shrink-0 transition-colors"
             >
-              <span className="sm:hidden">{currencyFormat === 'COMPACT' ? '₹ L' : '₹ F'}</span>
+              <span className="sm:hidden">{currencyFormat === 'COMPACT' ? '₹L' : '₹F'}</span>
               <span className="hidden sm:inline">
                 {currencyFormat === 'COMPACT' ? '₹ L/CR' : '₹ FULL'}
               </span>
@@ -270,7 +289,7 @@ export function GlidePathShell() {
               type="button"
               onClick={() => navigateTab('settings')}
               aria-label="Settings"
-              className={`md:hidden min-h-[44px] min-w-[44px] inline-flex items-center justify-center border-2 transition-colors ${
+              className={`md:hidden min-h-[38px] min-w-[38px] inline-flex items-center justify-center border-2 transition-colors ${
                 activeTab === 'settings'
                   ? 'border-[var(--lime)] text-[var(--lime)]'
                   : 'border-[var(--paper)] text-[var(--paper)]'
@@ -281,18 +300,29 @@ export function GlidePathShell() {
             <button
               type="button"
               onClick={() => setWizardOpen(true)}
-              className="poster-btn-primary inline-flex items-center gap-1.5 px-3 sm:px-5 text-xs sm:text-sm uppercase tracking-wide whitespace-nowrap shrink-0"
+              className="poster-btn-primary inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-5 text-[11px] sm:text-sm uppercase tracking-wide whitespace-nowrap shrink-0"
             >
-              <Plus className="w-4 h-4 stroke-[3]" />
+              <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[3]" />
               <span className="sm:hidden">Goal</span>
               <span className="hidden sm:inline">New Goal</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleLogout}
+              disabled={loggingOut}
+              title={currentUser ? `Sign out (${currentUser.email})` : 'Sign out'}
+              aria-label="Sign out"
+              className="hidden md:inline-flex items-center gap-1.5 min-h-[44px] px-2.5 border-2 border-[var(--paper)]/70 text-[var(--paper)] hover:border-[var(--vermilion)] hover:text-[var(--vermilion)] font-mono text-[11px] uppercase whitespace-nowrap shrink-0 transition-colors disabled:opacity-50"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span className="hidden xl:inline">{loggingOut ? '...' : 'Out'}</span>
             </button>
           </div>
         </div>
       </header>
 
       {/* Main Edge-to-Edge Poster Workspace */}
-      <main className="flex-1 w-full pb-20 md:pb-0">
+      <main className="flex-1 w-full pb-16 md:pb-0">
         {loading ? (
           showSkeleton ? (
             <WorkspaceSkeleton slowNotice={showSlowNotice} onRetry={fetchAll} />
@@ -407,6 +437,8 @@ export function GlidePathShell() {
             {activeTab === 'cams' && (
               <CamsImportView
                 goals={goals}
+                sipSchedules={sipSchedules}
+                existingInvestments={investments}
                 currencyFormat={currencyFormat}
                 preferredModel={settings.preferredModel}
                 onImportComplete={fetchAll}
@@ -490,16 +522,37 @@ export function GlidePathShell() {
                 );
               })}
             </div>
+            <div className="pt-2 border-t border-[var(--paper)]/25 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="font-mono text-xs font-bold text-[var(--paper)] truncate">
+                  {currentUser?.name || 'Signed In'}
+                </p>
+                {currentUser?.email && (
+                  <p className="font-mono text-[10px] text-[var(--paper)]/70 truncate">
+                    {currentUser.email}
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={handleLogout}
+                disabled={loggingOut}
+                className="min-h-[44px] px-3.5 inline-flex items-center gap-2 border-2 border-[var(--vermilion)] text-[var(--vermilion)] hover:bg-[var(--vermilion)] hover:text-[var(--paper)] font-mono text-xs font-bold uppercase whitespace-nowrap shrink-0 transition-colors disabled:opacity-50"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                {loggingOut ? 'Signing Out' : 'Sign Out'}
+              </button>
+            </div>
           </div>
         </div>
       )}
 
-      {/* Mobile Bottom Navigation Bar on Ink (5 spacious thumb tabs) */}
+      {/* Mobile Bottom Navigation Bar on Ink (5 compact thumb tabs) */}
       <nav
         aria-label="Mobile navigation"
         className="on-ink md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[var(--ink)] text-[var(--paper)] border-t-[3px] border-[var(--ink)] pb-safe"
       >
-        <div className="grid grid-cols-5 h-16 items-stretch">
+        <div className="grid grid-cols-5 h-13 items-stretch">
           {MOBILE_PRIMARY_TABS.map((tabId) => {
             const item = NAV_ITEMS.find((n) => n.id === tabId)!;
             const Icon = item.icon;
@@ -510,14 +563,14 @@ export function GlidePathShell() {
                 type="button"
                 onClick={() => navigateTab(item.id)}
                 aria-current={active ? 'page' : undefined}
-                className={`min-h-[44px] flex flex-col items-center justify-center gap-1 border-t-[3px] transition-colors ${
+                className={`min-h-[40px] flex flex-col items-center justify-center gap-0.5 border-t-[3px] transition-colors ${
                   active
                     ? 'text-[var(--lime)] border-[var(--lime)]'
                     : 'text-[var(--paper)] border-transparent'
                 }`}
               >
-                <Icon className="w-[18px] h-[18px]" />
-                <span className="font-mono text-[10px] uppercase tracking-wider leading-none">
+                <Icon className="w-[17px] h-[17px]" />
+                <span className="font-mono text-[9.5px] uppercase tracking-wide leading-none">
                   {item.mobileLabel}
                 </span>
               </button>
@@ -527,14 +580,14 @@ export function GlidePathShell() {
             type="button"
             onClick={() => setMobileMoreOpen((v) => !v)}
             aria-expanded={mobileMoreOpen}
-            className={`min-h-[44px] flex flex-col items-center justify-center gap-1 border-t-[3px] transition-colors ${
+            className={`min-h-[40px] flex flex-col items-center justify-center gap-0.5 border-t-[3px] transition-colors ${
               mobileMoreOpen || MOBILE_MORE_TABS.includes(activeTab)
                 ? 'text-[var(--lime)] border-[var(--lime)]'
                 : 'text-[var(--paper)] border-transparent'
             }`}
           >
-            <Menu className="w-[18px] h-[18px]" />
-            <span className="font-mono text-[10px] uppercase tracking-wider leading-none">
+            <Menu className="w-[17px] h-[17px]" />
+            <span className="font-mono text-[9.5px] uppercase tracking-wide leading-none">
               More
             </span>
           </button>

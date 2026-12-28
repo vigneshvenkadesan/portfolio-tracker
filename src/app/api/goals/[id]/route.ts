@@ -3,6 +3,7 @@ import { repository } from '../../../../server/db/repository.ts';
 import {
   apiError,
   ensureRepositoryReady,
+  guardApiRoute,
   readSanitizedJson,
 } from '../../../../server/lib/apiHelpers.ts';
 import type { GoalDoc } from '../../../../shared/types.ts';
@@ -13,11 +14,13 @@ interface RouteContext {
   params: Promise<{ id: string }>;
 }
 
-export async function GET(_request: Request, context: RouteContext) {
+export async function GET(request: Request, context: RouteContext) {
   try {
     await ensureRepositoryReady();
+    const auth = await guardApiRoute(request);
+    if (auth instanceof NextResponse) return auth;
     const { id } = await context.params;
-    const goal = await repository.getGoal(id);
+    const goal = await repository.getGoal(id, auth.userId);
     if (!goal) {
       return NextResponse.json({ error: 'Goal not found' }, { status: 404 });
     }
@@ -30,9 +33,11 @@ export async function GET(_request: Request, context: RouteContext) {
 export async function PATCH(request: Request, context: RouteContext) {
   try {
     await ensureRepositoryReady();
+    const auth = await guardApiRoute(request);
+    if (auth instanceof NextResponse) return auth;
     const { id } = await context.params;
     const body = await readSanitizedJson<Partial<GoalDoc>>(request);
-    const updated = await repository.updateGoal(id, body);
+    const updated = await repository.updateGoal(id, body, auth.userId);
     if (!updated) {
       return NextResponse.json({ error: 'Goal not found' }, { status: 404 });
     }
@@ -42,11 +47,13 @@ export async function PATCH(request: Request, context: RouteContext) {
   }
 }
 
-export async function DELETE(_request: Request, context: RouteContext) {
+export async function DELETE(request: Request, context: RouteContext) {
   try {
     await ensureRepositoryReady();
+    const auth = await guardApiRoute(request);
+    if (auth instanceof NextResponse) return auth;
     const { id } = await context.params;
-    const ok = await repository.deleteGoal(id);
+    const ok = await repository.deleteGoal(id, auth.userId);
     if (!ok) {
       return NextResponse.json({ error: 'Goal not found' }, { status: 404 });
     }

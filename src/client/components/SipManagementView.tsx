@@ -613,12 +613,15 @@ export function SipManagementView({
     <div className="w-full">
       {/* BAND 1: HERO COMMITMENTS */}
       <section className="poster-band bg-[var(--hero)] text-[var(--ink)]">
-        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-2.5 sm:gap-4">
           <div>
-            <p className="font-mono text-xs sm:text-sm uppercase tracking-wider">
-              AUTOMATED SIP SCHEDULER · FLEXIBLE PLAN CONTROLS · AUDIT TRAIL
+            <p className="font-mono text-[10px] sm:text-sm uppercase tracking-wider">
+              <span className="sm:hidden">MONTHLY SIP · {metrics.activeCount} ACTIVE</span>
+              <span className="hidden sm:inline">
+                AUTOMATED SIP SCHEDULER · FLEXIBLE PLAN CONTROLS · AUDIT TRAIL
+              </span>
             </p>
-            <div className="mt-2 overflow-hidden">
+            <div className="mt-1 sm:mt-2 overflow-hidden">
               <span
                 className="poster-hero-num tabular-nums"
                 style={{ ['--hero-fit' as string]: heroFit }}
@@ -626,30 +629,30 @@ export function SipManagementView({
                 {heroFormatted}
               </span>
             </div>
-            <p className="mt-2 font-mono text-xs sm:text-sm font-medium uppercase">
+            <p className="hidden sm:block mt-2 font-mono text-sm font-medium uppercase">
               ACTIVE MONTHLY SIP COMMITMENT · {metrics.activeCount} ACTIVE SCHEDULES ·{' '}
               {pendingEntries.length} PENDING CONFIRMATION
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
             <div className="flex items-center border-2 border-[var(--ink)] bg-[var(--paper)]">
               <input
                 type="date"
                 value={runAsOfDate}
                 onChange={(e) => setRunAsOfDate(e.target.value)}
                 aria-label="Run scheduler as of date"
-                className="px-2.5 py-2 font-mono text-xs bg-transparent min-h-[42px] focus:outline-none"
+                className="px-2 py-1.5 sm:px-2.5 sm:py-2 font-mono text-xs bg-transparent min-h-[38px] sm:min-h-[42px] focus:outline-none"
               />
               <button
                 type="button"
                 disabled={runningScheduler || schedulerLocked}
                 onClick={handleRunScheduler}
-                className="poster-btn-ink inline-flex items-center gap-1.5 px-3.5 text-xs uppercase border-0 border-l-2 border-[var(--ink)] whitespace-nowrap"
+                className="poster-btn-ink inline-flex items-center gap-1 px-2.5 sm:px-3.5 text-[11px] sm:text-xs uppercase border-0 border-l-2 border-[var(--ink)] whitespace-nowrap"
               >
                 <ActionButtonContent
                   busy={runningScheduler || schedulerLocked}
-                  idleLabel="RUN DUE SIPS"
+                  idleLabel="RUN SIPS"
                   busyLabel="RUNNING..."
                   idleIcon={<RefreshCw className="w-3.5 h-3.5" />}
                 />
@@ -659,32 +662,33 @@ export function SipManagementView({
               type="button"
               onClick={() => openCreateScheduleModal()}
               disabled={goals.length === 0}
-              className="poster-btn-primary inline-flex items-center gap-1.5 px-4 text-xs sm:text-sm uppercase whitespace-nowrap"
+              className="poster-btn-primary inline-flex items-center gap-1 px-3 sm:px-4 text-[11px] sm:text-sm uppercase whitespace-nowrap"
             >
-              <Plus className="w-4 h-4 stroke-[3]" />
-              NEW SIP SCHEDULE
+              <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[3]" />
+              <span className="sm:hidden">NEW SIP</span>
+              <span className="hidden sm:inline">NEW SIP SCHEDULE</span>
             </button>
           </div>
         </div>
 
-        {/* 4 Key Stats */}
-        <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-8 gap-y-4">
-          <div className="pt-3 border-t-[3px] border-[var(--ink)] flex items-baseline justify-between gap-3">
-            <span className="font-mono text-xs uppercase">PLANNED ANNUAL</span>
+        {/* 4 Key Stats (2x2 on mobile) */}
+        <div className="mt-4 sm:mt-6 grid grid-cols-2 lg:grid-cols-4 gap-x-3 gap-y-2.5 sm:gap-x-8 sm:gap-y-4">
+          <div className="pt-2 sm:pt-3 border-t-[2px] sm:border-t-[3px] border-[var(--ink)] flex flex-col sm:flex-row sm:items-baseline justify-between gap-0.5 sm:gap-3">
+            <span className="font-mono text-[10px] sm:text-xs uppercase">ANNUAL</span>
             <span className="poster-stat-value">
               {formatINR(metrics.totalPlannedAnnual, currencyFormat)}
             </span>
           </div>
-          <div className="pt-3 border-t-[3px] border-[var(--ink)] flex items-baseline justify-between gap-3">
-            <span className="font-mono text-xs uppercase">PENDING REVIEW</span>
+          <div className="pt-2 sm:pt-3 border-t-[2px] sm:border-t-[3px] border-[var(--ink)] flex flex-col sm:flex-row sm:items-baseline justify-between gap-0.5 sm:gap-3">
+            <span className="font-mono text-[10px] sm:text-xs uppercase">PENDING</span>
             <span className="poster-stat-value">{pendingEntries.length}</span>
           </div>
-          <div className="pt-3 border-t-[3px] border-[var(--ink)] flex items-baseline justify-between gap-3">
-            <span className="font-mono text-xs uppercase">NEEDS ATTENTION</span>
+          <div className="pt-2 sm:pt-3 border-t-[2px] sm:border-t-[3px] border-[var(--ink)] flex flex-col sm:flex-row sm:items-baseline justify-between gap-0.5 sm:gap-3">
+            <span className="font-mono text-[10px] sm:text-xs uppercase">ATTENTION</span>
             <span className="poster-stat-value">{metrics.attentionCount}</span>
           </div>
-          <div className="pt-3 border-t-[3px] border-[var(--ink)] flex items-baseline justify-between gap-3">
-            <span className="font-mono text-xs uppercase">PAUSED / DONE</span>
+          <div className="pt-2 sm:pt-3 border-t-[2px] sm:border-t-[3px] border-[var(--ink)] flex flex-col sm:flex-row sm:items-baseline justify-between gap-0.5 sm:gap-3">
+            <span className="font-mono text-[10px] sm:text-xs uppercase">PAUSED/DONE</span>
             <span className="poster-stat-value">
               {metrics.pausedCount}/{metrics.completedCount}
             </span>

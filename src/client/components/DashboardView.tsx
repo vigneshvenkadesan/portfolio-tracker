@@ -67,6 +67,7 @@ export function DashboardView({
   const [searchQuery, setSearchQuery] = useState('');
   const [goalFilter, setGoalFilter] = useState<string>('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'REDEEMED'>('ACTIVE');
+  const [showAllHoldingsMobile, setShowAllHoldingsMobile] = useState(false);
 
   // Valuation editor modal state
   const [editingHolding, setEditingHolding] = useState<ComputedHolding | null>(null);
@@ -95,7 +96,11 @@ export function DashboardView({
     ).length;
     const aheadCount = enrichedGoals.filter((g) => g.status === 'AHEAD').length;
     const attentionCount = enrichedGoals.filter((g) => g.status === 'NEEDS_ATTENTION').length;
-    const totalMonthlySip = enrichedGoals.reduce((sum, g) => sum + g.plannedMonthlySip, 0);
+    const totalPlannedMonthlySip = enrichedGoals.reduce((sum, g) => sum + g.plannedMonthlySip, 0);
+    const totalMonthlySip =
+      dashboard.activeMonthlySipCommitments > 0
+        ? dashboard.activeMonthlySipCommitments
+        : totalPlannedMonthlySip;
 
     // Weighted portfolio target allocation across goals
     const useValueWeights = enrichedGoals.some((g) => g.currentValue > 0);
@@ -123,6 +128,7 @@ export function DashboardView({
       aheadCount,
       attentionCount,
       totalMonthlySip,
+      totalPlannedMonthlySip,
       weightedTargetEquity: Number(weightedTargetEquity.toFixed(0)),
       weightedTargetDebt: Number(weightedTargetDebt.toFixed(0)),
     };
@@ -302,25 +308,32 @@ export function DashboardView({
     <div className="w-full">
       {/* BAND 1: HERO VALUE + KEY STATS */}
       <section className="poster-band bg-[var(--hero)] text-[var(--ink)]">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
-          <div className="font-mono text-xs sm:text-sm uppercase tracking-wider font-medium">
-            PORTFOLIO VALUE · {enrichedGoals.length} {enrichedGoals.length === 1 ? 'GOAL' : 'GOALS'} ·{' '}
-            {portfolioOverview.overallCompletionPercent.toFixed(1)}% FUNDED
+        <div className="flex flex-row items-center justify-between gap-2 mb-2 sm:mb-4">
+          <div className="font-mono text-[11px] sm:text-sm uppercase tracking-wider font-medium truncate">
+            <span className="sm:hidden">
+              {enrichedGoals.length} {enrichedGoals.length === 1 ? 'GOAL' : 'GOALS'} ·{' '}
+              {portfolioOverview.overallCompletionPercent.toFixed(0)}% FUNDED
+            </span>
+            <span className="hidden sm:inline">
+              PORTFOLIO VALUE · {enrichedGoals.length} {enrichedGoals.length === 1 ? 'GOAL' : 'GOALS'} ·{' '}
+              {portfolioOverview.overallCompletionPercent.toFixed(1)}% FUNDED
+            </span>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             <button
               type="button"
               onClick={onNavigateCams}
-              className="poster-btn-secondary inline-flex items-center gap-2 px-4 text-xs sm:text-sm uppercase tracking-wide whitespace-nowrap"
+              className="poster-btn-secondary inline-flex items-center gap-1 sm:gap-2 px-2.5 sm:px-4 text-[11px] sm:text-sm uppercase tracking-wide whitespace-nowrap"
             >
-              <UploadCloud className="w-4 h-4 stroke-[2.5]" />
-              Import CAS
+              <UploadCloud className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[2.5]" />
+              <span className="sm:hidden">CAS</span>
+              <span className="hidden sm:inline">Import CAS</span>
             </button>
             <button
               type="button"
               onClick={onOpenNewGoal}
-              className="poster-btn-primary inline-flex items-center gap-2 px-4 text-xs sm:text-sm uppercase tracking-wide whitespace-nowrap"
+              className="hidden sm:inline-flex poster-btn-primary items-center gap-2 px-4 text-sm uppercase tracking-wide whitespace-nowrap"
             >
               <Plus className="w-4 h-4 stroke-[3]" />
               New Goal
@@ -329,7 +342,7 @@ export function DashboardView({
         </div>
 
         {/* Hero Big Number — guaranteed non-overflow even without web fonts */}
-        <div className="w-full overflow-hidden py-1">
+        <div className="w-full overflow-hidden py-0.5 sm:py-1">
           <h1
             className="poster-hero-num text-[var(--ink)] tabular-nums"
             style={{ ['--hero-fit' as string]: heroFitFactor }}
@@ -338,44 +351,67 @@ export function DashboardView({
           </h1>
         </div>
 
-        {/* Gain / Loss on Vermilion: ALWAYS ink with ▲ or ▼ */}
-        <div className="mt-3 flex flex-wrap items-baseline gap-x-6 gap-y-2 font-mono text-sm sm:text-base font-medium text-[var(--ink)] tabular-nums">
+        {/* Gain / Loss on Hero: ALWAYS ink with ▲ or ▼ */}
+        <div className="mt-1.5 sm:mt-3 flex flex-wrap items-baseline gap-x-4 sm:gap-x-6 gap-y-1 font-mono text-xs sm:text-base font-medium text-[var(--ink)] tabular-nums">
           <span>
             {isGain ? '▲' : '▼'}{' '}
             {formatINR(dashboard.totalGains, currencyFormat, { signed: true })} (
-            {formatPercent(dashboard.overallReturnPercent, 2, true)})
+            {formatPercent(dashboard.overallReturnPercent, 1, true)})
           </span>
-          <span>
-            REMAINING {formatINR(portfolioOverview.remainingToAchieve, currencyFormat)}
+          <span className="text-[11px] sm:text-base">
+            LEFT {formatINR(portfolioOverview.remainingToAchieve, currencyFormat)}
           </span>
         </div>
 
-        {/* Key Stats Row: DM Mono label left, 36px display value right, 3px ink rule above each */}
-        <div className="mt-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-8 gap-y-5">
-          <div className="border-t-[3px] border-[var(--ink)] pt-3 flex items-baseline justify-between gap-4">
-            <span className="font-mono text-xs uppercase tracking-wider">TARGET WEALTH</span>
-            <span className="poster-stat-value text-right">
+        {/* Key Stats Row: 2x2 compact grid on mobile, 4-col on desktop */}
+        <div className="mt-4 sm:mt-8 grid grid-cols-2 lg:grid-cols-4 gap-x-3 gap-y-2.5 sm:gap-x-8 sm:gap-y-5">
+          <div className="border-t-[2px] sm:border-t-[3px] border-[var(--ink)] pt-2 sm:pt-3 flex flex-col sm:flex-row sm:items-baseline justify-between gap-0.5 sm:gap-4">
+            <span className="font-mono text-[10px] sm:text-xs uppercase tracking-wider">
+              <span className="sm:hidden">TARGET</span>
+              <span className="hidden sm:inline">TARGET WEALTH</span>
+            </span>
+            <span className="poster-stat-value sm:text-right">
               {formatINR(portfolioOverview.totalTargetWealth, currencyFormat)}
             </span>
           </div>
 
-          <div className="border-t-[3px] border-[var(--ink)] pt-3 flex items-baseline justify-between gap-4">
-            <span className="font-mono text-xs uppercase tracking-wider">NET INVESTED</span>
-            <span className="poster-stat-value text-right">
+          <div className="border-t-[2px] sm:border-t-[3px] border-[var(--ink)] pt-2 sm:pt-3 flex flex-col sm:flex-row sm:items-baseline justify-between gap-0.5 sm:gap-4">
+            <span className="font-mono text-[10px] sm:text-xs uppercase tracking-wider">
+              <span className="sm:hidden">INVESTED</span>
+              <span className="hidden sm:inline">NET INVESTED</span>
+            </span>
+            <span className="poster-stat-value sm:text-right">
               {formatINR(portfolioOverview.totalInvested, currencyFormat)}
             </span>
           </div>
 
-          <div className="border-t-[3px] border-[var(--ink)] pt-3 flex items-baseline justify-between gap-4">
-            <span className="font-mono text-xs uppercase tracking-wider">MONTHLY SIP</span>
-            <span className="poster-stat-value text-right">
-              {formatINR(portfolioOverview.totalMonthlySip, currencyFormat)}
+          <div className="border-t-[2px] sm:border-t-[3px] border-[var(--ink)] pt-2 sm:pt-3 flex flex-col sm:flex-row sm:items-baseline justify-between gap-0.5 sm:gap-4">
+            <span className="font-mono text-[10px] sm:text-xs uppercase tracking-wider">
+              <span className="sm:hidden">SIP / MO</span>
+              <span className="hidden sm:inline">MONTHLY SIP</span>
             </span>
+            <div className="sm:text-right">
+              <span className="poster-stat-value block">
+                {formatINR(portfolioOverview.totalMonthlySip, currencyFormat)}
+              </span>
+              {dashboard.activeMonthlySipCommitments > 0 &&
+                Math.abs(
+                  portfolioOverview.totalPlannedMonthlySip -
+                    dashboard.activeMonthlySipCommitments
+                ) >= 1 && (
+                  <span className="block font-mono text-[10px] uppercase opacity-75">
+                    PLAN {formatINR(portfolioOverview.totalPlannedMonthlySip, currencyFormat)}
+                  </span>
+                )}
+            </div>
           </div>
 
-          <div className="border-t-[3px] border-[var(--ink)] pt-3 flex items-baseline justify-between gap-4">
-            <span className="font-mono text-xs uppercase tracking-wider">ON TRACK / FIX</span>
-            <span className="poster-stat-value text-right">
+          <div className="border-t-[2px] sm:border-t-[3px] border-[var(--ink)] pt-2 sm:pt-3 flex flex-col sm:flex-row sm:items-baseline justify-between gap-0.5 sm:gap-4">
+            <span className="font-mono text-[10px] sm:text-xs uppercase tracking-wider">
+              <span className="sm:hidden">TRACK / FIX</span>
+              <span className="hidden sm:inline">ON TRACK / FIX</span>
+            </span>
+            <span className="poster-stat-value sm:text-right">
               {portfolioOverview.onTrackCount} / {portfolioOverview.attentionCount}
             </span>
           </div>
@@ -384,29 +420,29 @@ export function DashboardView({
 
       {/* BAND 2: PERFORMANCE CHART (INK) */}
       <section className="on-ink poster-band bg-[var(--ink)] text-[var(--paper)]">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-5">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 sm:gap-4 mb-3 sm:mb-5">
           <div>
             <h2 className="poster-section-title text-[var(--paper)]">PERFORMANCE</h2>
-            <p className="mt-1 font-mono text-xs text-[var(--muted-ink)] uppercase tracking-wider">
+            <p className="hidden sm:block mt-1 font-mono text-xs text-[var(--muted-ink)] uppercase tracking-wider">
               PORTFOLIO CORPUS VS BENCHMARK &amp; NET INVESTED
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-5 font-mono text-xs uppercase">
-            <span className="inline-flex items-center gap-2 text-[var(--lime)]">
-              <span className="inline-block w-6 h-[4px] bg-[var(--lime)]" aria-hidden="true" />
+          <div className="flex flex-wrap items-center gap-3 sm:gap-5 font-mono text-[10px] sm:text-xs uppercase">
+            <span className="inline-flex items-center gap-1.5 sm:gap-2 text-[var(--lime)]">
+              <span className="inline-block w-4 sm:w-6 h-[3px] sm:h-[4px] bg-[var(--lime)]" aria-hidden="true" />
               PORTFOLIO
             </span>
-            <span className="inline-flex items-center gap-2 text-[var(--paper)]">
+            <span className="inline-flex items-center gap-1.5 sm:gap-2 text-[var(--paper)]">
               <span
-                className="inline-block w-6 h-0 border-t-2 border-dashed border-[var(--paper)]"
+                className="inline-block w-4 sm:w-6 h-0 border-t-2 border-dashed border-[var(--paper)]"
                 aria-hidden="true"
               />
               BENCHMARK
             </span>
-            <span className="inline-flex items-center gap-2 text-[#A8A8A0]">
+            <span className="inline-flex items-center gap-1.5 sm:gap-2 text-[#A8A8A0]">
               <span
-                className="inline-block w-6 h-0 border-t-2 border-dotted border-[#A8A8A0]"
+                className="inline-block w-4 sm:w-6 h-0 border-t-2 border-dotted border-[#A8A8A0]"
                 aria-hidden="true"
               />
               INVESTED
@@ -414,7 +450,7 @@ export function DashboardView({
           </div>
         </div>
 
-        <div className="h-[260px] sm:h-[320px] w-full">
+        <div className="h-[185px] sm:h-[320px] w-full">
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={performanceSeries} margin={{ top: 10, right: 16, left: 4, bottom: 4 }}>
               <CartesianGrid stroke="#2A2A27" strokeDasharray="3 3" vertical={false} />
@@ -482,32 +518,37 @@ export function DashboardView({
 
       {/* BAND 3: ALLOCATION STRIP (PAPER, VERMILION EQUITY + LILAC DEBT) */}
       <section className="poster-band bg-[var(--paper)] text-[var(--ink)]">
-        <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2 mb-4">
+        <div className="flex flex-row items-baseline justify-between gap-2 mb-2.5 sm:mb-4">
           <h2 className="poster-section-title">ALLOCATION</h2>
-          <div className="font-mono text-xs uppercase tabular-nums">
-            ACTUAL {eqPct.toFixed(1)}% EQ / {dtPct.toFixed(1)}% DT · WEIGHTED TARGET{' '}
-            {portfolioOverview.weightedTargetEquity}% / {portfolioOverview.weightedTargetDebt}%
+          <div className="font-mono text-[10px] sm:text-xs uppercase tabular-nums text-right">
+            <span className="sm:hidden">
+              TGT {portfolioOverview.weightedTargetEquity}/{portfolioOverview.weightedTargetDebt}
+            </span>
+            <span className="hidden sm:inline">
+              ACTUAL {eqPct.toFixed(1)}% EQ / {dtPct.toFixed(1)}% DT · WEIGHTED TARGET{' '}
+              {portfolioOverview.weightedTargetEquity}% / {portfolioOverview.weightedTargetDebt}%
+            </span>
           </div>
         </div>
 
-        <div className="w-full border-[3px] border-[var(--ink)] flex flex-col sm:flex-row">
+        <div className="w-full border-[3px] border-[var(--ink)] grid grid-cols-2 sm:flex sm:flex-row">
           <div
             style={{ flexBasis: `${eqFlex}%` }}
-            className="bg-[var(--vermilion)] text-[var(--ink)] p-4 sm:p-6 flex flex-col justify-between min-h-[112px] border-b-[3px] sm:border-b-0 sm:border-r-[3px] border-[var(--ink)]"
+            className="bg-[var(--vermilion)] text-[var(--ink)] p-3 sm:p-6 flex flex-col justify-between min-h-[78px] sm:min-h-[112px] border-r-[3px] border-[var(--ink)]"
           >
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="font-extrabold text-sm sm:text-base uppercase tracking-wide">
+            <div className="flex items-baseline justify-between gap-1">
+              <span className="font-extrabold text-xs sm:text-base uppercase tracking-wide">
                 EQUITY
               </span>
-              <span className="font-mono text-xs uppercase">
-                TARGET {portfolioOverview.weightedTargetEquity}%
+              <span className="font-mono text-[10px] sm:text-xs uppercase">
+                T:{portfolioOverview.weightedTargetEquity}%
               </span>
             </div>
-            <div className="mt-3 flex items-baseline justify-between gap-3 flex-wrap">
-              <span className="poster-display text-4xl sm:text-5xl leading-none tabular-nums">
+            <div className="mt-1.5 sm:mt-3 flex items-baseline justify-between gap-1 sm:gap-3 flex-wrap">
+              <span className="poster-display text-2xl sm:text-5xl leading-none tabular-nums">
                 {eqPct.toFixed(1)}%
               </span>
-              <span className="font-mono text-xs sm:text-sm font-medium tabular-nums">
+              <span className="font-mono text-[11px] sm:text-sm font-medium tabular-nums">
                 {formatINR(dashboard.equityValue, currencyFormat)}
               </span>
             </div>
@@ -515,21 +556,21 @@ export function DashboardView({
 
           <div
             style={{ flexBasis: `${dtFlex}%` }}
-            className="bg-[var(--lilac)] text-[var(--ink)] p-4 sm:p-6 flex flex-col justify-between min-h-[112px]"
+            className="bg-[var(--lilac)] text-[var(--ink)] p-3 sm:p-6 flex flex-col justify-between min-h-[78px] sm:min-h-[112px]"
           >
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="font-extrabold text-sm sm:text-base uppercase tracking-wide">
+            <div className="flex items-baseline justify-between gap-1">
+              <span className="font-extrabold text-xs sm:text-base uppercase tracking-wide">
                 DEBT
               </span>
-              <span className="font-mono text-xs uppercase">
-                TARGET {portfolioOverview.weightedTargetDebt}%
+              <span className="font-mono text-[10px] sm:text-xs uppercase">
+                T:{portfolioOverview.weightedTargetDebt}%
               </span>
             </div>
-            <div className="mt-3 flex items-baseline justify-between gap-3 flex-wrap">
-              <span className="poster-display text-4xl sm:text-5xl leading-none tabular-nums">
+            <div className="mt-1.5 sm:mt-3 flex items-baseline justify-between gap-1 sm:gap-3 flex-wrap">
+              <span className="poster-display text-2xl sm:text-5xl leading-none tabular-nums">
                 {dtPct.toFixed(1)}%
               </span>
-              <span className="font-mono text-xs sm:text-sm font-medium tabular-nums">
+              <span className="font-mono text-[11px] sm:text-sm font-medium tabular-nums">
                 {formatINR(dashboard.debtValue, currencyFormat)}
               </span>
             </div>
@@ -540,12 +581,12 @@ export function DashboardView({
       {/* BAND 4: HOLDINGS TABLE WIDE (MINT) BESIDE NUMBERED "FIX THESE" LIST NARROW (YELLOW) */}
       <section className="w-full grid grid-cols-1 lg:grid-cols-12 border-b-[3px] border-[var(--ink)]">
         {/* Wide Holdings Table on Mint */}
-        <div className="lg:col-span-8 bg-[var(--mint)] text-[var(--ink)] px-4 py-5 sm:px-8 sm:py-6 min-w-0">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-4">
-            <div>
+        <div className="lg:col-span-8 bg-[var(--mint)] text-[var(--ink)] px-3 py-3.5 sm:px-8 sm:py-6 min-w-0">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 sm:gap-3 mb-2.5 sm:mb-4">
+            <div className="flex items-baseline justify-between gap-2 sm:block">
               <h2 className="poster-section-title">HOLDINGS</h2>
-              <p className="mt-1 font-mono text-xs uppercase tabular-nums">
-                {activeHoldingsCount} ACTIVE FOLIOS · {dashboard.fundHouseExposure.length} AMCS
+              <p className="sm:mt-1 font-mono text-[10px] sm:text-xs uppercase tabular-nums">
+                {activeHoldingsCount} ACTIVE · {dashboard.fundHouseExposure.length} AMCS
               </p>
             </div>
 
@@ -589,52 +630,66 @@ export function DashboardView({
             </div>
           </div>
 
-          {/* Mobile Card Layout for Holdings */}
+          {/* Mobile Compact Card Layout for Holdings (progressive disclosure > 4) */}
           <div className="md:hidden border-t-[3px] border-[var(--ink)] divide-y-2 divide-[var(--ink)]">
             {filteredHoldings.length === 0 ? (
-              <div className="py-10 text-center font-mono text-sm">
-                NO HOLDINGS MATCH THIS FILTER.
+              <div className="py-6 text-center font-mono text-xs">
+                NO HOLDINGS FOUND.
               </div>
             ) : (
-              filteredHoldings.map((h) => {
-                const positive = h.totalGains >= 0;
-                return (
-                  <div key={h.key} className="py-4 space-y-2.5">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="font-extrabold text-sm leading-snug">{h.schemeName}</div>
-                        <div className="font-mono text-[11px] uppercase mt-0.5 truncate">
-                          {h.goalName} · {h.fundType} · {h.folioNumber}
+              <>
+                {(showAllHoldingsMobile ? filteredHoldings : filteredHoldings.slice(0, 4)).map((h) => {
+                  const positive = h.totalGains >= 0;
+                  return (
+                    <div key={h.key} className="py-2.5 space-y-1.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-extrabold text-xs leading-tight truncate">
+                            {h.schemeName}
+                          </div>
+                          <div className="font-mono text-[10px] uppercase mt-0.5 truncate opacity-75">
+                            {h.goalName} · {h.fundType}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => openValuationEditor(h)}
+                          className="inline-flex items-center gap-1 min-h-[32px] px-2 border-2 border-[var(--ink)] bg-[var(--paper)] hover:bg-[var(--lime)] font-mono text-[10px] font-extrabold uppercase shrink-0"
+                        >
+                          <Edit3 className="w-3 h-3" />
+                          NAV
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-3 gap-2 font-mono text-[11px] tabular-nums">
+                        <div>
+                          <span className="text-[9px] uppercase opacity-70 mr-1">INV</span>
+                          <span>{formatINR(h.netInvested, currencyFormat)}</span>
+                        </div>
+                        <div>
+                          <span className="text-[9px] uppercase opacity-70 mr-1">VAL</span>
+                          <strong>{formatINR(h.currentValue, currencyFormat)}</strong>
+                        </div>
+                        <div className={`text-right ${positive ? 'text-[var(--gain)]' : 'text-[var(--loss)]'}`}>
+                          <strong>
+                            {positive ? '▲' : '▼'} {formatPercent(h.returnPercent, 1)}
+                          </strong>
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => openValuationEditor(h)}
-                        className="inline-flex items-center gap-1 min-h-[44px] px-3 border-2 border-[var(--ink)] bg-[var(--paper)] hover:bg-[var(--lime)] text-xs font-extrabold uppercase shrink-0"
-                      >
-                        <Edit3 className="w-3.5 h-3.5" />
-                        NAV
-                      </button>
                     </div>
-                    <div className="grid grid-cols-3 gap-2 font-mono text-xs tabular-nums pt-1 border-t border-[var(--ink)]/25">
-                      <div>
-                        <span className="block text-[10px] uppercase">INVESTED</span>
-                        <span>{formatINR(h.netInvested, currencyFormat)}</span>
-                      </div>
-                      <div>
-                        <span className="block text-[10px] uppercase">VALUE</span>
-                        <strong>{formatINR(h.currentValue, currencyFormat)}</strong>
-                      </div>
-                      <div className={positive ? 'text-[var(--gain)]' : 'text-[var(--loss)]'}>
-                        <span className="block text-[10px] uppercase text-[var(--ink)]">GAIN</span>
-                        <strong>
-                          {positive ? '▲' : '▼'} {formatPercent(h.returnPercent, 1)}
-                        </strong>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })
+                  );
+                })}
+                {filteredHoldings.length > 4 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllHoldingsMobile((v) => !v)}
+                    className="w-full py-2.5 font-mono text-[11px] font-extrabold uppercase text-center hover:bg-[var(--lime)] transition-colors"
+                  >
+                    {showAllHoldingsMobile
+                      ? 'SHOW LESS ▲'
+                      : `SHOW ALL ${filteredHoldings.length} HOLDINGS ▼`}
+                  </button>
+                )}
+              </>
             )}
           </div>
 
@@ -717,11 +772,11 @@ export function DashboardView({
         </div>
 
         {/* Narrow Numbered "Fix These" List on Yellow */}
-        <aside className="lg:col-span-4 bg-[var(--yellow)] text-[var(--ink)] px-4 py-5 sm:px-8 sm:py-6 border-t-[3px] lg:border-t-0 lg:border-l-[3px] border-[var(--ink)] flex flex-col justify-between">
+        <aside className="lg:col-span-4 bg-[var(--yellow)] text-[var(--ink)] px-3 py-3.5 sm:px-8 sm:py-6 border-t-[3px] lg:border-t-0 lg:border-l-[3px] border-[var(--ink)] flex flex-col justify-between">
           <div>
-            <div className="flex items-baseline justify-between gap-2 mb-4">
+            <div className="flex items-baseline justify-between gap-2 mb-2.5 sm:mb-4">
               <h2 className="poster-section-title">FIX THESE</h2>
-              <span className="font-mono text-xs uppercase">
+              <span className="font-mono text-[10px] sm:text-xs uppercase">
                 {insights.length + ((dashboard.pendingScheduledSipCount ?? 0) > 0 ? 1 : 0)}{' '}
                 {insights.length + ((dashboard.pendingScheduledSipCount ?? 0) > 0 ? 1 : 0) === 1
                   ? 'ITEM'
@@ -730,30 +785,30 @@ export function DashboardView({
             </div>
 
             {(dashboard.pendingScheduledSipCount ?? 0) > 0 && (
-              <div className="border-t-[3px] border-[var(--ink)] py-4 border-b-2 border-[var(--ink)] flex items-start gap-3">
-                <span className="poster-display text-2xl leading-none shrink-0 tabular-nums">
+              <div className="border-t-[3px] border-[var(--ink)] py-2.5 sm:py-4 border-b-2 border-[var(--ink)] flex items-start gap-2.5 sm:gap-3">
+                <span className="poster-display text-xl sm:text-2xl leading-none shrink-0 tabular-nums">
                   00
                 </span>
                 <div className="flex-1 min-w-0">
-                  <div className="font-mono text-[11px] uppercase tracking-wider text-[var(--loss)] font-extrabold">
+                  <div className="font-mono text-[10px] sm:text-[11px] uppercase tracking-wider text-[var(--loss)] font-extrabold">
                     ▲ PENDING SIPS
                   </div>
-                  <h3 className="mt-0.5 font-extrabold text-sm sm:text-base leading-snug">
-                    {dashboard.pendingScheduledSipCount} Scheduled SIP
-                    {dashboard.pendingScheduledSipCount === 1 ? '' : 's'} awaiting confirmation
+                  <h3 className="mt-0.5 font-extrabold text-xs sm:text-base leading-snug">
+                    {dashboard.pendingScheduledSipCount} SIP
+                    {dashboard.pendingScheduledSipCount === 1 ? '' : 's'} to confirm
                   </h3>
-                  <p className="mt-1 font-mono text-xs tabular-nums">
+                  <p className="hidden md:block mt-1 font-mono text-xs tabular-nums">
                     NOT COUNTED AS INVESTED UNTIL CONFIRMED EXECUTED
                   </p>
                   {onNavigateSips && (
-                    <div className="mt-2.5 flex justify-end">
+                    <div className="mt-1.5 sm:mt-2.5 flex justify-end">
                       <button
                         type="button"
                         onClick={onNavigateSips}
-                        className="inline-flex items-center gap-1 min-h-[38px] px-3 border-2 border-[var(--ink)] bg-[var(--paper)] hover:bg-[var(--lime)] text-xs font-extrabold uppercase"
+                        className="inline-flex items-center gap-1 min-h-[32px] sm:min-h-[38px] px-2.5 sm:px-3 border-2 border-[var(--ink)] bg-[var(--paper)] hover:bg-[var(--lime)] text-[10px] sm:text-xs font-extrabold uppercase"
                       >
-                        REVIEW SIPS
-                        <ArrowRight className="w-3.5 h-3.5" />
+                        REVIEW
+                        <ArrowRight className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
                       </button>
                     </div>
                   )}
@@ -762,9 +817,9 @@ export function DashboardView({
             )}
 
             {insights.length === 0 && (dashboard.pendingScheduledSipCount ?? 0) === 0 ? (
-              <div className="border-t-[3px] border-[var(--ink)] pt-4 space-y-3">
-                <p className="font-extrabold text-base">ALL GOALS ARE ON TRACK.</p>
-                <p className="font-mono text-xs">
+              <div className="border-t-[3px] border-[var(--ink)] pt-3 sm:pt-4 space-y-2 sm:space-y-3">
+                <p className="font-extrabold text-sm sm:text-base">ALL GOALS ON TRACK.</p>
+                <p className="hidden md:block font-mono text-xs">
                   NO DRIFT ALERTS OR SHORTFALLS DETECTED RIGHT NOW.
                 </p>
                 {onNavigateReview && (
@@ -783,35 +838,37 @@ export function DashboardView({
                 {insights.map((insight, idx) => (
                   <li
                     key={insight.id}
-                    className="py-4 border-b-2 border-[var(--ink)] last:border-b-0 flex items-start gap-3"
+                    className="py-2.5 sm:py-4 border-b-2 border-[var(--ink)] last:border-b-0 flex items-start gap-2.5 sm:gap-3"
                   >
-                    <span className="poster-display text-2xl leading-none shrink-0 tabular-nums">
+                    <span className="poster-display text-xl sm:text-2xl leading-none shrink-0 tabular-nums">
                       {String(idx + 1).padStart(2, '0')}
                     </span>
                     <div className="flex-1 min-w-0">
-                      <div className="font-mono text-[11px] uppercase tracking-wider">
+                      <div className="font-mono text-[10px] sm:text-[11px] uppercase tracking-wider">
                         {insight.tone === 'warning'
                           ? `▼ ${insight.category}`
                           : insight.tone === 'positive'
                             ? `▲ ${insight.category}`
                             : `● ${insight.category}`}
                       </div>
-                      <h3 className="mt-0.5 font-extrabold text-sm sm:text-base leading-snug">
+                      <h3 className="mt-0.5 font-extrabold text-xs sm:text-base leading-snug">
                         {insight.title}
                       </h3>
-                      <p className="mt-1 font-mono text-xs tabular-nums">{insight.what}</p>
-                      <div className="mt-2.5 flex items-center justify-between gap-2 flex-wrap">
-                        <span className="font-mono text-xs font-medium tabular-nums">
+                      <p className="hidden md:block mt-1 font-mono text-xs tabular-nums">
+                        {insight.what}
+                      </p>
+                      <div className="mt-1.5 sm:mt-2.5 flex items-center justify-between gap-2 flex-wrap">
+                        <span className="font-mono text-[10px] sm:text-xs font-medium tabular-nums">
                           {insight.action}
                         </span>
                         {insight.goalId && (
                           <button
                             type="button"
                             onClick={() => onSelectGoal(insight.goalId!)}
-                            className="inline-flex items-center gap-1 min-h-[38px] px-3 border-2 border-[var(--ink)] bg-[var(--paper)] hover:bg-[var(--lime)] text-xs font-extrabold uppercase"
+                            className="inline-flex items-center gap-1 min-h-[30px] sm:min-h-[38px] px-2 sm:px-3 border-2 border-[var(--ink)] bg-[var(--paper)] hover:bg-[var(--lime)] text-[10px] sm:text-xs font-extrabold uppercase"
                           >
                             OPEN
-                            <ArrowRight className="w-3.5 h-3.5" />
+                            <ArrowRight className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
                           </button>
                         )}
                       </div>
@@ -880,35 +937,45 @@ export function DashboardView({
                       onSelectGoal(item.goal._id);
                     }
                   }}
-                  className="group cursor-pointer text-left p-5 sm:p-6 bg-[var(--paper)] hover:bg-[var(--mint)] border-r-[3px] border-b-[3px] border-[var(--ink)] transition-colors flex flex-col justify-between gap-4"
+                  className="group cursor-pointer text-left p-3 sm:p-6 bg-[var(--paper)] hover:bg-[var(--mint)] border-r-[3px] border-b-[3px] border-[var(--ink)] transition-colors flex flex-col justify-between gap-2.5 sm:gap-4"
                 >
-                  <div className="flex items-start justify-between gap-4">
-                    <div className="flex items-start gap-3.5 min-w-0">
-                      <GoalIllustration motif={item.motif} size={48} />
+                  <div className="flex items-start justify-between gap-2.5 sm:gap-4">
+                    <div className="flex items-start gap-2.5 sm:gap-3.5 min-w-0">
+                      <span className="sm:hidden shrink-0">
+                        <GoalIllustration motif={item.motif} size={36} />
+                      </span>
+                      <span className="hidden sm:inline-flex shrink-0">
+                        <GoalIllustration motif={item.motif} size={48} />
+                      </span>
                       <div className="min-w-0">
-                        <p className="font-mono text-[11px] uppercase tracking-wider tabular-nums">
-                          {getGoalCategoryLabel(item.motif)} ·{' '}
-                          {formatDateShort(item.timelineStartDate)} →{' '}
-                          {formatDateShort(item.timelineEndDate)} · {item.durationLabel} (
-                          {item.investmentMonths}M)
-                          {item.goal.type !== 'RETIREMENT' &&
-                          (item.goal.payoutDurationYears ?? 1) > 1
-                            ? (() => {
-                                const drawdowns = item.projection.rows.filter(
-                                  (r) => r.phase === 'DRAWDOWN'
-                                );
-                                const lastDraw = drawdowns[drawdowns.length - 1];
-                                return ` · ${item.goal.payoutDurationYears}Y SPEND${
-                                  lastDraw ? ` → ${lastDraw.year}` : ''
-                                }`;
-                              })()
-                            : ''}
+                        <p className="font-mono text-[10px] sm:text-[11px] uppercase tracking-wider tabular-nums truncate">
+                          <span className="sm:hidden">
+                            {item.goal.startYear}→{item.goal.targetYear} · {item.durationLabel}
+                          </span>
+                          <span className="hidden sm:inline">
+                            {getGoalCategoryLabel(item.motif)} ·{' '}
+                            {formatDateShort(item.timelineStartDate)} →{' '}
+                            {formatDateShort(item.timelineEndDate)} · {item.durationLabel} (
+                            {item.investmentMonths}M)
+                            {item.goal.type !== 'RETIREMENT' &&
+                            (item.goal.payoutDurationYears ?? 1) > 1
+                              ? (() => {
+                                  const drawdowns = item.projection.rows.filter(
+                                    (r) => r.phase === 'DRAWDOWN'
+                                  );
+                                  const lastDraw = drawdowns[drawdowns.length - 1];
+                                  return ` · ${item.goal.payoutDurationYears}Y SPEND${
+                                    lastDraw ? ` → ${lastDraw.year}` : ''
+                                  }`;
+                                })()
+                              : ''}
+                          </span>
                         </p>
-                        <h3 className="mt-1 font-extrabold text-lg sm:text-xl leading-tight truncate">
+                        <h3 className="mt-0.5 sm:mt-1 font-extrabold text-base sm:text-xl leading-tight truncate">
                           {item.goal.name}
                         </h3>
                         <p
-                          className={`mt-1 font-mono text-xs font-medium uppercase ${
+                          className={`mt-0.5 sm:mt-1 font-mono text-[10px] sm:text-xs font-medium uppercase ${
                             needsAttention
                               ? 'text-[var(--loss)]'
                               : isAhead
@@ -918,35 +985,40 @@ export function DashboardView({
                         >
                           {needsAttention ? '▼' : isAhead ? '▲' : '●'} {item.statusLabel}
                           {item.driftAlert && item.currentValue > 0
-                            ? ` · ${item.driftPercent.toFixed(1)}% DRIFT`
+                            ? ` · ${item.driftPercent.toFixed(0)}% DRIFT`
                             : ''}
                         </p>
                       </div>
                     </div>
 
-                    <CompactProgressRing percent={item.completionPercent} status={item.status} size={52} />
+                    <span className="sm:hidden shrink-0">
+                      <CompactProgressRing percent={item.completionPercent} status={item.status} size={40} />
+                    </span>
+                    <span className="hidden sm:inline-flex shrink-0">
+                      <CompactProgressRing percent={item.completionPercent} status={item.status} size={52} />
+                    </span>
                   </div>
 
                   {/* Current vs Target */}
-                  <div className="pt-3 border-t-2 border-[var(--ink)] grid grid-cols-2 gap-4">
+                  <div className="pt-2 sm:pt-3 border-t-2 border-[var(--ink)] grid grid-cols-2 gap-2 sm:gap-4">
                     <div>
-                      <span className="block font-mono text-[11px] uppercase">CURRENT</span>
-                      <span className="poster-display text-2xl sm:text-3xl tabular-nums">
+                      <span className="block font-mono text-[9px] sm:text-[11px] uppercase">CURRENT</span>
+                      <span className="poster-display text-xl sm:text-3xl tabular-nums">
                         {formatINR(item.currentValue, currencyFormat)}
                       </span>
                     </div>
                     <div className="text-right">
-                      <span className="block font-mono text-[11px] uppercase">
+                      <span className="block font-mono text-[9px] sm:text-[11px] uppercase">
                         TARGET ({item.goal.targetYear})
                       </span>
-                      <span className="poster-display text-2xl sm:text-3xl tabular-nums">
+                      <span className="poster-display text-xl sm:text-3xl tabular-nums">
                         {formatINR(item.targetCorpus, currencyFormat)}
                       </span>
                     </div>
                   </div>
 
                   {/* Square Progress Track */}
-                  <div className="h-3 w-full border-2 border-[var(--ink)] bg-[var(--paper)] flex">
+                  <div className="h-2 sm:h-3 w-full border-2 border-[var(--ink)] bg-[var(--paper)] flex">
                     <div
                       className={needsAttention ? 'bg-[var(--vermilion)]' : 'bg-[var(--ink)]'}
                       style={{ width: `${Math.max(2, Math.min(100, item.completionPercent))}%` }}
@@ -954,50 +1026,54 @@ export function DashboardView({
                   </div>
 
                   {/* SIP + Projected + Mix */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-xs tabular-nums">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 font-mono text-[10px] sm:text-xs tabular-nums">
                     <span>
                       {item.goal.type === 'CUSTOM' &&
                       item.goal.isCompletedSavings &&
                       item.plannedMonthlySip === 0 ? (
                         <>
-                          COMPLETED SAVINGS · <strong>₹0/MO SIP</strong>
+                          <strong>₹0/MO</strong>
                         </>
                       ) : (
                         <>
-                          SIP <strong>{formatINR(item.plannedMonthlySip, 'FULL')}/MO</strong>
+                          SIP <strong>{formatINR(item.plannedMonthlySip, 'COMPACT')}/MO</strong>
                         </>
                       )}{' '}
                       · PROJ <strong>{formatINR(item.projectedCorpusAtTarget, currencyFormat)}</strong>
                     </span>
-                    <span className="inline-flex items-center gap-1.5 font-extrabold">
-                      {Math.round(item.actualEquityPercent)}E / {Math.round(item.actualDebtPercent)}D
-                      <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
+                    <span className="inline-flex items-center gap-1 sm:gap-1.5 font-extrabold">
+                      {Math.round(item.actualEquityPercent)}E/{Math.round(item.actualDebtPercent)}D
+                      <ArrowRight className="w-3 h-3 sm:w-3.5 sm:h-3.5 group-hover:translate-x-0.5 transition-transform" />
                     </span>
                   </div>
 
                   {needsAttention && item.additionalMonthlySipNeeded > 0 && (
-                    <div className="px-3 py-2 bg-[var(--yellow)] border-2 border-[var(--ink)] font-mono text-xs font-medium flex items-center justify-between gap-2">
+                    <div className="px-2.5 py-1.5 sm:px-3 sm:py-2 bg-[var(--yellow)] border-2 border-[var(--ink)] font-mono text-[10px] sm:text-xs font-medium flex items-center justify-between gap-2">
                       <span>
-                        ▼ SHORTFALL BRIDGE: +{formatINR(item.additionalMonthlySipNeeded, 'FULL')}/MO SIP
+                        ▼ +{formatINR(item.additionalMonthlySipNeeded, currencyFormat)}/MO NEEDED
                       </span>
                       <span className="font-extrabold">FIX →</span>
                     </div>
                   )}
 
                   {onAddLumpSum && (
-                    <div className="pt-2 border-t border-[var(--ink)]/25 flex items-center justify-between gap-2">
+                    <div className="pt-1.5 sm:pt-2 border-t border-[var(--ink)]/25 flex items-center justify-between gap-2">
                       <button
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
                           onAddLumpSum(item.goal._id);
                         }}
-                        className="px-3 py-1.5 border-2 border-[var(--ink)] bg-[var(--paper)] hover:bg-[var(--lime)] font-mono text-[11px] font-bold uppercase inline-flex items-center gap-1"
+                        className="px-2.5 py-1 sm:px-3 sm:py-1.5 border-2 border-[var(--ink)] bg-[var(--paper)] hover:bg-[var(--lime)] font-mono text-[10px] sm:text-[11px] font-bold uppercase inline-flex items-center gap-1"
                       >
                         <Plus className="w-3 h-3 stroke-[3]" />
-                        ADD LUMP SUM
+                        <span className="sm:hidden">Lump Sum</span>
+                        <span className="hidden sm:inline">ADD LUMP SUM</span>
                       </button>
-                      <span className="font-mono text-[11px] uppercase font-bold">OPEN PLANNER →</span>
+                      <span className="font-mono text-[10px] sm:text-[11px] uppercase font-bold">
+                        <span className="sm:hidden">PLAN →</span>
+                        <span className="hidden sm:inline">OPEN PLANNER →</span>
+                      </span>
                     </div>
                   )}
                 </div>

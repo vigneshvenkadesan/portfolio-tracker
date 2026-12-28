@@ -3,8 +3,8 @@ import { repository } from '../../../../../server/db/repository.ts';
 import {
   apiError,
   ensureRepositoryReady,
+  guardApiRoute,
   readSanitizedJson,
-  resolveOwnerId,
 } from '../../../../../server/lib/apiHelpers.ts';
 
 export const dynamic = 'force-dynamic';
@@ -16,8 +16,10 @@ interface RouteContext {
 export async function PATCH(request: Request, context: RouteContext) {
   try {
     await ensureRepositoryReady();
+    const auth = await guardApiRoute(request);
+    if (auth instanceof NextResponse) return auth;
     const { id } = await context.params;
-    const ownerId = resolveOwnerId();
+    const ownerId = auth.userId;
     const body = await readSanitizedJson<Record<string, unknown>>(request);
     const status = body?.status;
 

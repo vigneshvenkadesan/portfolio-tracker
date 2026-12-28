@@ -2,13 +2,17 @@ import { createAgentUIStreamResponse } from 'ai';
 import { NextResponse } from 'next/server';
 import { portfolioAdvisorAgent } from '../../../server/agents/portfolioAdvisor.ts';
 import { repository } from '../../../server/db/repository.ts';
-import { apiError, ensureRepositoryReady } from '../../../server/lib/apiHelpers.ts';
+import { apiError, ensureRepositoryReady, guardApiRoute } from '../../../server/lib/apiHelpers.ts';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
 export async function POST(request: Request) {
   try {
+    await ensureRepositoryReady();
+    const auth = await guardApiRoute(request);
+    if (auth instanceof NextResponse) return auth;
+
     const apiKey =
       process.env.GOOGLE_GENERATIVE_AI_API_KEY?.trim() || process.env.GEMINI_API_KEY?.trim();
     if (!apiKey) {
@@ -32,8 +36,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'messages array is required' }, { status: 400 });
     }
 
-    await ensureRepositoryReady();
-    const settings = await repository.getSettings();
+    const settings = await repository.getSettings(auth.userId);
 
     return await createAgentUIStreamResponse({
       agent: portfolioAdvisorAgent,

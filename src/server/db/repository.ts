@@ -22,8 +22,17 @@ import {
   resolveGoalTimeline,
   simulateSipModification,
 } from '../../shared/financeEngine.ts';
+import {
+  buildCamsDedupKey,
+  extractReferenceIdFromDescription,
+  isCamsRowSip,
+  reconcileCamsRowsWithSchedules,
+} from '../../shared/camsReconciliation.ts';
 import type {
+  CamsImportResult,
+  CamsReconciliationStatus,
   DashboardSummary,
+  ExtractedCamsRow,
   FolioGoalMappingDoc,
   FundType,
   GoalDoc,
@@ -187,6 +196,10 @@ function serializeInvestment(doc: any): InvestmentDoc {
     portfolioName: doc.portfolioName ? String(doc.portfolioName) : undefined,
     auditTrail: Array.isArray(doc.auditTrail) ? doc.auditTrail : [],
     importBatchId: doc.importBatchId ? String(doc.importBatchId) : undefined,
+    externalRef: doc.externalRef ? String(doc.externalRef) : undefined,
+    reconciliationStatus: (doc.reconciliationStatus as CamsReconciliationStatus | undefined) ?? undefined,
+    reconciledMonth: doc.reconciledMonth ? String(doc.reconciledMonth) : undefined,
+    rawDescription: doc.rawDescription ? String(doc.rawDescription) : undefined,
   };
 }
 
@@ -325,21 +338,28 @@ export const repository = {
   },
 
   // --- GOALS ---
-  async listGoals(): Promise<GoalDoc[]> {
+  async listGoals(ownerId: string = DEFAULT_OWNER_ID): Promise<GoalDoc[]> {
     if (isMongoConnected()) {
-      const docs = await GoalModel.find().sort({ targetYear: 1 }).lean();
+      const docs = await GoalModel.find({ ownerId }).sort({ targetYear: 1 }).lean();
       return docs.map(serializeGoal);
     }
-    return [...readLocalStore().goals].sort((a, b) => a.targetYear - b.targetYear);
+    return [...readLocalStore().goals]
+      .filter((g) => (g.ownerId ?? DEFAULT_OWNER_ID) === ownerId)
+      .sort((a, b) => a.targetYear - b.targetYear);
   },
 
-  async getGoal(id: string): Promise<GoalDoc | null> {
+  async getGoal(id: string, ownerId?: string): Promise<GoalDoc | null> {
     if (isMongoConnected()) {
       if (!mongoose.Types.ObjectId.isValid(id)) return null;
-      const doc = await GoalModel.findById(id).lean();
+      const filter: Record<string, unknown> = { _id: id };
+      if (ownerId) filter.ownerId = ownerId;
+      const doc = await GoalModel.findOne(filter).lean();
       return doc ? serializeGoal(doc) : null;
     }
-    return readLocalStore().goals.find((g) => g._id === id) ?? null;
+    const found = readLocalStore().goals.find((g) => g._id === id) ?? null;
+    if (!found) return null;
+    if (ownerId && (found.ownerId ?? DEFAULT_OWNER_ID) !== ownerId) return null;
+    return found;
   },
 
   async createGoal(input: Partial<GoalDoc>): Promise<GoalDoc> {
@@ -669,7 +689,7 @@ export const repository = {
       return;
     }
 
-    const allGoalInvestments = await this.listInvestments(goal._id);
+    const allGoalInvestments = await this.listInvestments(goal._id, ownerId);
     const executedByScheduleId = new Set<string>();
     for (const inv of allGoalInvestments) {
       if (inv.sipScheduleId && isExecutedInvestment(inv)) {
@@ -723,9 +743,14 @@ export const repository = {
     await this.runDueSipSchedules(todayIso, ownerId);
   },
 
-  async updateGoal(id: string, patch: Partial<GoalDoc>): Promise<GoalDoc | null> {
-    const existing = await this.getGoal(id);
+  async updateGoal(
+    id: string,
+    patch: Partial<GoalDoc>,
+    ownerId?: string
+  ): Promise<GoalDoc | null> {
+    const existing = await this.getGoal(id, ownerId);
     if (!existing) return null;
+    const effectiveOwnerId = ownerId ?? existing.ownerId ?? DEFAULT_OWNER_ID;
 
     const safePatch: Partial<GoalDoc> = {};
     if (patch.name !== undefined) safePatch.name = String(patch.name).trim();
@@ -853,15 +878,17 @@ export const repository = {
     let savedGoal: GoalDoc | null = null;
     if (isMongoConnected()) {
       if (!mongoose.Types.ObjectId.isValid(id)) return null;
-      const updated = await GoalModel.findByIdAndUpdate(
-        id,
+      const updated = await GoalModel.findOneAndUpdate(
+        { _id: id, ownerId: effectiveOwnerId },
         { $set: safePatch },
         { new: true }
       ).lean();
       savedGoal = updated ? serializeGoal(updated) : null;
     } else {
       const store = readLocalStore();
-      const idx = store.goals.findIndex((g) => g._id === id);
+      const idx = store.goals.findIndex(
+        (g) => g._id === id && (g.ownerId ?? DEFAULT_OWNER_ID) === effectiveOwnerId
+      );
       if (idx === -1) return null;
       store.goals[idx] = {
         ...store.goals[idx],
@@ -899,15 +926,17 @@ export const repository = {
     return savedGoal;
   },
 
-  async deleteGoal(id: string): Promise<boolean> {
+  async deleteGoal(id: string, ownerId: string = DEFAULT_OWNER_ID): Promise<boolean> {
     if (isMongoConnected()) {
       if (!mongoose.Types.ObjectId.isValid(id)) return false;
-      const res = await GoalModel.findByIdAndDelete(id);
+      const res = await GoalModel.findOneAndDelete({ _id: id, ownerId });
       return Boolean(res);
     }
     const store = readLocalStore();
     const before = store.goals.length;
-    store.goals = store.goals.filter((g) => g._id !== id);
+    store.goals = store.goals.filter(
+      (g) => !(g._id === id && (g.ownerId ?? DEFAULT_OWNER_ID) === ownerId)
+    );
     if (store.goals.length !== before) {
       writeLocalStore(store);
       return true;
@@ -916,21 +945,24 @@ export const repository = {
   },
 
   // --- INVESTMENTS ---
-  async listInvestments(goalId?: string): Promise<InvestmentDoc[]> {
+  async listInvestments(goalId?: string, ownerId: string = DEFAULT_OWNER_ID): Promise<InvestmentDoc[]> {
     if (isMongoConnected()) {
-      const filter =
-        goalId && mongoose.Types.ObjectId.isValid(goalId)
-          ? { goalId: new mongoose.Types.ObjectId(goalId) }
-          : {};
+      const filter: Record<string, unknown> = { ownerId };
+      if (goalId && mongoose.Types.ObjectId.isValid(goalId)) {
+        filter.goalId = new mongoose.Types.ObjectId(goalId);
+      }
       const docs = await InvestmentModel.find(filter).sort({ date: -1 }).lean();
       return docs.map(serializeInvestment);
     }
-    const items = readLocalStore().investments;
+    const items = readLocalStore().investments.filter(
+      (i) => (i.ownerId ?? DEFAULT_OWNER_ID) === ownerId
+    );
     const filtered = goalId ? items.filter((i) => i.goalId === goalId) : items;
     return [...filtered].sort((a, b) => b.date.localeCompare(a.date));
   },
 
   async createInvestment(input: Omit<InvestmentDoc, '_id'>): Promise<InvestmentDoc> {
+    const ownerId = input.ownerId ?? DEFAULT_OWNER_ID;
     const amount = Math.max(0, Number(input.amount) || 0);
     const nav = Math.max(0, Number(input.nav) || 0);
     const units =
@@ -941,7 +973,7 @@ export const repository = {
     if (isMongoConnected()) {
       const created = await InvestmentModel.create({
         ...input,
-        ownerId: input.ownerId ?? DEFAULT_OWNER_ID,
+        ownerId,
         date: new Date(input.date),
         goalId: new mongoose.Types.ObjectId(input.goalId),
         amount,
@@ -952,6 +984,7 @@ export const repository = {
       });
       if (isExecuted) {
         await this.upsertHoldingFromTx({
+          ownerId,
           goalId: input.goalId,
           fundHouse: input.fundHouse,
           fundType: input.fundType,
@@ -969,7 +1002,7 @@ export const repository = {
     const doc: InvestmentDoc = {
       ...input,
       _id: newId(),
-      ownerId: input.ownerId ?? DEFAULT_OWNER_ID,
+      ownerId,
       date: toIsoDate(input.date),
       amount,
       units,
@@ -980,6 +1013,7 @@ export const repository = {
     store.investments.push(doc);
     if (isExecuted) {
       this.upsertHoldingInStore(store, {
+        ownerId,
         goalId: doc.goalId,
         fundHouse: doc.fundHouse,
         fundType: doc.fundType,
@@ -994,37 +1028,50 @@ export const repository = {
     return doc;
   },
 
-  async updateInvestment(id: string, patch: Partial<InvestmentDoc>): Promise<InvestmentDoc | null> {
+  async updateInvestment(
+    id: string,
+    patch: Partial<InvestmentDoc>,
+    ownerId: string = DEFAULT_OWNER_ID
+  ): Promise<InvestmentDoc | null> {
     if (isMongoConnected()) {
       if (!mongoose.Types.ObjectId.isValid(id)) return null;
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const update: Record<string, any> = { ...patch };
       delete update._id;
+      delete update.ownerId;
       if (patch.date) update.date = new Date(patch.date);
       if (patch.goalId && mongoose.Types.ObjectId.isValid(patch.goalId)) {
         update.goalId = new mongoose.Types.ObjectId(patch.goalId);
       }
-      const updated = await InvestmentModel.findByIdAndUpdate(id, { $set: update }, { new: true }).lean();
+      const updated = await InvestmentModel.findOneAndUpdate(
+        { _id: id, ownerId },
+        { $set: update },
+        { new: true }
+      ).lean();
       return updated ? serializeInvestment(updated) : null;
     }
 
     const store = readLocalStore();
-    const idx = store.investments.findIndex((i) => i._id === id);
+    const idx = store.investments.findIndex(
+      (i) => i._id === id && (i.ownerId ?? DEFAULT_OWNER_ID) === ownerId
+    );
     if (idx === -1) return null;
-    store.investments[idx] = { ...store.investments[idx], ...patch, _id: id };
+    store.investments[idx] = { ...store.investments[idx], ...patch, _id: id, ownerId };
     writeLocalStore(store);
     return store.investments[idx];
   },
 
-  async deleteInvestment(id: string): Promise<boolean> {
+  async deleteInvestment(id: string, ownerId: string = DEFAULT_OWNER_ID): Promise<boolean> {
     if (isMongoConnected()) {
       if (!mongoose.Types.ObjectId.isValid(id)) return false;
-      const res = await InvestmentModel.findByIdAndDelete(id);
+      const res = await InvestmentModel.findOneAndDelete({ _id: id, ownerId });
       return Boolean(res);
     }
     const store = readLocalStore();
     const before = store.investments.length;
-    store.investments = store.investments.filter((i) => i._id !== id);
+    store.investments = store.investments.filter(
+      (i) => !(i._id === id && (i.ownerId ?? DEFAULT_OWNER_ID) === ownerId)
+    );
     if (store.investments.length !== before) {
       writeLocalStore(store);
       return true;
@@ -1033,21 +1080,26 @@ export const repository = {
   },
 
   // --- REDEMPTIONS ---
-  async listRedemptions(goalId?: string): Promise<RedemptionDoc[]> {
+  async listRedemptions(goalId?: string, ownerId: string = DEFAULT_OWNER_ID): Promise<RedemptionDoc[]> {
     if (isMongoConnected()) {
-      const filter =
-        goalId && mongoose.Types.ObjectId.isValid(goalId)
-          ? { goalId: new mongoose.Types.ObjectId(goalId) }
-          : {};
+      const filter: Record<string, unknown> = { ownerId };
+      if (goalId && mongoose.Types.ObjectId.isValid(goalId)) {
+        filter.goalId = new mongoose.Types.ObjectId(goalId);
+      }
       const docs = await RedemptionModel.find(filter).sort({ date: -1 }).lean();
       return docs.map(serializeRedemption);
     }
-    const items = readLocalStore().redemptions;
+    const items = readLocalStore().redemptions.filter(
+      (r) => (((r as RedemptionDoc & { ownerId?: string }).ownerId) ?? DEFAULT_OWNER_ID) === ownerId
+    );
     const filtered = goalId ? items.filter((r) => r.goalId === goalId) : items;
     return [...filtered].sort((a, b) => b.date.localeCompare(a.date));
   },
 
-  async createRedemption(input: Omit<RedemptionDoc, '_id'>): Promise<RedemptionDoc> {
+  async createRedemption(
+    input: Omit<RedemptionDoc, '_id'>,
+    ownerId: string = DEFAULT_OWNER_ID
+  ): Promise<RedemptionDoc> {
     const amount = Math.max(0, Number(input.amount) || 0);
     const nav = Math.max(0, Number(input.nav) || 0);
     const units =
@@ -1056,6 +1108,7 @@ export const repository = {
     if (isMongoConnected()) {
       const created = await RedemptionModel.create({
         ...input,
+        ownerId,
         date: new Date(input.date),
         goalId: new mongoose.Types.ObjectId(input.goalId),
         amount,
@@ -1066,50 +1119,70 @@ export const repository = {
     }
 
     const store = readLocalStore();
-    const doc: RedemptionDoc = {
+    const doc = {
       ...input,
       _id: newId(),
+      ownerId,
       date: toIsoDate(input.date),
       amount,
       units,
       nav,
-    };
+    } as RedemptionDoc;
     store.redemptions.push(doc);
     writeLocalStore(store);
     return doc;
   },
 
-  async updateRedemption(id: string, patch: Partial<RedemptionDoc>): Promise<RedemptionDoc | null> {
+  async updateRedemption(
+    id: string,
+    patch: Partial<RedemptionDoc>,
+    ownerId: string = DEFAULT_OWNER_ID
+  ): Promise<RedemptionDoc | null> {
     if (isMongoConnected()) {
       if (!mongoose.Types.ObjectId.isValid(id)) return null;
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const update: Record<string, any> = { ...patch };
       delete update._id;
+      delete update.ownerId;
       if (patch.date) update.date = new Date(patch.date);
       if (patch.goalId && mongoose.Types.ObjectId.isValid(patch.goalId)) {
         update.goalId = new mongoose.Types.ObjectId(patch.goalId);
       }
-      const updated = await RedemptionModel.findByIdAndUpdate(id, { $set: update }, { new: true }).lean();
+      const updated = await RedemptionModel.findOneAndUpdate(
+        { _id: id, ownerId },
+        { $set: update },
+        { new: true }
+      ).lean();
       return updated ? serializeRedemption(updated) : null;
     }
 
     const store = readLocalStore();
-    const idx = store.redemptions.findIndex((r) => r._id === id);
+    const idx = store.redemptions.findIndex(
+      (r) =>
+        r._id === id &&
+        (((r as RedemptionDoc & { ownerId?: string }).ownerId) ?? DEFAULT_OWNER_ID) === ownerId
+    );
     if (idx === -1) return null;
-    store.redemptions[idx] = { ...store.redemptions[idx], ...patch, _id: id };
+    store.redemptions[idx] = { ...store.redemptions[idx], ...patch, _id: id } as RedemptionDoc;
     writeLocalStore(store);
     return store.redemptions[idx];
   },
 
-  async deleteRedemption(id: string): Promise<boolean> {
+  async deleteRedemption(id: string, ownerId: string = DEFAULT_OWNER_ID): Promise<boolean> {
     if (isMongoConnected()) {
       if (!mongoose.Types.ObjectId.isValid(id)) return false;
-      const res = await RedemptionModel.findByIdAndDelete(id);
+      const res = await RedemptionModel.findOneAndDelete({ _id: id, ownerId });
       return Boolean(res);
     }
     const store = readLocalStore();
     const before = store.redemptions.length;
-    store.redemptions = store.redemptions.filter((r) => r._id !== id);
+    store.redemptions = store.redemptions.filter(
+      (r) =>
+        !(
+          r._id === id &&
+          (((r as RedemptionDoc & { ownerId?: string }).ownerId) ?? DEFAULT_OWNER_ID) === ownerId
+        )
+    );
     if (store.redemptions.length !== before) {
       writeLocalStore(store);
       return true;
@@ -1118,15 +1191,18 @@ export const repository = {
   },
 
   // --- HOLDINGS VALUATIONS ---
-  async listHoldings(): Promise<HoldingDoc[]> {
+  async listHoldings(ownerId: string = DEFAULT_OWNER_ID): Promise<HoldingDoc[]> {
     if (isMongoConnected()) {
-      const docs = await HoldingModel.find().lean();
+      const docs = await HoldingModel.find({ ownerId }).lean();
       return docs.map(serializeHolding);
     }
-    return readLocalStore().holdings;
+    return readLocalStore().holdings.filter(
+      (h) => (((h as HoldingDoc & { ownerId?: string }).ownerId) ?? DEFAULT_OWNER_ID) === ownerId
+    );
   },
 
   async upsertHoldingFromTx(params: {
+    ownerId?: string;
     goalId: string;
     fundHouse: string;
     fundType: FundType;
@@ -1137,14 +1213,17 @@ export const repository = {
     nav: number;
   }): Promise<void> {
     if (!isMongoConnected()) return;
+    const ownerId = params.ownerId ?? DEFAULT_OWNER_ID;
     await HoldingModel.findOneAndUpdate(
       {
+        ownerId,
         goalId: new mongoose.Types.ObjectId(params.goalId),
         schemeName: params.schemeName,
         folioNumber: params.folioNumber,
       },
       {
         $setOnInsert: {
+          ownerId,
           fundHouse: params.fundHouse,
           fundType: params.fundType,
           category: params.category,
@@ -1161,6 +1240,7 @@ export const repository = {
   upsertHoldingInStore(
     store: FullStoreState,
     params: {
+      ownerId?: string;
       goalId: string;
       fundHouse: string;
       fundType: FundType;
@@ -1171,9 +1251,12 @@ export const repository = {
       nav: number;
     }
   ): void {
+    const ownerId = params.ownerId ?? DEFAULT_OWNER_ID;
     const targetKey = makeHoldingKey(params.goalId, params.schemeName, params.folioNumber);
     const existing = store.holdings.find(
-      (h) => makeHoldingKey(h.goalId, h.schemeName, h.folioNumber) === targetKey
+      (h) =>
+        (((h as HoldingDoc & { ownerId?: string }).ownerId) ?? DEFAULT_OWNER_ID) === ownerId &&
+        makeHoldingKey(h.goalId, h.schemeName, h.folioNumber) === targetKey
     );
     const now = new Date().toISOString();
     if (existing) {
@@ -1182,6 +1265,7 @@ export const repository = {
     } else {
       store.holdings.push({
         _id: newId(),
+        ownerId,
         goalId: params.goalId,
         fundHouse: params.fundHouse,
         fundType: params.fundType,
@@ -1194,11 +1278,14 @@ export const repository = {
         status: 'ACTIVE',
         notes: '',
         updatedAt: now,
-      });
+      } as HoldingDoc);
     }
   },
 
-  async upsertHoldingValuation(input: Partial<HoldingDoc>): Promise<HoldingDoc> {
+  async upsertHoldingValuation(
+    input: Partial<HoldingDoc>,
+    ownerId: string = DEFAULT_OWNER_ID
+  ): Promise<HoldingDoc> {
     const goalId = String(input.goalId ?? '');
     const schemeName = String(input.schemeName ?? '').trim();
     const folioNumber = String(input.folioNumber ?? '').trim();
@@ -1206,12 +1293,14 @@ export const repository = {
     if (isMongoConnected()) {
       const updated = await HoldingModel.findOneAndUpdate(
         {
+          ownerId,
           goalId: new mongoose.Types.ObjectId(goalId),
           schemeName,
           folioNumber,
         },
         {
           $set: {
+            ownerId,
             fundHouse: input.fundHouse ?? '',
             fundType: input.fundType ?? 'EQUITY',
             category: input.category ?? 'General',
@@ -1231,7 +1320,9 @@ export const repository = {
     const store = readLocalStore();
     const key = makeHoldingKey(goalId, schemeName, folioNumber);
     const idx = store.holdings.findIndex(
-      (h) => makeHoldingKey(h.goalId, h.schemeName, h.folioNumber) === key
+      (h) =>
+        (((h as HoldingDoc & { ownerId?: string }).ownerId) ?? DEFAULT_OWNER_ID) === ownerId &&
+        makeHoldingKey(h.goalId, h.schemeName, h.folioNumber) === key
     );
     const now = new Date().toISOString();
     if (idx !== -1) {
@@ -1245,8 +1336,9 @@ export const repository = {
       return store.holdings[idx];
     }
 
-    const created: HoldingDoc = {
+    const created = {
       _id: newId(),
+      ownerId,
       goalId,
       fundHouse: input.fundHouse ?? '',
       fundType: (input.fundType as FundType) ?? 'EQUITY',
@@ -1260,16 +1352,16 @@ export const repository = {
       status: input.status ?? 'ACTIVE',
       notes: input.notes ?? '',
       updatedAt: now,
-    };
+    } as HoldingDoc;
     store.holdings.push(created);
     writeLocalStore(store);
     return created;
   },
 
   // --- FOLIO GOAL MAPPINGS ---
-  async listFolioMappings(): Promise<FolioGoalMappingDoc[]> {
+  async listFolioMappings(ownerId: string = DEFAULT_OWNER_ID): Promise<FolioGoalMappingDoc[]> {
     if (isMongoConnected()) {
-      const docs = await FolioGoalMappingModel.find().lean();
+      const docs = await FolioGoalMappingModel.find({ ownerId }).lean();
       return docs.map((d) => ({
         _id: String(d._id),
         folioNumber: String(d.folioNumber),
@@ -1279,17 +1371,22 @@ export const repository = {
         accountHolder: String(d.accountHolder ?? 'Primary'),
       }));
     }
-    return readLocalStore().folioGoalMappings;
+    return readLocalStore().folioGoalMappings.filter(
+      (m) =>
+        (((m as FolioGoalMappingDoc & { ownerId?: string }).ownerId) ?? DEFAULT_OWNER_ID) === ownerId
+    );
   },
 
   async upsertFolioMapping(
-    input: Omit<FolioGoalMappingDoc, '_id'>
+    input: Omit<FolioGoalMappingDoc, '_id'>,
+    ownerId: string = DEFAULT_OWNER_ID
   ): Promise<FolioGoalMappingDoc> {
     if (isMongoConnected()) {
       const doc = await FolioGoalMappingModel.findOneAndUpdate(
-        { folioNumber: input.folioNumber, schemeName: input.schemeName },
+        { ownerId, folioNumber: input.folioNumber, schemeName: input.schemeName },
         {
           $set: {
+            ownerId,
             isin: input.isin,
             defaultGoalId: new mongoose.Types.ObjectId(input.defaultGoalId),
             accountHolder: input.accountHolder || 'Primary',
@@ -1310,6 +1407,8 @@ export const repository = {
     const store = readLocalStore();
     const idx = store.folioGoalMappings.findIndex(
       (m) =>
+        (((m as FolioGoalMappingDoc & { ownerId?: string }).ownerId) ?? DEFAULT_OWNER_ID) ===
+          ownerId &&
         m.folioNumber.toLowerCase() === input.folioNumber.toLowerCase() &&
         m.schemeName.toLowerCase() === input.schemeName.toLowerCase()
     );
@@ -1318,21 +1417,28 @@ export const repository = {
       writeLocalStore(store);
       return store.folioGoalMappings[idx];
     }
-    const created: FolioGoalMappingDoc = { _id: newId(), ...input };
+    const created = { _id: newId(), ownerId, ...input } as FolioGoalMappingDoc;
     store.folioGoalMappings.push(created);
     writeLocalStore(store);
     return created;
   },
 
-  async deleteFolioMapping(id: string): Promise<boolean> {
+  async deleteFolioMapping(id: string, ownerId: string = DEFAULT_OWNER_ID): Promise<boolean> {
     if (isMongoConnected()) {
       if (!mongoose.Types.ObjectId.isValid(id)) return false;
-      const res = await FolioGoalMappingModel.findByIdAndDelete(id);
+      const res = await FolioGoalMappingModel.findOneAndDelete({ _id: id, ownerId });
       return Boolean(res);
     }
     const store = readLocalStore();
     const before = store.folioGoalMappings.length;
-    store.folioGoalMappings = store.folioGoalMappings.filter((m) => m._id !== id);
+    store.folioGoalMappings = store.folioGoalMappings.filter(
+      (m) =>
+        !(
+          m._id === id &&
+          (((m as FolioGoalMappingDoc & { ownerId?: string }).ownerId) ?? DEFAULT_OWNER_ID) ===
+            ownerId
+        )
+    );
     if (store.folioGoalMappings.length !== before) {
       writeLocalStore(store);
       return true;
@@ -1341,9 +1447,9 @@ export const repository = {
   },
 
   // --- SNAPSHOTS ---
-  async listSnapshots(): Promise<PortfolioSnapshotDoc[]> {
+  async listSnapshots(ownerId: string = DEFAULT_OWNER_ID): Promise<PortfolioSnapshotDoc[]> {
     if (isMongoConnected()) {
-      const docs = await PortfolioSnapshotModel.find().sort({ year: -1 }).lean();
+      const docs = await PortfolioSnapshotModel.find({ ownerId }).sort({ year: -1 }).lean();
       return docs.map((d) => ({
         _id: String(d._id),
         year: Number(d.year),
@@ -1361,17 +1467,26 @@ export const repository = {
         holdings: Array.isArray(d.holdings) ? d.holdings : [],
       }));
     }
-    return [...readLocalStore().portfolioSnapshots].sort((a, b) => b.year - a.year);
+    return [...readLocalStore().portfolioSnapshots]
+      .filter(
+        (s) =>
+          (((s as PortfolioSnapshotDoc & { ownerId?: string }).ownerId) ?? DEFAULT_OWNER_ID) ===
+          ownerId
+      )
+      .sort((a, b) => b.year - a.year);
   },
 
-  async createSnapshotFromCurrentPortfolio(params: {
-    year: number;
-    label: string;
-    benchmarkReturnPercent: number;
-    notes: string;
-  }): Promise<PortfolioSnapshotDoc> {
-    const dashboard = await this.getDashboardSummary();
-    const investments = await this.listInvestments();
+  async createSnapshotFromCurrentPortfolio(
+    params: {
+      year: number;
+      label: string;
+      benchmarkReturnPercent: number;
+      notes: string;
+    },
+    ownerId: string = DEFAULT_OWNER_ID
+  ): Promise<PortfolioSnapshotDoc> {
+    const dashboard = await this.getDashboardSummary(ownerId);
+    const investments = await this.listInvestments(undefined, ownerId);
     const yearStr = String(params.year);
 
     const executedInvestments = investments.filter(isExecutedInvestment);
@@ -1434,26 +1549,33 @@ export const repository = {
     };
 
     if (isMongoConnected()) {
-      const created = await PortfolioSnapshotModel.create(payload);
+      const created = await PortfolioSnapshotModel.create({ ...payload, ownerId });
       return { _id: String(created._id), ...payload };
     }
 
     const store = readLocalStore();
-    const doc: PortfolioSnapshotDoc = { _id: newId(), ...payload };
+    const doc = { _id: newId(), ownerId, ...payload } as PortfolioSnapshotDoc;
     store.portfolioSnapshots.unshift(doc);
     writeLocalStore(store);
     return doc;
   },
 
-  async deleteSnapshot(id: string): Promise<boolean> {
+  async deleteSnapshot(id: string, ownerId: string = DEFAULT_OWNER_ID): Promise<boolean> {
     if (isMongoConnected()) {
       if (!mongoose.Types.ObjectId.isValid(id)) return false;
-      const res = await PortfolioSnapshotModel.findByIdAndDelete(id);
+      const res = await PortfolioSnapshotModel.findOneAndDelete({ _id: id, ownerId });
       return Boolean(res);
     }
     const store = readLocalStore();
     const before = store.portfolioSnapshots.length;
-    store.portfolioSnapshots = store.portfolioSnapshots.filter((s) => s._id !== id);
+    store.portfolioSnapshots = store.portfolioSnapshots.filter(
+      (s) =>
+        !(
+          s._id === id &&
+          (((s as PortfolioSnapshotDoc & { ownerId?: string }).ownerId) ?? DEFAULT_OWNER_ID) ===
+            ownerId
+        )
+    );
     if (store.portfolioSnapshots.length !== before) {
       writeLocalStore(store);
       return true;
@@ -1462,11 +1584,11 @@ export const repository = {
   },
 
   // --- USER SETTINGS ---
-  async getSettings(): Promise<UserSettingsDoc> {
+  async getSettings(ownerId: string = DEFAULT_OWNER_ID): Promise<UserSettingsDoc> {
     if (isMongoConnected()) {
-      let doc = await UserSettingsModel.findOne().lean();
+      let doc = await UserSettingsModel.findOne({ ownerId }).lean();
       if (!doc) {
-        const created = await UserSettingsModel.create({});
+        const created = await UserSettingsModel.create({ ownerId });
         doc = created.toObject();
       }
       return {
@@ -1481,7 +1603,10 @@ export const repository = {
     return readLocalStore().userSettings;
   },
 
-  async updateSettings(patch: Partial<UserSettingsDoc>): Promise<UserSettingsDoc> {
+  async updateSettings(
+    patch: Partial<UserSettingsDoc>,
+    ownerId: string = DEFAULT_OWNER_ID
+  ): Promise<UserSettingsDoc> {
     const safePatch: Partial<UserSettingsDoc> = {};
     if (patch.currencyFormat === 'COMPACT' || patch.currencyFormat === 'FULL') {
       safePatch.currencyFormat = patch.currencyFormat;
@@ -1501,8 +1626,8 @@ export const repository = {
 
     if (isMongoConnected()) {
       const updated = await UserSettingsModel.findOneAndUpdate(
-        {},
-        { $set: safePatch },
+        { ownerId },
+        { $set: { ...safePatch, ownerId } },
         { upsert: true, new: true }
       ).lean();
       return {
@@ -1526,13 +1651,16 @@ export const repository = {
   },
 
   // --- ANNUAL INFLOW AGGREGATION (Executed transactions only; never counts PENDING/MISSED/SKIPPED) ---
-  async getActualAnnualInflowsByGoal(): Promise<Record<string, Record<number, number>>> {
+  async getActualAnnualInflowsByGoal(
+    ownerId: string = DEFAULT_OWNER_ID
+  ): Promise<Record<string, Record<number, number>>> {
     const map: Record<string, Record<number, number>> = {};
 
     if (isMongoConnected()) {
       const pipeline = [
         {
           $match: {
+            ownerId,
             $or: [
               { executionStatus: { $exists: false } },
               { executionStatus: 'EXECUTED' },
@@ -1559,7 +1687,9 @@ export const repository = {
       return map;
     }
 
-    const investments = readLocalStore().investments;
+    const investments = readLocalStore().investments.filter(
+      (i) => (i.ownerId ?? DEFAULT_OWNER_ID) === ownerId
+    );
     for (const inv of investments) {
       if (!isExecutedInvestment(inv)) continue;
       const yr = Number(inv.date.slice(0, 4));
@@ -1571,15 +1701,15 @@ export const repository = {
   },
 
   // --- DASHBOARD AGGREGATION ---
-  async getDashboardSummary(): Promise<DashboardSummary> {
+  async getDashboardSummary(ownerId: string = DEFAULT_OWNER_ID): Promise<DashboardSummary> {
     const [goals, investments, redemptions, holdingsValuations, inflowsByGoal, sipSchedules] =
       await Promise.all([
-        this.listGoals(),
-        this.listInvestments(),
-        this.listRedemptions(),
-        this.listHoldings(),
-        this.getActualAnnualInflowsByGoal(),
-        this.listSipSchedules(DEFAULT_OWNER_ID),
+        this.listGoals(ownerId),
+        this.listInvestments(undefined, ownerId),
+        this.listRedemptions(undefined, ownerId),
+        this.listHoldings(ownerId),
+        this.getActualAnnualInflowsByGoal(ownerId),
+        this.listSipSchedules(ownerId),
       ]);
 
     const computedHoldings = calculateFifoHoldings({
@@ -1730,15 +1860,18 @@ export const repository = {
     };
   },
 
-  async getGoalProjection(goalId: string): Promise<GoalProjectionResult | null> {
-    const goal = await this.getGoal(goalId);
+  async getGoalProjection(
+    goalId: string,
+    ownerId: string = DEFAULT_OWNER_ID
+  ): Promise<GoalProjectionResult | null> {
+    const goal = await this.getGoal(goalId, ownerId);
     if (!goal) return null;
 
     const [investments, redemptions, holdingsValuations, inflowsByGoal] = await Promise.all([
-      this.listInvestments(goalId),
-      this.listRedemptions(goalId),
-      this.listHoldings(),
-      this.getActualAnnualInflowsByGoal(),
+      this.listInvestments(goalId, ownerId),
+      this.listRedemptions(goalId, ownerId),
+      this.listHoldings(ownerId),
+      this.getActualAnnualInflowsByGoal(ownerId),
     ]);
 
     const computedHoldings = calculateFifoHoldings({
@@ -1769,10 +1902,10 @@ export const repository = {
   },
 
   // --- DEDUPLICATION INDEX LOOKUP FOR CAMS IMPORT ---
-  async getExistingTransactionFingerprints(): Promise<Set<string>> {
+  async getExistingTransactionFingerprints(ownerId: string = DEFAULT_OWNER_ID): Promise<Set<string>> {
     const [investments, redemptions] = await Promise.all([
-      this.listInvestments(),
-      this.listRedemptions(),
+      this.listInvestments(undefined, ownerId),
+      this.listRedemptions(undefined, ownerId),
     ]);
     const set = new Set<string>();
     for (const inv of investments) set.add(buildDedupFingerprint(inv));
@@ -1780,7 +1913,7 @@ export const repository = {
     return set;
   },
 
-  // --- TRANSACTIONAL BULK CAMS IMPORT ---
+  // --- TRANSACTIONAL INDIVIDUAL CAMS IMPORT + AUTOMATIC SIP RECONCILIATION ---
   async bulkImportCamsRows(params: {
     rows: Array<{
       date: string;
@@ -1797,6 +1930,11 @@ export const repository = {
       units: number;
       nav: number;
       description: string;
+      externalRef?: string;
+      reconciliationStatus?: CamsReconciliationStatus;
+      matchedSipScheduleId?: string;
+      reconciledMonth?: string;
+      rawDescription?: string;
     }>;
     portfolios?: Array<{
       goalId: string;
@@ -1811,16 +1949,103 @@ export const repository = {
       marketValue: number;
     }>;
     rememberMappings: boolean;
-  }): Promise<{
-    importBatchId: string;
-    investmentsInserted: number;
-    redemptionsInserted: number;
-    mappingsUpdated: number;
-  }> {
+  }, ownerId: string = DEFAULT_OWNER_ID): Promise<CamsImportResult> {
     const importBatchId = `cams-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
-    const invRows = params.rows.filter((r) => r.targetCollection === 'investments');
-    const redRows = params.rows.filter((r) => r.targetCollection === 'redemptions');
+    const nowIso = new Date().toISOString();
     const portfolioValuations = Array.isArray(params.portfolios) ? params.portfolios : [];
+
+    // Load live records scoped to ownerId to enforce server-side idempotency & intelligent SIP reconciliation
+    const [existingInvestments, existingRedemptions, existingSchedules, existingGoals] =
+      await Promise.all([
+        this.listInvestments(undefined, ownerId),
+        this.listRedemptions(undefined, ownerId),
+        this.listSipSchedules(ownerId),
+        this.listGoals(ownerId),
+      ]);
+
+    const seenFingerprints = new Set<string>();
+    const seenRefs = new Set<string>();
+    for (const inv of existingInvestments) {
+      seenFingerprints.add(buildCamsDedupKey(inv));
+      if (inv.externalRef) seenRefs.add(inv.externalRef.trim().toUpperCase());
+    }
+    for (const red of existingRedemptions) {
+      seenFingerprints.add(buildCamsDedupKey(red));
+    }
+
+    let skippedDuplicatesCount = 0;
+    const dedupedRows: typeof params.rows = [];
+    for (const r of params.rows) {
+      const normalizedRef = (
+        r.externalRef || extractReferenceIdFromDescription(r.description)
+      )
+        .trim()
+        .toUpperCase();
+      const fp = buildCamsDedupKey({
+        date: r.date,
+        folioNumber: r.folioNumber,
+        schemeName: r.schemeName,
+        amount: r.amount,
+        units: r.units,
+        externalRef: normalizedRef || undefined,
+      });
+
+      if ((normalizedRef && seenRefs.has(normalizedRef)) || seenFingerprints.has(fp)) {
+        skippedDuplicatesCount += 1;
+        continue;
+      }
+      seenFingerprints.add(fp);
+      if (normalizedRef) seenRefs.add(normalizedRef);
+      dedupedRows.push({
+        ...r,
+        externalRef: normalizedRef || undefined,
+        rawDescription: r.rawDescription || r.description || '',
+      });
+    }
+
+    const invRows = dedupedRows.filter((r) => r.targetCollection === 'investments');
+    const redRows = dedupedRows.filter((r) => r.targetCollection === 'redemptions');
+
+    // Run SIP reconciliation engine on incoming individual investment rows
+    const reconInputRows: ExtractedCamsRow[] = invRows.map((r, idx) => ({
+      tempId: `imp-${idx}`,
+      portfolioKey: `${r.folioNumber.toLowerCase()}::${r.schemeName.toLowerCase()}`,
+      date: toIsoDate(r.date),
+      folioNumber: r.folioNumber,
+      isin: r.isin,
+      fundHouse: r.fundHouse,
+      schemeName: r.schemeName,
+      fundType: r.fundType,
+      category: r.category,
+      transactionType: (isCamsRowSip(r)
+        ? 'SIP'
+        : r.transactionType === 'SWITCH_IN'
+          ? 'SWITCH_IN'
+          : 'PURCHASE') as ExtractedCamsRow['transactionType'],
+      targetCollection: 'investments',
+      amount: Math.abs(Number(r.amount) || 0),
+      units: Math.abs(Number(r.units) || 0),
+      nav: Math.abs(Number(r.nav) || 0),
+      description: r.description,
+      externalRef: r.externalRef,
+      suggestedGoalId: r.goalId,
+      goalMappingSource: 'FOLIO_MAP',
+      isDuplicate: false,
+      selected: true,
+    }));
+
+    const reconciliation = reconcileCamsRowsWithSchedules({
+      rows: reconInputRows,
+      sipSchedules: existingSchedules,
+      existingInvestments,
+      goals: existingGoals,
+    });
+
+    // Pool of existing PENDING scheduled SIP IDs per `${sipScheduleId}::${YYYY-MM}` so we consume each at most once
+    const availablePendingByKey = new Map<string, string[]>();
+    for (const s of reconciliation.scheduleSummaries) {
+      availablePendingByKey.set(s.key, [...s.pendingInvestmentIds]);
+    }
 
     // Deduplicate mappings to persist
     const mappingPairs = new Map<
@@ -1828,7 +2053,7 @@ export const repository = {
       { folioNumber: string; isin: string; schemeName: string; defaultGoalId: string }
     >();
     if (params.rememberMappings) {
-      for (const r of params.rows) {
+      for (const r of dedupedRows) {
         if (r.folioNumber && r.schemeName && r.goalId) {
           const mk = `${r.folioNumber.toLowerCase()}::${r.schemeName.toLowerCase()}`;
           mappingPairs.set(mk, {
@@ -1852,13 +2077,81 @@ export const repository = {
       }
     }
 
+    let investmentsInserted = 0;
+    let reconciledPendingCount = 0;
+    let insertedSipCount = 0;
+    let insertedAdditionalCount = 0;
+    let totalInvestedAmount = 0;
+
     if (isMongoConnected()) {
       const session = await mongoose.startSession();
       try {
         await session.withTransaction(async () => {
-          if (invRows.length > 0) {
-            await InvestmentModel.insertMany(
-              invRows.map((r) => ({
+          const toInsert: Array<Record<string, unknown>> = [];
+
+          for (let i = 0; i < invRows.length; i++) {
+            const r = invRows[i];
+            const match = reconciliation.rowMatches[`imp-${i}`];
+            const effectiveScheduleId = r.matchedSipScheduleId || match?.matchedSipScheduleId || undefined;
+            const effectiveMonth = r.reconciledMonth || match?.reconciledMonth || toIsoDate(r.date).slice(0, 7);
+            const effectiveStatus = r.reconciliationStatus || match?.reconciliationStatus || (isCamsRowSip(r) ? 'UNMATCHED_SIP' : 'ADDITIONAL_INVESTMENT');
+            const effectiveTxType = ['SIP', 'PURCHASE', 'SWITCH_IN', 'OPENING_BALANCE'].includes(r.transactionType)
+              ? r.transactionType
+              : match?.isSip
+                ? 'SIP'
+                : 'PURCHASE';
+            const cleanAmt = Math.abs(Number(r.amount) || 0);
+            const cleanUnits = Math.abs(Number(r.units) || 0);
+            const cleanNav = Math.abs(Number(r.nav) || 0);
+            totalInvestedAmount += cleanAmt;
+
+            const isMatchedSip = Boolean(effectiveScheduleId && match?.isSip);
+            if (isMatchedSip) insertedSipCount += 1;
+            else if (effectiveStatus === 'ADDITIONAL_INVESTMENT') insertedAdditionalCount += 1;
+            else insertedSipCount += 1;
+
+            const schedKey = isMatchedSip ? `${effectiveScheduleId}::${effectiveMonth}` : '';
+            const pendingPool = schedKey ? availablePendingByKey.get(schedKey) : undefined;
+            const pendingIdToReconcile = pendingPool && pendingPool.length > 0 ? pendingPool.shift() : undefined;
+
+            if (pendingIdToReconcile) {
+              // Update existing PENDING scheduled installment with actual CAMS execution values
+              await InvestmentModel.updateOne(
+                { _id: new mongoose.Types.ObjectId(pendingIdToReconcile), ownerId },
+                {
+                  $set: {
+                    date: new Date(r.date),
+                    amount: cleanAmt,
+                    units: cleanUnits,
+                    nav: cleanNav,
+                    isin: r.isin,
+                    fundHouse: r.fundHouse,
+                    fundType: r.fundType,
+                    category: r.category,
+                    source: 'CAMS_AI',
+                    executionStatus: 'EXECUTED',
+                    reconciliationStatus: effectiveStatus,
+                    reconciledMonth: effectiveMonth,
+                    importBatchId,
+                    notes: r.description || 'Reconciled from CAMS import',
+                    rawDescription: r.rawDescription || r.description || '',
+                    ...(r.externalRef ? { externalRef: r.externalRef } : {}),
+                  },
+                  $push: {
+                    auditTrail: {
+                      timestamp: nowIso,
+                      action: 'RECONCILED_FROM_CAMS',
+                      note: `Actual ₹${Math.round(cleanAmt).toLocaleString('en-IN')} (${cleanUnits.toFixed(4)} units @ ₹${cleanNav.toFixed(2)}) · ${effectiveStatus}`,
+                    },
+                  },
+                },
+                { session }
+              );
+              reconciledPendingCount += 1;
+            } else {
+              // Insert individual transaction document (leave scheduledDate undefined so multi-installment months never collide with unique scheduler index)
+              toInsert.push({
+                ownerId,
                 date: new Date(r.date),
                 goalId: new mongoose.Types.ObjectId(r.goalId),
                 fundHouse: r.fundHouse,
@@ -1867,26 +2160,40 @@ export const repository = {
                 schemeName: r.schemeName,
                 folioNumber: r.folioNumber,
                 isin: r.isin,
-                transactionType: ['SIP', 'PURCHASE', 'SWITCH_IN', 'OPENING_BALANCE'].includes(
-                  r.transactionType
-                )
-                  ? r.transactionType
-                  : 'PURCHASE',
-                amount: Math.abs(Number(r.amount) || 0),
-                units: Math.abs(Number(r.units) || 0),
-                nav: Math.abs(Number(r.nav) || 0),
+                transactionType: effectiveTxType,
+                amount: cleanAmt,
+                units: cleanUnits,
+                nav: cleanNav,
                 accountHolder: 'Primary',
-                notes: r.description || 'Imported via CAMS AI',
+                notes: r.description || 'Imported via CAMS',
+                rawDescription: r.rawDescription || r.description || '',
                 source: 'CAMS_AI',
+                executionStatus: 'EXECUTED',
+                reconciliationStatus: effectiveStatus,
+                reconciledMonth: effectiveMonth,
+                ...(effectiveScheduleId ? { sipScheduleId: effectiveScheduleId } : {}),
+                ...(r.externalRef ? { externalRef: r.externalRef } : {}),
                 importBatchId,
-              })),
-              { session }
-            );
+                auditTrail: [
+                  {
+                    timestamp: nowIso,
+                    action: isMatchedSip ? 'IMPORTED_SIP_RECONCILED' : 'IMPORTED_INDIVIDUAL_CAMS',
+                    note: `${effectiveStatus}${effectiveScheduleId ? ` · Schedule ${effectiveScheduleId}` : ''}${r.externalRef ? ` · Ref ${r.externalRef}` : ''}`,
+                  },
+                ],
+              });
+              investmentsInserted += 1;
+            }
+          }
+
+          if (toInsert.length > 0) {
+            await InvestmentModel.insertMany(toInsert, { session });
           }
 
           if (redRows.length > 0) {
             await RedemptionModel.insertMany(
               redRows.map((r) => ({
+                ownerId,
                 date: new Date(r.date),
                 goalId: new mongoose.Types.ObjectId(r.goalId),
                 fundHouse: r.fundHouse,
@@ -1911,12 +2218,14 @@ export const repository = {
           for (const r of [...invRows, ...redRows]) {
             await HoldingModel.findOneAndUpdate(
               {
+                ownerId,
                 goalId: new mongoose.Types.ObjectId(r.goalId),
                 schemeName: r.schemeName,
                 folioNumber: r.folioNumber,
               },
               {
                 $setOnInsert: {
+                  ownerId,
                   fundHouse: r.fundHouse,
                   fundType: r.fundType,
                   category: r.category,
@@ -1935,12 +2244,14 @@ export const repository = {
             if (!p.goalId || !p.schemeName || !p.folioNumber) continue;
             await HoldingModel.findOneAndUpdate(
               {
+                ownerId,
                 goalId: new mongoose.Types.ObjectId(p.goalId),
                 schemeName: p.schemeName,
                 folioNumber: p.folioNumber,
               },
               {
                 $set: {
+                  ownerId,
                   fundHouse: p.fundHouse,
                   fundType: p.fundType,
                   category: p.category,
@@ -1955,9 +2266,10 @@ export const repository = {
 
           for (const m of mappingPairs.values()) {
             await FolioGoalMappingModel.findOneAndUpdate(
-              { folioNumber: m.folioNumber, schemeName: m.schemeName },
+              { ownerId, folioNumber: m.folioNumber, schemeName: m.schemeName },
               {
                 $set: {
+                  ownerId,
                   isin: m.isin,
                   defaultGoalId: new mongoose.Types.ObjectId(m.defaultGoalId),
                   accountHolder: 'Primary',
@@ -1973,39 +2285,119 @@ export const repository = {
 
       return {
         importBatchId,
-        investmentsInserted: invRows.length,
+        investmentsInserted,
         redemptionsInserted: redRows.length,
         mappingsUpdated: mappingPairs.size,
+        skippedDuplicatesCount,
+        reconciledPendingCount,
+        insertedSipCount,
+        insertedAdditionalCount,
+        totalInvestedAmount: Math.round(totalInvestedAmount),
+        totalFulfilledSipAmount: reconciliation.totalFulfilledSipAmount,
+        totalRemainingOutstandingSip: reconciliation.totalRemainingOutstandingSip,
+        scheduleSummaries: reconciliation.scheduleSummaries,
       };
     }
 
     // Atomic JSON store transaction
     const store = readLocalStore();
-    for (const r of invRows) {
-      store.investments.push({
-        _id: newId(),
-        date: toIsoDate(r.date),
-        goalId: r.goalId,
-        fundHouse: r.fundHouse,
-        fundType: r.fundType,
-        category: r.category,
-        schemeName: r.schemeName,
-        folioNumber: r.folioNumber,
-        isin: r.isin,
-        transactionType: (['SIP', 'PURCHASE', 'SWITCH_IN', 'OPENING_BALANCE'].includes(
-          r.transactionType
-        )
-          ? r.transactionType
-          : 'PURCHASE') as InvestmentDoc['transactionType'],
-        amount: Math.abs(Number(r.amount) || 0),
-        units: Math.abs(Number(r.units) || 0),
-        nav: Math.abs(Number(r.nav) || 0),
-        accountHolder: 'Primary',
-        notes: r.description || 'Imported via CAMS AI',
-        source: 'CAMS_AI',
-        importBatchId,
-      });
+    for (let i = 0; i < invRows.length; i++) {
+      const r = invRows[i];
+      const match = reconciliation.rowMatches[`imp-${i}`];
+      const effectiveScheduleId = r.matchedSipScheduleId || match?.matchedSipScheduleId || undefined;
+      const effectiveMonth = r.reconciledMonth || match?.reconciledMonth || toIsoDate(r.date).slice(0, 7);
+      const effectiveStatus = r.reconciliationStatus || match?.reconciliationStatus || (isCamsRowSip(r) ? 'UNMATCHED_SIP' : 'ADDITIONAL_INVESTMENT');
+      const effectiveTxType = (['SIP', 'PURCHASE', 'SWITCH_IN', 'OPENING_BALANCE'].includes(r.transactionType)
+        ? r.transactionType
+        : match?.isSip
+          ? 'SIP'
+          : 'PURCHASE') as InvestmentDoc['transactionType'];
+      const cleanAmt = Math.abs(Number(r.amount) || 0);
+      const cleanUnits = Math.abs(Number(r.units) || 0);
+      const cleanNav = Math.abs(Number(r.nav) || 0);
+      totalInvestedAmount += cleanAmt;
+
+      const isMatchedSip = Boolean(effectiveScheduleId && match?.isSip);
+      if (isMatchedSip) insertedSipCount += 1;
+      else if (effectiveStatus === 'ADDITIONAL_INVESTMENT') insertedAdditionalCount += 1;
+      else insertedSipCount += 1;
+
+      const schedKey = isMatchedSip ? `${effectiveScheduleId}::${effectiveMonth}` : '';
+      const pendingPool = schedKey ? availablePendingByKey.get(schedKey) : undefined;
+      const pendingIdToReconcile = pendingPool && pendingPool.length > 0 ? pendingPool.shift() : undefined;
+      const existingPendingIdx = pendingIdToReconcile
+        ? store.investments.findIndex((x) => x._id === pendingIdToReconcile)
+        : -1;
+
+      if (existingPendingIdx !== -1) {
+        const cur = store.investments[existingPendingIdx];
+        store.investments[existingPendingIdx] = {
+          ...cur,
+          date: toIsoDate(r.date),
+          amount: cleanAmt,
+          units: cleanUnits,
+          nav: cleanNav,
+          isin: r.isin || cur.isin,
+          fundHouse: r.fundHouse,
+          fundType: r.fundType,
+          category: r.category,
+          source: 'CAMS_AI',
+          executionStatus: 'EXECUTED',
+          reconciliationStatus: effectiveStatus,
+          reconciledMonth: effectiveMonth,
+          importBatchId,
+          notes: r.description || 'Reconciled from CAMS import',
+          rawDescription: r.rawDescription || r.description || '',
+          externalRef: r.externalRef,
+          auditTrail: [
+            ...(cur.auditTrail ?? []),
+            {
+              timestamp: nowIso,
+              action: 'RECONCILED_FROM_CAMS',
+              note: `Actual ₹${Math.round(cleanAmt).toLocaleString('en-IN')} (${cleanUnits.toFixed(4)} units @ ₹${cleanNav.toFixed(2)}) · ${effectiveStatus}`,
+            },
+          ],
+        };
+        reconciledPendingCount += 1;
+      } else {
+        store.investments.push({
+          _id: newId(),
+          ownerId,
+          date: toIsoDate(r.date),
+          goalId: r.goalId,
+          fundHouse: r.fundHouse,
+          fundType: r.fundType,
+          category: r.category,
+          schemeName: r.schemeName,
+          folioNumber: r.folioNumber,
+          isin: r.isin,
+          transactionType: effectiveTxType,
+          amount: cleanAmt,
+          units: cleanUnits,
+          nav: cleanNav,
+          accountHolder: 'Primary',
+          notes: r.description || 'Imported via CAMS',
+          rawDescription: r.rawDescription || r.description || '',
+          source: 'CAMS_AI',
+          executionStatus: 'EXECUTED',
+          reconciliationStatus: effectiveStatus,
+          reconciledMonth: effectiveMonth,
+          sipScheduleId: effectiveScheduleId,
+          externalRef: r.externalRef,
+          importBatchId,
+          auditTrail: [
+            {
+              timestamp: nowIso,
+              action: isMatchedSip ? 'IMPORTED_SIP_RECONCILED' : 'IMPORTED_INDIVIDUAL_CAMS',
+              note: `${effectiveStatus}${effectiveScheduleId ? ` · Schedule ${effectiveScheduleId}` : ''}`,
+            },
+          ],
+        });
+        investmentsInserted += 1;
+      }
+
       this.upsertHoldingInStore(store, {
+        ownerId,
         goalId: r.goalId,
         fundHouse: r.fundHouse,
         fundType: r.fundType,
@@ -2013,13 +2405,14 @@ export const repository = {
         schemeName: r.schemeName,
         folioNumber: r.folioNumber,
         isin: r.isin,
-        nav: Math.abs(Number(r.nav) || 0),
+        nav: cleanNav,
       });
     }
 
     for (const r of redRows) {
       store.redemptions.push({
         _id: newId(),
+        ownerId,
         date: toIsoDate(r.date),
         goalId: r.goalId,
         fundHouse: r.fundHouse,
@@ -2036,13 +2429,14 @@ export const repository = {
         reason: r.description || 'Imported via CAMS AI',
         source: 'CAMS_AI',
         importBatchId,
-      });
+      } as RedemptionDoc);
     }
 
     // Apply authoritative closing NAV from CAMS portfolio summary so market values match CAS
     for (const p of portfolioValuations) {
       if (!p.goalId || !p.schemeName || !p.folioNumber) continue;
       this.upsertHoldingInStore(store, {
+        ownerId,
         goalId: p.goalId,
         fundHouse: p.fundHouse,
         fundType: p.fundType,
@@ -2057,6 +2451,8 @@ export const repository = {
     for (const m of mappingPairs.values()) {
       const idx = store.folioGoalMappings.findIndex(
         (existing) =>
+          (((existing as FolioGoalMappingDoc & { ownerId?: string }).ownerId) ?? DEFAULT_OWNER_ID) ===
+            ownerId &&
           existing.folioNumber.toLowerCase() === m.folioNumber.toLowerCase() &&
           existing.schemeName.toLowerCase() === m.schemeName.toLowerCase()
       );
@@ -2066,12 +2462,13 @@ export const repository = {
       } else {
         store.folioGoalMappings.push({
           _id: newId(),
+          ownerId,
           folioNumber: m.folioNumber,
           isin: m.isin,
           schemeName: m.schemeName,
           defaultGoalId: m.defaultGoalId,
           accountHolder: 'Primary',
-        });
+        } as FolioGoalMappingDoc);
       }
     }
 
@@ -2079,9 +2476,17 @@ export const repository = {
 
     return {
       importBatchId,
-      investmentsInserted: invRows.length,
+      investmentsInserted,
       redemptionsInserted: redRows.length,
       mappingsUpdated: mappingPairs.size,
+      skippedDuplicatesCount,
+      reconciledPendingCount,
+      insertedSipCount,
+      insertedAdditionalCount,
+      totalInvestedAmount: Math.round(totalInvestedAmount),
+      totalFulfilledSipAmount: reconciliation.totalFulfilledSipAmount,
+      totalRemainingOutstandingSip: reconciliation.totalRemainingOutstandingSip,
+      scheduleSummaries: reconciliation.scheduleSummaries,
     };
   },
 
@@ -2098,10 +2503,10 @@ export const repository = {
     }
 
     const [investments, redemptions, holdingsValuations, inflowsByGoal] = await Promise.all([
-      this.listInvestments(goalId),
-      this.listRedemptions(goalId),
-      this.listHoldings(),
-      this.getActualAnnualInflowsByGoal(),
+      this.listInvestments(goalId, ownerId),
+      this.listRedemptions(goalId, ownerId),
+      this.listHoldings(ownerId),
+      this.getActualAnnualInflowsByGoal(ownerId),
     ]);
 
     const computedHoldings = calculateFifoHoldings({
@@ -2209,19 +2614,23 @@ export const repository = {
       revisedTargetCorpus: finalImpact.requiredTargetCorpus,
     };
 
-    const updated = await this.updateGoal(goalId, {
-      initialMonthlySip: modifiedGoal.initialMonthlySip,
-      targetYear: modifiedGoal.targetYear,
-      endDate: modifiedGoal.endDate,
-      durationMonths: modifiedGoal.durationMonths,
-      durationYears: modifiedGoal.durationYears,
-      retirementAge: modifiedGoal.retirementAge,
-      baseTargetNeed: modifiedGoal.baseTargetNeed,
-      glidePath: modifiedGoal.glidePath,
-      originalPlan,
-      sipControl: modifiedGoal.sipControl,
-      planVersions: [...existingVersions, newVersion],
-    });
+    const updated = await this.updateGoal(
+      goalId,
+      {
+        initialMonthlySip: modifiedGoal.initialMonthlySip,
+        targetYear: modifiedGoal.targetYear,
+        endDate: modifiedGoal.endDate,
+        durationMonths: modifiedGoal.durationMonths,
+        durationYears: modifiedGoal.durationYears,
+        retirementAge: modifiedGoal.retirementAge,
+        baseTargetNeed: modifiedGoal.baseTargetNeed,
+        glidePath: modifiedGoal.glidePath,
+        originalPlan,
+        sipControl: modifiedGoal.sipControl,
+        planVersions: [...existingVersions, newVersion],
+      },
+      ownerId
+    );
 
     if (!updated) return null;
 
@@ -2435,7 +2844,7 @@ export const repository = {
     if (!updated) return null;
 
     // If a PENDING entry was already generated for that exact date, mark it SKIPPED cleanly
-    const allInv = await this.listInvestments(existing.goalId);
+    const allInv = await this.listInvestments(existing.goalId, ownerId);
     const matchingPending = allInv.find(
       (i) => i.sipScheduleId === id && i.scheduledDate === nextDate && i.executionStatus === 'PENDING'
     );
@@ -2764,7 +3173,7 @@ export const repository = {
   },
 
   // --- EXPORT & WORKSPACE RESET ---
-  async exportAllCollections(): Promise<FullStoreState> {
+  async exportAllCollections(ownerId: string = DEFAULT_OWNER_ID): Promise<FullStoreState> {
     const [
       goals,
       investments,
@@ -2775,14 +3184,14 @@ export const repository = {
       sipSchedules,
       userSettings,
     ] = await Promise.all([
-      this.listGoals(),
-      this.listInvestments(),
-      this.listRedemptions(),
-      this.listHoldings(),
-      this.listFolioMappings(),
-      this.listSnapshots(),
-      this.listSipSchedules(DEFAULT_OWNER_ID),
-      this.getSettings(),
+      this.listGoals(ownerId),
+      this.listInvestments(undefined, ownerId),
+      this.listRedemptions(undefined, ownerId),
+      this.listHoldings(ownerId),
+      this.listFolioMappings(ownerId),
+      this.listSnapshots(ownerId),
+      this.listSipSchedules(ownerId),
+      this.getSettings(ownerId),
     ]);
 
     return {
@@ -2797,21 +3206,42 @@ export const repository = {
     };
   },
 
-  async resetToSeedData(): Promise<void> {
+  async resetToSeedData(ownerId: string = DEFAULT_OWNER_ID): Promise<void> {
     if (isMongoConnected()) {
       await Promise.all([
-        GoalModel.deleteMany({}),
-        InvestmentModel.deleteMany({}),
-        RedemptionModel.deleteMany({}),
-        HoldingModel.deleteMany({}),
-        FolioGoalMappingModel.deleteMany({}),
-        PortfolioSnapshotModel.deleteMany({}),
-        SipScheduleModel.deleteMany({}),
-        UserSettingsModel.deleteMany({}),
+        GoalModel.deleteMany({ ownerId }),
+        InvestmentModel.deleteMany({ ownerId }),
+        RedemptionModel.deleteMany({ ownerId }),
+        HoldingModel.deleteMany({ ownerId }),
+        FolioGoalMappingModel.deleteMany({ ownerId }),
+        PortfolioSnapshotModel.deleteMany({ ownerId }),
+        SipScheduleModel.deleteMany({ ownerId }),
+        UserSettingsModel.deleteMany({ ownerId }),
       ]);
-      await ensureDefaultSettingsMongo();
       return;
     }
-    writeLocalStore(createEmptyState());
+    const store = readLocalStore();
+    store.goals = store.goals.filter((g) => (g.ownerId ?? DEFAULT_OWNER_ID) !== ownerId);
+    store.investments = store.investments.filter((i) => (i.ownerId ?? DEFAULT_OWNER_ID) !== ownerId);
+    store.redemptions = store.redemptions.filter(
+      (r) => (((r as RedemptionDoc & { ownerId?: string }).ownerId) ?? DEFAULT_OWNER_ID) !== ownerId
+    );
+    store.holdings = store.holdings.filter(
+      (h) => (((h as HoldingDoc & { ownerId?: string }).ownerId) ?? DEFAULT_OWNER_ID) !== ownerId
+    );
+    store.folioGoalMappings = store.folioGoalMappings.filter(
+      (m) =>
+        (((m as FolioGoalMappingDoc & { ownerId?: string }).ownerId) ?? DEFAULT_OWNER_ID) !==
+        ownerId
+    );
+    store.portfolioSnapshots = store.portfolioSnapshots.filter(
+      (s) =>
+        (((s as PortfolioSnapshotDoc & { ownerId?: string }).ownerId) ?? DEFAULT_OWNER_ID) !==
+        ownerId
+    );
+    store.sipSchedules = store.sipSchedules.filter(
+      (s) => (s.ownerId ?? DEFAULT_OWNER_ID) !== ownerId
+    );
+    writeLocalStore(store);
   },
 };

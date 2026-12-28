@@ -1,15 +1,18 @@
+import { NextResponse } from 'next/server';
 import { repository } from '../../../../server/db/repository.ts';
-import { apiError, ensureRepositoryReady } from '../../../../server/lib/apiHelpers.ts';
+import { apiError, ensureRepositoryReady, guardApiRoute } from '../../../../server/lib/apiHelpers.ts';
 import { buildMultiSheetXlsxBuffer } from '../../../../server/services/xlsxBuilder.ts';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
     await ensureRepositoryReady();
+    const auth = await guardApiRoute(request);
+    if (auth instanceof NextResponse) return auth;
     const [backup, dashboard] = await Promise.all([
-      repository.exportAllCollections(),
-      repository.getDashboardSummary(),
+      repository.exportAllCollections(auth.userId),
+      repository.getDashboardSummary(auth.userId),
     ]);
 
     const buf = buildMultiSheetXlsxBuffer([

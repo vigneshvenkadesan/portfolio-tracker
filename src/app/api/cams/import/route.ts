@@ -3,6 +3,7 @@ import { repository } from '../../../../server/db/repository.ts';
 import {
   apiError,
   ensureRepositoryReady,
+  guardApiRoute,
   readSanitizedJson,
 } from '../../../../server/lib/apiHelpers.ts';
 
@@ -13,6 +14,8 @@ type ImportPayload = Parameters<typeof repository.bulkImportCamsRows>[0];
 export async function POST(request: Request) {
   try {
     await ensureRepositoryReady();
+    const auth = await guardApiRoute(request);
+    if (auth instanceof NextResponse) return auth;
     const body = await readSanitizedJson<Record<string, unknown>>(request);
     const rows = Array.isArray(body?.rows) ? (body.rows as ImportPayload['rows']) : [];
     const portfolios = Array.isArray(body?.portfolios)
@@ -40,11 +43,14 @@ export async function POST(request: Request) {
       );
     }
 
-    const result = await repository.bulkImportCamsRows({
-      rows,
-      portfolios,
-      rememberMappings,
-    });
+    const result = await repository.bulkImportCamsRows(
+      {
+        rows,
+        portfolios,
+        rememberMappings,
+      },
+      auth.userId
+    );
     return NextResponse.json(result);
   } catch (err) {
     return apiError(err, 'Transactional bulk import failed', 500);

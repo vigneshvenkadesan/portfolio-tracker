@@ -14,14 +14,20 @@ import {
 } from 'lucide-react';
 import { CAMS_EXTRACTION_STAGES, classifyRequestError } from '../../shared/loadingHelpers.ts';
 import { formatDateShort, formatINR } from '../../shared/formatters.ts';
+import {
+  reconcileCamsRowsWithSchedules,
+} from '../../shared/camsReconciliation.ts';
 import type {
   CamsExtractionResponse,
+  CamsImportResult,
   CurrencyFormat,
   ExtractedCamsPortfolio,
   ExtractedCamsRow,
   FundType,
   GoalDoc,
   GoalType,
+  InvestmentDoc,
+  SipScheduleDoc,
 } from '../../shared/types.ts';
 import { api } from '../api.ts';
 import {
@@ -33,6 +39,8 @@ import {
 
 interface CamsImportViewProps {
   goals: GoalDoc[];
+  sipSchedules?: SipScheduleDoc[];
+  existingInvestments?: InvestmentDoc[];
   currencyFormat: CurrencyFormat;
   preferredModel: string;
   onImportComplete: () => Promise<void>;
@@ -40,6 +48,8 @@ interface CamsImportViewProps {
 
 export function CamsImportView({
   goals,
+  sipSchedules = [],
+  existingInvestments = [],
   currencyFormat,
   preferredModel,
   onImportComplete,
@@ -60,12 +70,7 @@ export function CamsImportView({
   const { isLocked: importLocked, runLocked: runImportLocked } = useSubmitLock();
   const showExtractProgress = useDelayedLoading(extracting, 300);
   const [error, setError] = useState<string | null>(null);
-  const [importSuccess, setImportSuccess] = useState<{
-    investmentsInserted: number;
-    redemptionsInserted: number;
-    mappingsUpdated: number;
-    importBatchId: string;
-  } | null>(null);
+  const [importSuccess, setImportSuccess] = useState<CamsImportResult | null>(null);
 
   const [extractionMeta, setExtractionMeta] = useState<{
     chunksProcessed: number;
@@ -323,6 +328,17 @@ export function CamsImportView({
     };
   }, [rows, portfolios, extractionMeta]);
 
+  const reconciliation = useMemo(
+    () =>
+      reconcileCamsRowsWithSchedules({
+        rows,
+        sipSchedules,
+        existingInvestments,
+        goals,
+      }),
+    [rows, sipSchedules, existingInvestments, goals]
+  );
+
   const filteredRows = useMemo(() => {
     if (portfolioFilter === 'ALL') return rows;
     return rows.filter((r) => r.portfolioKey === portfolioFilter);
@@ -369,22 +385,30 @@ export function CamsImportView({
           }));
 
         const res = await api.importCamsRows({
-          rows: approved.map((r) => ({
-            date: r.date,
-            goalId: r.suggestedGoalId,
-            fundHouse: r.fundHouse,
-            fundType: r.fundType,
-            category: r.category,
-            schemeName: r.schemeName,
-            folioNumber: r.folioNumber,
-            isin: r.isin,
-            transactionType: r.transactionType,
-            targetCollection: r.targetCollection as 'investments' | 'redemptions',
-            amount: r.amount,
-            units: r.units,
-            nav: r.nav,
-            description: r.description,
-          })),
+          rows: approved.map((r) => {
+            const match = reconciliation.rowMatches[r.tempId];
+            return {
+              date: r.date,
+              goalId: r.suggestedGoalId,
+              fundHouse: r.fundHouse,
+              fundType: r.fundType,
+              category: r.category,
+              schemeName: r.schemeName,
+              folioNumber: r.folioNumber,
+              isin: r.isin,
+              transactionType: r.transactionType,
+              targetCollection: r.targetCollection as 'investments' | 'redemptions',
+              amount: r.amount,
+              units: r.units,
+              nav: r.nav,
+              description: r.description,
+              externalRef: r.externalRef,
+              reconciliationStatus: match?.reconciliationStatus,
+              matchedSipScheduleId: match?.matchedSipScheduleId ?? undefined,
+              reconciledMonth: match?.reconciledMonth ?? undefined,
+              rawDescription: r.description,
+            };
+          }),
           portfolios: selectedPortfolios,
           rememberMappings,
         });
@@ -407,13 +431,14 @@ export function CamsImportView({
     <div className="w-full">
       {/* BAND 1: IMPORT HEADER */}
       <section className="poster-band bg-[var(--hero)] text-[var(--ink)]">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div className="flex flex-row items-end justify-between gap-2 sm:gap-4">
           <div>
-            <p className="font-mono text-xs uppercase tracking-wider">
+            <p className="hidden sm:block font-mono text-xs uppercase tracking-wider">
               CAMS / KFINTECH / MFCENTRAL CAS EXTRACTOR
             </p>
-            <h1 className="mt-1 poster-display text-4xl sm:text-6xl uppercase leading-none">
-              IMPORT CAMS
+            <h1 className="sm:mt-1 poster-display text-2xl sm:text-6xl uppercase leading-none">
+              <span className="sm:hidden">IMPORT</span>
+              <span className="hidden sm:inline">IMPORT CAMS</span>
             </h1>
           </div>
 
@@ -428,12 +453,33 @@ export function CamsImportView({
         </div>
 
         {importSuccess && (
-          <div className="mt-5 p-4 bg-[var(--lime)] border-2 border-[var(--ink)] font-mono text-xs">
-            <p className="font-extrabold uppercase">▲ ATOMIC IMPORT COMPLETED</p>
-            <p className="mt-1 tabular-nums">
-              INSERTED {importSuccess.investmentsInserted} INVESTMENTS &amp;{' '}
-              {importSuccess.redemptionsInserted} REDEMPTIONS · UPDATED{' '}
-              {importSuccess.mappingsUpdated} FOLIO RULES &amp; NAV VALUATIONS.
+          <div className="mt-5 p-4 bg-[var(--lime)] border-2 border-[var(--ink)] font-mono text-xs space-y-2">
+            <p className="font-extrabold uppercase">▲ INDIVIDUAL CAMS IMPORT &amp; SIP RECONCILIATION COMPLETED</p>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1 tabular-nums">
+              <div>
+                <span className="block text-[10px] uppercase">INDIVIDUAL TXNS</span>
+                <strong>
+                  {importSuccess.investmentsInserted + importSuccess.reconciledPendingCount} INFLOWS ·{' '}
+                  {importSuccess.redemptionsInserted} OUTFLOWS
+                </strong>
+              </div>
+              <div>
+                <span className="block text-[10px] uppercase">TOTAL INVESTED</span>
+                <strong>{formatINR(importSuccess.totalInvestedAmount, currencyFormat)}</strong>
+              </div>
+              <div>
+                <span className="block text-[10px] uppercase">SIP FULFILLED</span>
+                <strong>{formatINR(importSuccess.totalFulfilledSipAmount, currencyFormat)}</strong>
+              </div>
+              <div>
+                <span className="block text-[10px] uppercase">OUTSTANDING SIP</span>
+                <strong>{formatINR(importSuccess.totalRemainingOutstandingSip, currencyFormat)}</strong>
+              </div>
+            </div>
+            <p className="text-[11px] uppercase tabular-nums">
+              {importSuccess.reconciledPendingCount} PENDING SIP(S) RECONCILED ·{' '}
+              {importSuccess.insertedSipCount} SIP TXNS · {importSuccess.insertedAdditionalCount} ADDITIONAL ·{' '}
+              {importSuccess.skippedDuplicatesCount} DUPLICATE(S) SKIPPED · {importSuccess.mappingsUpdated} FOLIO RULE(S) UPDATED
             </p>
           </div>
         )}
@@ -482,24 +528,25 @@ export function CamsImportView({
       </section>
 
       {/* BAND 2: UPLOAD / PASTE INPUT (PAPER) */}
-      <section className="poster-band bg-[var(--paper)] text-[var(--ink)] space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b-[3px] border-[var(--ink)]">
-          <div className="flex items-center gap-2">
+      <section className="poster-band bg-[var(--paper)] text-[var(--ink)] space-y-3 sm:space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4 pb-3 sm:pb-4 border-b-[3px] border-[var(--ink)]">
+          <div className="grid grid-cols-2 sm:flex items-center gap-1.5 sm:gap-2">
             <button
               type="button"
               onClick={() => setInputMode('pdf')}
-              className={`min-h-[44px] px-4 text-xs font-extrabold uppercase border-2 border-[var(--ink)] whitespace-nowrap ${
+              className={`min-h-[38px] sm:min-h-[44px] px-3 sm:px-4 text-[11px] sm:text-xs font-extrabold uppercase border-2 border-[var(--ink)] whitespace-nowrap ${
                 inputMode === 'pdf'
                   ? 'bg-[var(--ink)] text-[var(--lime)]'
                   : 'bg-[var(--paper)] text-[var(--ink)] hover:bg-[var(--yellow)]'
               }`}
             >
-              PDF STATEMENT
+              <span className="sm:hidden">PDF / CSV</span>
+              <span className="hidden sm:inline">PDF STATEMENT</span>
             </button>
             <button
               type="button"
               onClick={() => setInputMode('text')}
-              className={`min-h-[44px] px-4 text-xs font-extrabold uppercase border-2 border-[var(--ink)] whitespace-nowrap ${
+              className={`min-h-[38px] sm:min-h-[44px] px-3 sm:px-4 text-[11px] sm:text-xs font-extrabold uppercase border-2 border-[var(--ink)] whitespace-nowrap ${
                 inputMode === 'text'
                   ? 'bg-[var(--ink)] text-[var(--lime)]'
                   : 'bg-[var(--paper)] text-[var(--ink)] hover:bg-[var(--yellow)]'
@@ -547,7 +594,7 @@ export function CamsImportView({
               <input
                 ref={fileInputRef}
                 type="file"
-                accept="application/pdf,.pdf"
+                accept="application/pdf,.pdf,.csv,text/csv,.txt,text/plain"
                 className="hidden"
                 onChange={(e) => {
                   const file = e.target.files?.[0];
@@ -559,13 +606,13 @@ export function CamsImportView({
                 <div className="mt-3">
                   <p className="font-extrabold text-base">{selectedFile.name}</p>
                   <p className="font-mono text-xs mt-1 tabular-nums uppercase">
-                    {(selectedFile.size / 1024).toFixed(1)} KB · CLICK OR DROP ANOTHER PDF
+                    {(selectedFile.size / 1024).toFixed(1)} KB · CLICK OR DROP ANOTHER FILE
                   </p>
                 </div>
               ) : (
                 <div className="mt-3">
                   <p className="font-extrabold text-base uppercase">
-                    DROP CAMS / MFCENTRAL PDF HERE
+                    DROP CAMS / MFCENTRAL PDF OR CSV HERE
                   </p>
                   <p className="font-mono text-xs mt-1 uppercase">
                     PASSWORD-PROTECTED OR UNLOCKED · MAX 15 MB
@@ -872,6 +919,106 @@ export function CamsImportView({
           </section>
 
           {/* Portfolio-Level Goal Assignment Table on Mint */}
+          <section className="poster-band bg-[var(--paper)] text-[var(--ink)] space-y-4">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h3 className="poster-section-title">SIP RECONCILIATION PREVIEW</h3>
+              <span className="font-mono text-xs uppercase tabular-nums">
+                MATCHED {reconciliation.matchedCount} · UNMATCHED {reconciliation.unmatchedCount} · DUP{' '}
+                {reconciliation.duplicateCount}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 font-mono text-xs tabular-nums">
+              <div className="p-3 border-2 border-[var(--ink)] bg-[var(--paper)]">
+                <span className="block text-[10px] uppercase">DETECTED</span>
+                <strong className="text-lg">{reconciliation.totalDetected}</strong>
+              </div>
+              <div className="p-3 border-2 border-[var(--ink)] bg-[var(--mint)]">
+                <span className="block text-[10px] uppercase">SIP TXNS</span>
+                <strong className="text-lg">{reconciliation.totalSipInvestments}</strong>
+                <span className="block text-[10px]">{formatINR(reconciliation.totalSipAmount, currencyFormat)}</span>
+              </div>
+              <div className="p-3 border-2 border-[var(--ink)] bg-[var(--lilac)]">
+                <span className="block text-[10px] uppercase">ADDITIONAL</span>
+                <strong className="text-lg">{reconciliation.totalAdditionalInvestments}</strong>
+                <span className="block text-[10px]">{formatINR(reconciliation.totalAdditionalAmount, currencyFormat)}</span>
+              </div>
+              <div className="p-3 border-2 border-[var(--ink)] bg-[var(--lime)]">
+                <span className="block text-[10px] uppercase">SIP FULFILLED</span>
+                <strong className="text-lg">{formatINR(reconciliation.totalFulfilledSipAmount, currencyFormat)}</strong>
+              </div>
+              <div className="p-3 border-2 border-[var(--ink)] bg-[var(--yellow)]">
+                <span className="block text-[10px] uppercase">OUTSTANDING</span>
+                <strong className="text-lg">{formatINR(reconciliation.totalRemainingOutstandingSip, currencyFormat)}</strong>
+              </div>
+              <div className="p-3 border-2 border-[var(--ink)] bg-[var(--paper)]">
+                <span className="block text-[10px] uppercase">MANUAL MAP</span>
+                <strong className="text-lg">{reconciliation.needsManualMappingCount}</strong>
+                <span className="block text-[10px]">{reconciliation.duplicateCount} DUP SKIP</span>
+              </div>
+            </div>
+
+            {reconciliation.scheduleSummaries.length > 0 && (
+              <div className="overflow-x-auto border-[3px] border-[var(--ink)] bg-[var(--paper)]">
+                <table className="w-full text-left border-collapse text-xs font-mono tabular-nums min-w-[680px]">
+                  <thead className="bg-[var(--yellow)] border-b-[3px] border-[var(--ink)] uppercase">
+                    <tr>
+                      <th className="py-2.5 px-3">MONTH · GOAL &amp; FUND</th>
+                      <th className="py-2.5 px-3 text-right">PLANNED</th>
+                      <th className="py-2.5 px-3 text-right">PRIOR EXEC</th>
+                      <th className="py-2.5 px-3 text-right">THIS IMPORT</th>
+                      <th className="py-2.5 px-3 text-right">REMAINING</th>
+                      <th className="py-2.5 px-3">STATUS</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {reconciliation.scheduleSummaries.map((s) => (
+                      <tr key={s.key} className="border-b-2 border-[var(--ink)]">
+                        <td className="py-2.5 px-3">
+                          <div className="font-sans font-extrabold text-xs sm:text-sm">{s.schemeName}</div>
+                          <div className="text-[10px] uppercase">
+                            {s.month} · {s.goalName} · {s.matchedRowCount} MATCHED TX(S)
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-bold">{formatINR(s.plannedAmount, 'FULL')}</td>
+                        <td className="py-2.5 px-3 text-right">{formatINR(s.alreadyExecutedAmount, 'FULL')}</td>
+                        <td className="py-2.5 px-3 text-right font-extrabold">{formatINR(s.incomingSipAmount, 'FULL')}</td>
+                        <td className="py-2.5 px-3 text-right font-extrabold">
+                          {s.remainingAmount > 0 ? (
+                            <span className="text-[var(--loss)]">{formatINR(s.remainingAmount, 'FULL')}</span>
+                          ) : (
+                            <span className="text-[var(--gain)]">₹0</span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          <span
+                            className={`px-2 py-0.5 border border-[var(--ink)] font-extrabold text-[10px] uppercase ${
+                              s.status === 'FULFILLED'
+                                ? 'bg-[var(--lime)]'
+                                : s.status === 'OVER_FULFILLED'
+                                  ? 'bg-[var(--mint)]'
+                                  : s.status === 'PARTIAL'
+                                    ? 'bg-[var(--yellow)]'
+                                    : 'bg-[var(--vermilion)]'
+                            }`}
+                          >
+                            {s.status === 'FULFILLED'
+                              ? '● FULL SIP'
+                              : s.status === 'OVER_FULFILLED'
+                                ? '▲ CHANGED / OVER'
+                                : s.status === 'PARTIAL'
+                                  ? '▲ PARTIAL SIP'
+                                  : '▼ MISSED'}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+
           <section className="poster-band bg-[var(--mint)] text-[var(--ink)]">
             <h3 className="poster-section-title mb-4">EXTRACTED PORTFOLIOS</h3>
 
@@ -1345,15 +1492,52 @@ export function CamsImportView({
                         {row.nav.toFixed(2)}
                       </td>
                       <td className="py-2.5 pl-3 font-mono uppercase whitespace-nowrap font-extrabold">
-                        {row.isDuplicate ? (
-                          <span>DUP · SKIPPED</span>
-                        ) : row.targetCollection === 'ignore' ? (
-                          <span>INFO · SKIPPED</span>
-                        ) : !row.suggestedGoalId ? (
-                          <span className="text-[var(--loss)]">▼ NEEDS GOAL</span>
-                        ) : (
-                          <span className="text-[var(--gain)]">▲ READY</span>
-                        )}
+                        {(() => {
+                          const rm = reconciliation.rowMatches[row.tempId];
+                          if (row.isDuplicate) return <span>DUP · SKIPPED</span>;
+                          if (row.targetCollection === 'ignore') return <span>INFO · SKIPPED</span>;
+                          if (!row.suggestedGoalId) {
+                            return <span className="text-[var(--loss)]">▼ NEEDS GOAL</span>;
+                          }
+                          if (!rm) return <span className="text-[var(--gain)]">▲ READY</span>;
+                          return (
+                            <div className="space-y-0.5">
+                              <span
+                                className={
+                                  rm.reconciliationStatus === 'FULL_SIP' ||
+                                  rm.reconciliationStatus === 'OVER_FULFILLED'
+                                    ? 'text-[var(--gain)]'
+                                    : rm.reconciliationStatus === 'PARTIAL_SIP' ||
+                                        rm.reconciliationStatus === 'UNMATCHED_SIP'
+                                      ? 'text-[var(--loss)]'
+                                      : 'text-[var(--ink)]'
+                                }
+                              >
+                                {rm.reconciliationStatus === 'FULL_SIP'
+                                  ? '● FULL SIP'
+                                  : rm.reconciliationStatus === 'PARTIAL_SIP'
+                                    ? '▲ PARTIAL SIP'
+                                    : rm.reconciliationStatus === 'OVER_FULFILLED'
+                                      ? '▲ OVER / CHANGED'
+                                      : rm.reconciliationStatus === 'ADDITIONAL_INVESTMENT'
+                                        ? '+ ADDITIONAL'
+                                        : rm.reconciliationStatus === 'UNMATCHED_SIP'
+                                          ? '○ UNMATCHED SIP'
+                                          : rm.reconciliationStatus}
+                              </span>
+                              {rm.matchedSipScheduleName && (
+                                <span className="block text-[9px] font-normal text-[var(--ink)]/75 truncate max-w-[160px]">
+                                  → {rm.matchedSipScheduleName}
+                                </span>
+                              )}
+                              {row.externalRef && (
+                                <span className="block text-[9px] font-normal text-[var(--ink)]/65">
+                                  REF {row.externalRef}
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </td>
                     </tr>
                   ))}

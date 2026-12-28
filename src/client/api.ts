@@ -5,7 +5,10 @@ import {
   DEFAULT_REQUEST_TIMEOUT_MS,
 } from '../shared/loadingHelpers.ts';
 import type {
+  AuthUser,
   CamsExtractionResponse,
+  CamsImportResult,
+  CamsReconciliationStatus,
   DashboardSummary,
   FolioGoalMappingDoc,
   GoalDoc,
@@ -46,6 +49,17 @@ async function request<T>(url: string, options?: ApiRequestOptions): Promise<T> 
       },
     });
     if (!res.ok) {
+      if (
+        res.status === 401 &&
+        typeof window !== 'undefined' &&
+        !url.startsWith('/api/auth/') &&
+        !['/login', '/register', '/forgot-password', '/reset-password'].includes(
+          window.location.pathname
+        )
+      ) {
+        const next = encodeURIComponent(window.location.pathname + window.location.search);
+        window.location.replace(`/login?next=${next}`);
+      }
       let message = `Request failed (${res.status})`;
       try {
         const errBody = await res.json();
@@ -67,6 +81,30 @@ export interface SettingsResponse extends UserSettingsDoc {
 }
 
 export const api = {
+  getMe: () => request<{ user: AuthUser }>('/api/auth/me'),
+  getAuthProviders: () => request<{ google: boolean; password: boolean }>('/api/auth/providers'),
+  register: (payload: { name: string; email: string; password: string }) =>
+    request<{ user: AuthUser }>('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  login: (payload: { email: string; password: string }) =>
+    request<{ user: AuthUser }>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  logout: () => request<{ loggedOut: boolean }>('/api/auth/logout', { method: 'POST' }),
+  forgotPassword: (email: string) =>
+    request<{ ok: boolean; message: string; devResetUrl?: string }>('/api/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    }),
+  resetPassword: (payload: { token: string; newPassword: string }) =>
+    request<{ ok: boolean; message: string }>('/api/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
   getDashboard: (signal?: AbortSignal) => request<DashboardSummary>('/api/dashboard', { signal }),
 
   listGoals: () => request<GoalDoc[]>('/api/goals'),
@@ -231,6 +269,11 @@ export const api = {
       units: number;
       nav: number;
       description: string;
+      externalRef?: string;
+      reconciliationStatus?: CamsReconciliationStatus;
+      matchedSipScheduleId?: string;
+      reconciledMonth?: string;
+      rawDescription?: string;
     }>;
     portfolios?: Array<{
       goalId: string;
@@ -246,12 +289,7 @@ export const api = {
     }>;
     rememberMappings: boolean;
   }) =>
-    request<{
-      importBatchId: string;
-      investmentsInserted: number;
-      redemptionsInserted: number;
-      mappingsUpdated: number;
-    }>('/api/cams/import', { method: 'POST', body: JSON.stringify(payload) }),
+    request<CamsImportResult>('/api/cams/import', { method: 'POST', body: JSON.stringify(payload) }),
 
   resetSeedData: () => request<{ reset: boolean }>('/api/admin/reset-seed', { method: 'POST' }),
 };

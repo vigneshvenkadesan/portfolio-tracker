@@ -3,6 +3,7 @@ import { repository } from '../../../server/db/repository.ts';
 import {
   apiError,
   ensureRepositoryReady,
+  guardApiRoute,
   readSanitizedJson,
 } from '../../../server/lib/apiHelpers.ts';
 import type { FundType, InvestmentDoc } from '../../../shared/types.ts';
@@ -12,8 +13,10 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: Request) {
   try {
     await ensureRepositoryReady();
+    const auth = await guardApiRoute(request);
+    if (auth instanceof NextResponse) return auth;
     const goalId = new URL(request.url).searchParams.get('goalId') ?? undefined;
-    const rows = await repository.listInvestments(goalId);
+    const rows = await repository.listInvestments(goalId, auth.userId);
     return NextResponse.json(rows);
   } catch (err) {
     return apiError(err, 'Failed to list investments', 500);
@@ -23,6 +26,8 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     await ensureRepositoryReady();
+    const auth = await guardApiRoute(request);
+    if (auth instanceof NextResponse) return auth;
     const body = await readSanitizedJson<Record<string, unknown>>(request);
     if (!body?.goalId || !body?.schemeName || !body?.date) {
       return NextResponse.json(
@@ -32,6 +37,7 @@ export async function POST(request: Request) {
     }
 
     const created = await repository.createInvestment({
+      ownerId: auth.userId,
       date: String(body.date),
       goalId: String(body.goalId),
       fundHouse: String(body.fundHouse || 'Unknown AMC'),

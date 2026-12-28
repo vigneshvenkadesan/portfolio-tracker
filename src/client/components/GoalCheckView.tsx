@@ -175,6 +175,24 @@ export function GoalCheckView({
   const parsedNextEqPct = Math.max(0, Math.min(100, Math.round(Number(nextYearEqPctInput) || 0)));
   const parsedNextDtPct = 100 - parsedNextEqPct;
 
+  // Live rebalancing analysis for the selected checkYear
+  const rebalanceDetails = useMemo(() => {
+    if (!activeGoal || !checkResult) return null;
+    const breakdown = aggregateGoalPeriodBreakdown(activeGoal, investments, activeGoal._id);
+    const proj = calculateGoalProjection({
+      goal: activeGoal,
+      actualAnnualInflowsByYear: breakdown.totalInflowsByYear,
+      actualEquityValue: checkResult.actualEquityValue,
+      actualDebtValue: checkResult.actualDebtValue,
+      currentYear: checkYear,
+    });
+    return {
+      rebalancing: proj.rebalancing,
+      rebalanceDates: proj.timeline?.rebalanceDates ?? [],
+      endDate: proj.timeline?.endDate ?? activeGoal.endDate ?? null,
+    };
+  }, [activeGoal, checkResult, investments, checkYear]);
+
   // Live preview of applying user's next-year fix (SIP + Eq/Debt ratio)
   const fixPreview = useMemo(() => {
     if (!activeGoal || !checkResult || !checkResult.hasNextYearInPlan) return null;
@@ -372,20 +390,21 @@ export function GoalCheckView({
     <div className="w-full">
       {/* BAND 1: GOAL & YEAR CHECK HEADER + 4-POINT VERDICT */}
       <section className="poster-band bg-[var(--hero)] text-[var(--ink)]">
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 mb-2.5 sm:mb-4">
           <button
             type="button"
             onClick={() => onOpenGoalPlan(activeGoal._id)}
-            className="poster-btn-secondary inline-flex items-center gap-1.5 px-3.5 text-xs uppercase"
+            className="poster-btn-secondary inline-flex items-center gap-1.5 px-3 text-[11px] sm:text-xs uppercase"
           >
-            <ArrowLeft className="w-4 h-4 stroke-[2.5]" />
-            BACK TO GOAL PLAN
+            <ArrowLeft className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[2.5]" />
+            <span className="sm:hidden">GOAL</span>
+            <span className="hidden sm:inline">BACK TO GOAL PLAN</span>
           </button>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            <label className="poster-input inline-flex items-center gap-2 px-3 text-xs font-mono uppercase">
-              <Calendar className="w-4 h-4 shrink-0" />
-              <span>CHECK YEAR</span>
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2.5">
+            <label className="poster-input inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 text-[11px] sm:text-xs font-mono uppercase">
+              <Calendar className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+              <span className="hidden sm:inline">CHECK YEAR</span>
               <select
                 aria-label="Check plan year"
                 value={checkYear}
@@ -403,16 +422,16 @@ export function GoalCheckView({
             <button
               type="button"
               onClick={onNavigateSips}
-              className="poster-btn-secondary inline-flex items-center gap-1.5 px-3.5 text-xs uppercase whitespace-nowrap"
+              className="poster-btn-secondary inline-flex items-center gap-1 px-2.5 sm:px-3.5 text-[11px] sm:text-xs uppercase whitespace-nowrap"
             >
-              MANAGE SIPS
+              SIPS
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>
 
         {/* Horizontal Goal Switcher Pills */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-2 no-scrollbar border-b-[3px] border-[var(--ink)] mb-5">
+        <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto pb-1.5 sm:pb-2 no-scrollbar border-b-[3px] border-[var(--ink)] mb-3 sm:mb-5">
           {goals.map((g) => {
             const selected = g._id === activeGoal._id;
             return (
@@ -420,7 +439,7 @@ export function GoalCheckView({
                 key={g._id}
                 type="button"
                 onClick={() => onSelectGoal(g._id)}
-                className={`min-h-[44px] px-4 text-xs font-extrabold uppercase whitespace-nowrap shrink-0 border-2 border-[var(--ink)] transition-colors ${
+                className={`min-h-[36px] sm:min-h-[44px] px-3 sm:px-4 text-[11px] sm:text-xs font-extrabold uppercase whitespace-nowrap shrink-0 border-2 border-[var(--ink)] transition-colors ${
                   selected
                     ? 'bg-[var(--ink)] text-[var(--lime)]'
                     : 'bg-[var(--paper)] text-[var(--ink)] hover:bg-[var(--yellow)]'
@@ -432,32 +451,37 @@ export function GoalCheckView({
           })}
         </div>
 
-        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
-          <div className="flex items-start gap-4 min-w-0">
-            <GoalIllustration motif={motif} size={52} />
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-2.5 sm:gap-4">
+          <div className="flex items-start gap-2.5 sm:gap-4 min-w-0">
+            <span className="sm:hidden shrink-0">
+              <GoalIllustration motif={motif} size={36} />
+            </span>
+            <span className="hidden sm:inline-flex shrink-0">
+              <GoalIllustration motif={motif} size={52} />
+            </span>
             <div>
-              <p className="font-mono text-xs uppercase tracking-wider tabular-nums">
-                GOAL VS YEARLY PLAN CHECK · {checkYear} → FIX IN {checkResult.nextYear}
+              <p className="font-mono text-[10px] sm:text-xs uppercase tracking-wider tabular-nums">
+                {checkYear} CHECK → {checkResult.nextYear}
               </p>
-              <h1 className="mt-1 poster-display text-4xl sm:text-5xl uppercase leading-none">
+              <h1 className="mt-0.5 sm:mt-1 poster-display text-2xl sm:text-5xl uppercase leading-none">
                 {activeGoal.name}
               </h1>
-              <p className="mt-2 font-mono text-xs sm:text-sm font-medium uppercase">
-                {checkResult.overallStatus === 'ON_TRACK' ? '● ON TRACK' : '▲ NEEDS FIX IN NEXT YEAR'}
+              <p className="mt-1 sm:mt-2 font-mono text-[10px] sm:text-sm font-medium uppercase">
+                {checkResult.overallStatus === 'ON_TRACK' ? '● ON TRACK' : '▲ NEEDS FIX'}
                 {' · '}
-                {checkResult.beatCount}/{checkResult.fundEvaluations.length} FUNDS BEAT BENCHMARK
+                {checkResult.beatCount}/{checkResult.fundEvaluations.length} BEAT BENCH
               </p>
             </div>
           </div>
 
           <span
-            className={`px-4 py-2 border-[3px] border-[var(--ink)] font-mono text-xs font-extrabold uppercase whitespace-nowrap shrink-0 ${
+            className={`px-3 py-1.5 sm:px-4 sm:py-2 border-2 sm:border-[3px] border-[var(--ink)] font-mono text-[10px] sm:text-xs font-extrabold uppercase whitespace-nowrap shrink-0 self-start lg:self-auto ${
               checkResult.overallStatus === 'ON_TRACK' ? 'bg-[var(--lime)]' : 'bg-[var(--yellow)]'
             }`}
           >
             {checkResult.overallStatus === 'ON_TRACK'
               ? `● ${checkYear} ON PLAN`
-              : `▲ FIX ${checkResult.issues.length} ITEM${checkResult.issues.length === 1 ? '' : 'S'} IN ${checkResult.nextYear}`}
+              : `▲ FIX ${checkResult.issues.length} IN ${checkResult.nextYear}`}
           </span>
         </div>
 
@@ -928,6 +952,177 @@ export function GoalCheckView({
           </>
         )}
       </section>
+
+      {/* BAND 2B: REBALANCE DETAILS (YELLOW) */}
+      {rebalanceDetails && (
+        <section className="poster-band bg-[var(--yellow)] text-[var(--ink)] space-y-3 sm:space-y-5">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 sm:gap-3">
+            <div>
+              <h2 className="poster-section-title">
+                REBALANCE ({rebalanceDetails.rebalancing.year})
+              </h2>
+              <p className="hidden sm:block font-mono text-[11px] uppercase tabular-nums mt-0.5">
+                {rebalanceDetails.rebalanceDates.length > 0
+                  ? `ANNUAL BOUNDARIES: ${rebalanceDetails.rebalanceDates.slice(0, 3).join(', ')}${rebalanceDetails.rebalanceDates.length > 3 ? '…' : ''}`
+                  : rebalanceDetails.endDate
+                    ? `GOAL END: ${rebalanceDetails.endDate}`
+                    : `TARGET DRIFT THRESHOLD: ±${activeGoal.rebalanceDriftThreshold ?? 5}%`}
+              </p>
+            </div>
+            <span
+              className={`font-mono text-xs sm:text-sm font-extrabold uppercase ${
+                rebalanceDetails.rebalancing.driftAlert
+                  ? 'text-[var(--loss)]'
+                  : 'text-[var(--gain)]'
+              }`}
+            >
+              {rebalanceDetails.rebalancing.driftAlert
+                ? `▼ ${rebalanceDetails.rebalancing.driftPercent.toFixed(1)}% DRIFT`
+                : '▲ ALIGNED'}
+            </span>
+          </div>
+
+          {/* Target vs Actual Horizontal Mix Strips */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-5">
+            <div>
+              <div className="flex justify-between font-mono text-[10px] sm:text-xs uppercase mb-1 tabular-nums">
+                <span>TARGET MIX</span>
+                <strong>
+                  {rebalanceDetails.rebalancing.targetEquityPercent}% EQ /{' '}
+                  {rebalanceDetails.rebalancing.targetDebtPercent}% DT
+                </strong>
+              </div>
+              <div className="h-7 sm:h-9 w-full border-[3px] border-[var(--ink)] flex bg-[var(--paper)]">
+                {rebalanceDetails.rebalancing.targetEquityPercent > 0 && (
+                  <div
+                    className="h-full bg-[var(--vermilion)] flex items-center px-2 font-mono text-[10px] sm:text-xs font-medium overflow-hidden"
+                    style={{ width: `${rebalanceDetails.rebalancing.targetEquityPercent}%` }}
+                  >
+                    {rebalanceDetails.rebalancing.targetEquityPercent >= 18
+                      ? `${rebalanceDetails.rebalancing.targetEquityPercent}% EQ`
+                      : ''}
+                  </div>
+                )}
+                {rebalanceDetails.rebalancing.targetDebtPercent > 0 && (
+                  <div
+                    className={`h-full bg-[var(--lilac)] flex items-center justify-end px-2 font-mono text-[10px] sm:text-xs font-medium overflow-hidden ${
+                      rebalanceDetails.rebalancing.targetEquityPercent > 0
+                        ? 'border-l-[3px] border-[var(--ink)]'
+                        : ''
+                    }`}
+                    style={{ width: `${rebalanceDetails.rebalancing.targetDebtPercent}%` }}
+                  >
+                    {rebalanceDetails.rebalancing.targetDebtPercent >= 18
+                      ? `${rebalanceDetails.rebalancing.targetDebtPercent}% DT`
+                      : ''}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div>
+              <div className="flex justify-between font-mono text-[10px] sm:text-xs uppercase mb-1 tabular-nums">
+                <span>
+                  ACTUAL · {formatINR(rebalanceDetails.rebalancing.actualCorpus, currencyFormat)}
+                </span>
+                <strong>
+                  {rebalanceDetails.rebalancing.actualEquityPercent.toFixed(1)}% EQ /{' '}
+                  {rebalanceDetails.rebalancing.actualDebtPercent.toFixed(1)}% DT
+                </strong>
+              </div>
+              <div className="h-7 sm:h-9 w-full border-[3px] border-[var(--ink)] flex bg-[var(--paper)]">
+                {rebalanceDetails.rebalancing.actualEquityPercent > 0 && (
+                  <div
+                    className="h-full bg-[var(--vermilion)] flex items-center px-2 font-mono text-[10px] sm:text-xs font-medium overflow-hidden"
+                    style={{ width: `${rebalanceDetails.rebalancing.actualEquityPercent}%` }}
+                  >
+                    {rebalanceDetails.rebalancing.actualEquityPercent >= 18
+                      ? `${rebalanceDetails.rebalancing.actualEquityPercent.toFixed(0)}% EQ`
+                      : ''}
+                  </div>
+                )}
+                {rebalanceDetails.rebalancing.actualDebtPercent > 0 && (
+                  <div
+                    className={`h-full bg-[var(--lilac)] flex items-center justify-end px-2 font-mono text-[10px] sm:text-xs font-medium overflow-hidden ${
+                      rebalanceDetails.rebalancing.actualEquityPercent > 0
+                        ? 'border-l-[3px] border-[var(--ink)]'
+                        : ''
+                    }`}
+                    style={{ width: `${rebalanceDetails.rebalancing.actualDebtPercent}%` }}
+                  >
+                    {rebalanceDetails.rebalancing.actualDebtPercent >= 18
+                      ? `${rebalanceDetails.rebalancing.actualDebtPercent.toFixed(0)}% DT`
+                      : ''}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Action / Status Callout */}
+          <div className="p-2.5 sm:p-4 bg-[var(--paper)] border-[3px] border-[var(--ink)] font-mono text-[11px] sm:text-sm font-medium">
+            {rebalanceDetails.rebalancing.driftAlert ? '▼ ACTION: ' : '▲ STATUS: '}
+            {rebalanceDetails.rebalancing.actionSummary}
+          </div>
+
+          {/* Rebalance Amount + Inflow SIP Split */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-x-3 gap-y-2.5 sm:gap-x-6 sm:gap-y-4">
+            <div className="border-t-[2px] sm:border-t-[3px] border-[var(--ink)] pt-2">
+              <span className="block font-mono text-[9px] sm:text-[11px] uppercase">
+                EQUITY VS TARGET
+              </span>
+              <span
+                className={`poster-stat-value text-lg sm:text-3xl ${
+                  rebalanceDetails.rebalancing.equityDiffValue > 0
+                    ? 'text-[var(--loss)]'
+                    : rebalanceDetails.rebalancing.equityDiffValue < 0
+                      ? 'text-[var(--gain)]'
+                      : ''
+                }`}
+              >
+                {rebalanceDetails.rebalancing.equityDiffValue >= 0 ? '+' : ''}
+                {formatINR(rebalanceDetails.rebalancing.equityDiffValue, currencyFormat)}
+              </span>
+            </div>
+
+            <div className="border-t-[2px] sm:border-t-[3px] border-[var(--ink)] pt-2">
+              <span className="block font-mono text-[9px] sm:text-[11px] uppercase">
+                DEBT VS TARGET
+              </span>
+              <span
+                className={`poster-stat-value text-lg sm:text-3xl ${
+                  rebalanceDetails.rebalancing.debtDiffValue > 0
+                    ? 'text-[var(--loss)]'
+                    : rebalanceDetails.rebalancing.debtDiffValue < 0
+                      ? 'text-[var(--gain)]'
+                      : ''
+                }`}
+              >
+                {rebalanceDetails.rebalancing.debtDiffValue >= 0 ? '+' : ''}
+                {formatINR(rebalanceDetails.rebalancing.debtDiffValue, currencyFormat)}
+              </span>
+            </div>
+
+            <div className="border-t-[2px] sm:border-t-[3px] border-[var(--ink)] pt-2">
+              <span className="block font-mono text-[9px] sm:text-[11px] uppercase">
+                SIP → EQUITY/MO
+              </span>
+              <span className="poster-stat-value text-lg sm:text-3xl">
+                {formatINR(rebalanceDetails.rebalancing.rebalancingEquityMonthlySip, currencyFormat)}
+              </span>
+            </div>
+
+            <div className="border-t-[2px] sm:border-t-[3px] border-[var(--ink)] pt-2">
+              <span className="block font-mono text-[9px] sm:text-[11px] uppercase">
+                SIP → DEBT/MO
+              </span>
+              <span className="poster-stat-value text-lg sm:text-3xl">
+                {formatINR(rebalanceDetails.rebalancing.rebalancingDebtMonthlySip, currencyFormat)}
+              </span>
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* BAND 3: SIMPLE ONE-STEP FIX IN NEXT YEAR (MINT) */}
       <section className="poster-band bg-[var(--mint)] text-[var(--ink)]">

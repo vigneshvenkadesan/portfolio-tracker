@@ -36,6 +36,18 @@ export type TransactionExecutionStatus = 'EXECUTED' | 'PENDING' | 'SKIPPED' | 'M
 export type HoldingStatus = 'ACTIVE' | 'REDEEMED';
 
 export type CurrencyFormat = 'COMPACT' | 'FULL';
+export type AuthProviderType = 'credentials' | 'google';
+
+export interface AuthUser {
+  id: string;
+  name: string;
+  email: string;
+  providers: AuthProviderType[];
+  image: string | null;
+  role: 'admin' | 'user';
+  createdAt: string;
+  updatedAt: string;
+}
 
 export type SipFrequency = 'MONTHLY' | 'QUARTERLY' | 'YEARLY';
 
@@ -188,6 +200,10 @@ export interface InvestmentDoc {
   portfolioName?: string;
   auditTrail?: TransactionAuditEntry[];
   importBatchId?: string;
+  externalRef?: string;
+  reconciliationStatus?: CamsReconciliationStatus;
+  reconciledMonth?: string; // YYYY-MM
+  rawDescription?: string;
 }
 
 export interface RedemptionDoc {
@@ -686,6 +702,84 @@ export interface ExtractedCamsRow {
   isDuplicate: boolean;
   duplicateReason?: string;
   selected: boolean;
+  externalRef?: string;
+  reconciliationStatus?: CamsReconciliationStatus;
+  matchedSipScheduleId?: string;
+  matchedSipScheduleName?: string;
+  reconciledMonth?: string;
+}
+
+export type CamsReconciliationStatus =
+  | 'FULL_SIP'
+  | 'PARTIAL_SIP'
+  | 'OVER_FULFILLED'
+  | 'ADDITIONAL_INVESTMENT'
+  | 'UNMATCHED_SIP'
+  | 'DUPLICATE'
+  | 'OUTFLOW'
+  | 'IGNORED';
+
+export interface CamsScheduleMonthReconciliation {
+  key: string; // `${sipScheduleId}::${month}`
+  sipScheduleId: string;
+  goalId: string;
+  goalName: string;
+  schemeName: string;
+  folioNumber: string;
+  month: string; // YYYY-MM
+  plannedAmount: number;
+  alreadyExecutedAmount: number;
+  incomingSipAmount: number;
+  totalActualAmount: number;
+  remainingAmount: number;
+  status: 'FULFILLED' | 'PARTIAL' | 'MISSED' | 'OVER_FULFILLED';
+  matchedRowCount: number;
+  pendingInvestmentIds: string[];
+}
+
+export interface CamsRowReconciliationMatch {
+  tempId: string;
+  isSip: boolean;
+  reconciliationStatus: CamsReconciliationStatus;
+  matchedSipScheduleId: string | null;
+  matchedSipScheduleName: string | null;
+  matchedGoalId: string | null;
+  plannedAmountForMonth: number | null;
+  remainingAmountForMonth: number | null;
+  matchReason: string;
+  reconciledMonth: string | null;
+}
+
+export interface CamsReconciliationSummary {
+  totalDetected: number;
+  totalSipInvestments: number;
+  totalSipAmount: number;
+  totalAdditionalInvestments: number;
+  totalAdditionalAmount: number;
+  matchedCount: number;
+  unmatchedCount: number;
+  duplicateCount: number;
+  needsManualMappingCount: number;
+  totalPlannedSipForMonths: number;
+  totalFulfilledSipAmount: number;
+  totalRemainingOutstandingSip: number;
+  rowMatches: Record<string, CamsRowReconciliationMatch>;
+  scheduleSummaries: CamsScheduleMonthReconciliation[];
+}
+
+export interface CamsImportResult {
+  importBatchId: string;
+  investmentsInserted: number;
+  redemptionsInserted: number;
+  mappingsUpdated: number;
+  skippedDuplicatesCount: number;
+  reconciledPendingCount: number;
+  insertedSipCount: number;
+  insertedAdditionalCount: number;
+  totalInvestedAmount: number;
+  totalFulfilledSipAmount: number;
+  totalRemainingOutstandingSip: number;
+  scheduleSummaries: CamsScheduleMonthReconciliation[];
 }
 
 export interface GoalSipScheduleBreakdownRow {

@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
-import { GlidePathShell } from '../client/components/GlidePathShell.tsx';
+import { AppShellGate } from '../client/components/AppShellGate.tsx';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -33,8 +33,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         />
       </head>
       <body>
-        <GlidePathShell />
-        {children}
+        <AppShellGate>{children}</AppShellGate>
       </body>
     </html>
   );

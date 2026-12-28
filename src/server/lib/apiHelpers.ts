@@ -1,11 +1,37 @@
 import { NextResponse } from 'next/server';
-import { DEFAULT_OWNER_ID, repository } from '../db/repository.ts';
+import { AuthError, getSessionFromRequest } from '../auth/authService.ts';
+import { repository } from '../db/repository.ts';
+import type { AuthUser } from '../../shared/types.ts';
 
 /**
- * Resolves the workspace owner boundary on the server.
+ * Verifies the server-side HTTP-only session cookie against MongoDB and returns the
+ * authenticated user's ID. Never trusts any client-supplied userId/ownerId.
  */
-export function resolveOwnerId(): string {
-  return DEFAULT_OWNER_ID;
+export async function requireAuthenticatedUser(
+  request: Request
+): Promise<{ userId: string; user: AuthUser }> {
+  await ensureRepositoryReady();
+  const session = await getSessionFromRequest(request);
+  if (!session) {
+    throw new AuthError('Authentication required. Please sign in.', 401);
+  }
+  return session;
+}
+
+/**
+ * Helper for route handlers: returns `{ userId, user }` or a 401 NextResponse.
+ */
+export async function guardApiRoute(
+  request: Request
+): Promise<{ userId: string; user: AuthUser } | NextResponse> {
+  try {
+    return await requireAuthenticatedUser(request);
+  } catch (err) {
+    if (err instanceof AuthError) {
+      return NextResponse.json({ error: err.message }, { status: err.status });
+    }
+    return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+  }
 }
 
 /**
@@ -55,6 +81,9 @@ export async function readSanitizedJson<T = Record<string, unknown>>(
  * Returns a consistent JSON error response and logs 5xx errors for Vercel runtime logs.
  */
 export function apiError(err: unknown, fallbackMessage: string, status = 500): NextResponse {
+  if (err instanceof AuthError) {
+    return NextResponse.json({ error: err.message }, { status: err.status });
+  }
   const message = err instanceof Error ? err.message : fallbackMessage;
   if (status >= 500) {
     console.error(`[GlidePath API ${status}] ${fallbackMessage}:`, err);

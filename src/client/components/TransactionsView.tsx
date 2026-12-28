@@ -258,52 +258,63 @@ export function TransactionsView({
     <div className="w-full">
       {/* BAND 1: LEDGER HEADER + TOTALS */}
       <section className="poster-band bg-[var(--hero)] text-[var(--ink)]">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2.5 sm:gap-4">
           <div>
-            <p className="font-mono text-xs uppercase tracking-wider">
-              FIFO TRANSACTION LEDGER · {investments.length} INFLOWS · {redemptions.length} OUTFLOWS
+            <p className="font-mono text-[10px] sm:text-xs uppercase tracking-wider">
+              {investments.length} INFLOWS · {redemptions.length} OUTFLOWS
             </p>
-            <h1 className="mt-1 poster-display text-4xl sm:text-6xl uppercase leading-none">
+            <h1 className="mt-0.5 sm:mt-1 poster-display text-2xl sm:text-6xl uppercase leading-none">
               LEDGER
             </h1>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             <button
               type="button"
               onClick={() => openCreateModal('investment')}
-              className="poster-btn-primary inline-flex items-center gap-1.5 px-4 text-xs sm:text-sm uppercase whitespace-nowrap"
+              className="poster-btn-primary inline-flex items-center gap-1 px-3 sm:px-4 text-[11px] sm:text-sm uppercase whitespace-nowrap"
             >
-              <Plus className="w-4 h-4 stroke-[3]" />
-              INVESTMENT
+              <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[3]" />
+              <span className="sm:hidden">BUY</span>
+              <span className="hidden sm:inline">INVESTMENT</span>
             </button>
             <button
               type="button"
               onClick={() => openCreateModal('redemption')}
-              className="poster-btn-secondary inline-flex items-center gap-1.5 px-4 text-xs sm:text-sm uppercase whitespace-nowrap"
+              className="poster-btn-secondary inline-flex items-center gap-1 px-3 sm:px-4 text-[11px] sm:text-sm uppercase whitespace-nowrap"
             >
-              <Plus className="w-4 h-4 stroke-[2.5]" />
-              REDEMPTION
+              <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[2.5]" />
+              <span className="sm:hidden">SELL</span>
+              <span className="hidden sm:inline">REDEMPTION</span>
             </button>
           </div>
         </div>
 
-        <div className="mt-7 grid grid-cols-1 sm:grid-cols-3 gap-x-8 gap-y-4">
-          <div className="border-t-[3px] border-[var(--ink)] pt-3 flex items-baseline justify-between gap-3">
-            <span className="font-mono text-xs uppercase">
-              EXECUTED INFLOWS ({executedFilteredInvestments.length})
+        <div className="mt-4 sm:mt-7 grid grid-cols-3 gap-x-2 sm:gap-x-8 gap-y-2 sm:gap-y-4">
+          <div className="border-t-[2px] sm:border-t-[3px] border-[var(--ink)] pt-2 sm:pt-3 flex flex-col sm:flex-row sm:items-baseline justify-between gap-0.5 sm:gap-3">
+            <span className="font-mono text-[9px] sm:text-xs uppercase">
+              <span className="sm:hidden">IN ({executedFilteredInvestments.length})</span>
+              <span className="hidden sm:inline">
+                EXECUTED INFLOWS ({executedFilteredInvestments.length})
+              </span>
             </span>
-            <span className="poster-stat-value">{formatINR(totalInvAmount, currencyFormat)}</span>
+            <span className="poster-stat-value text-base sm:text-[36px]">{formatINR(totalInvAmount, currencyFormat)}</span>
           </div>
-          <div className="border-t-[3px] border-[var(--ink)] pt-3 flex items-baseline justify-between gap-3">
-            <span className="font-mono text-xs uppercase">PENDING SCHEDULED</span>
-            <span className="poster-stat-value">{pendingFilteredCount}</span>
-          </div>
-          <div className="border-t-[3px] border-[var(--ink)] pt-3 flex items-baseline justify-between gap-3">
-            <span className="font-mono text-xs uppercase">
-              FILTERED OUTFLOWS ({filteredRedemptions.length})
+          <div className="border-t-[2px] sm:border-t-[3px] border-[var(--ink)] pt-2 sm:pt-3 flex flex-col sm:flex-row sm:items-baseline justify-between gap-0.5 sm:gap-3">
+            <span className="font-mono text-[9px] sm:text-xs uppercase">
+              <span className="sm:hidden">PENDING</span>
+              <span className="hidden sm:inline">PENDING SCHEDULED</span>
             </span>
-            <span className="poster-stat-value">{formatINR(totalRedAmount, currencyFormat)}</span>
+            <span className="poster-stat-value text-base sm:text-[36px]">{pendingFilteredCount}</span>
+          </div>
+          <div className="border-t-[2px] sm:border-t-[3px] border-[var(--ink)] pt-2 sm:pt-3 flex flex-col sm:flex-row sm:items-baseline justify-between gap-0.5 sm:gap-3">
+            <span className="font-mono text-[9px] sm:text-xs uppercase">
+              <span className="sm:hidden">OUT ({filteredRedemptions.length})</span>
+              <span className="hidden sm:inline">
+                FILTERED OUTFLOWS ({filteredRedemptions.length})
+              </span>
+            </span>
+            <span className="poster-stat-value text-base sm:text-[36px]">{formatINR(totalRedAmount, currencyFormat)}</span>
           </div>
         </div>
       </section>

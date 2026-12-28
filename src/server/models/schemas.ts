@@ -185,6 +185,23 @@ const InvestmentSchema = new Schema(
     portfolioName: { type: String, default: '' },
     auditTrail: { type: [TransactionAuditSchema], default: [] },
     importBatchId: { type: String, default: '' },
+    externalRef: { type: String, default: undefined },
+    reconciliationStatus: {
+      type: String,
+      enum: [
+        'FULL_SIP',
+        'PARTIAL_SIP',
+        'OVER_FULFILLED',
+        'ADDITIONAL_INVESTMENT',
+        'UNMATCHED_SIP',
+        'DUPLICATE',
+        'OUTFLOW',
+        'IGNORED',
+      ],
+      default: undefined,
+    },
+    reconciledMonth: { type: String, default: undefined, index: true },
+    rawDescription: { type: String, default: '' },
   },
   { timestamps: true, collection: 'investments' }
 );
@@ -199,6 +216,16 @@ InvestmentSchema.index(
     partialFilterExpression: {
       sipScheduleId: { $type: 'string' },
       scheduledDate: { $type: 'string' },
+    },
+  }
+);
+// Unique sparse compound index on (ownerId, externalRef) for per-user duplicate-proof CAMS imports
+InvestmentSchema.index(
+  { ownerId: 1, externalRef: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      externalRef: { $type: 'string' },
     },
   }
 );
@@ -368,6 +395,67 @@ const UserSettingsSchema = new Schema(
   { timestamps: true, collection: 'userSettings' }
 );
 
+// 9) users Collection
+const UserSchema = new Schema(
+  {
+    name: { type: String, required: true, trim: true },
+    email: { type: String, required: true, unique: true, lowercase: true, trim: true, index: true },
+    passwordHash: { type: String, default: null },
+    providers: {
+      type: [String],
+      enum: ['credentials', 'google'],
+      default: ['credentials'],
+    },
+    googleSub: { type: String, default: undefined },
+    image: { type: String, default: null },
+    role: { type: String, enum: ['admin', 'user'], default: 'user' },
+  },
+  { timestamps: true, collection: 'users' }
+);
+
+UserSchema.index(
+  { googleSub: 1 },
+  { unique: true, partialFilterExpression: { googleSub: { $type: 'string' } } }
+);
+
+// 10) sessions Collection (HTTP-only opaque token hashes with TTL expiry)
+const SessionSchema = new Schema(
+  {
+    tokenHash: { type: String, required: true, unique: true, index: true },
+    userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    userAgent: { type: String, default: '' },
+    expiresAt: { type: Date, required: true },
+  },
+  { timestamps: true, collection: 'sessions' }
+);
+
+SessionSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+
+// 11) passwordResetTokens Collection (single-use SHA-256 hashed tokens with TTL)
+const PasswordResetTokenSchema = new Schema(
+  {
+    tokenHash: { type: String, required: true, unique: true, index: true },
+    userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    expiresAt: { type: Date, required: true },
+    usedAt: { type: Date, default: null },
+  },
+  { timestamps: true, collection: 'passwordResetTokens' }
+);
+
+PasswordResetTokenSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+
+// 12) authRateLimits Collection (login / reset throttling with TTL)
+const AuthRateLimitSchema = new Schema(
+  {
+    key: { type: String, required: true, unique: true, index: true },
+    count: { type: Number, required: true, default: 0 },
+    resetAt: { type: Date, required: true },
+  },
+  { timestamps: false, collection: 'authRateLimits' }
+);
+
+AuthRateLimitSchema.index({ resetAt: 1 }, { expireAfterSeconds: 0 });
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function getOrCreateModel(name: string, schema: Schema): Model<any> {
   return (mongoose.models[name] as Model<unknown>) ?? mongoose.model(name, schema);
@@ -381,3 +469,7 @@ export const FolioGoalMappingModel = getOrCreateModel('FolioGoalMapping', FolioG
 export const PortfolioSnapshotModel = getOrCreateModel('PortfolioSnapshot', PortfolioSnapshotSchema);
 export const SipScheduleModel = getOrCreateModel('SipSchedule', SipScheduleSchema);
 export const UserSettingsModel = getOrCreateModel('UserSettings', UserSettingsSchema);
+export const UserModel = getOrCreateModel('User', UserSchema);
+export const SessionModel = getOrCreateModel('Session', SessionSchema);
+export const PasswordResetTokenModel = getOrCreateModel('PasswordResetToken', PasswordResetTokenSchema);
+export const AuthRateLimitModel = getOrCreateModel('AuthRateLimit', AuthRateLimitSchema);
