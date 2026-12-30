@@ -1,0 +1,57 @@
+{
+  "goals": [],
+  "investments": [
+    {
+      "ownerId": "test-owner-a-1798594861574",
+      "date": "2027-01-05",
+      "goalId": "6b34612dc10c12a27ce11753",
+      "fundHouse": "Parag Parikh",
+      "fundType": "EQUITY",
+      "category": "Flexi Cap",
+      "schemeName": "PPFAS Flexi Cap",
+      "folioNumber": "ISO-A-1",
+      "isin": "",
+      "transactionType": "SIP",
+      "amount": 10000,
+      "units": 100,
+      "nav": 100,
+      "accountHolder": "User A",
+      "notes": "",
+      "source": "MANUAL",
+      "_id": "6b34612dc10c12a27ce11755",
+      "executionStatus": "EXECUTED",
+      "auditTrail": []
+    }
+  ],
+  "redemptions": [],
+  "holdings": [
+    {
+      "_id": "6b34612dc10c12a27ce11756",
+      "ownerId": "test-owner-a-1798594861574",
+      "goalId": "6b34612dc10c12a27ce11753",
+      "fundHouse": "Parag Parikh",
+      "fundType": "EQUITY",
+      "category": "Flexi Cap",
+      "schemeName": "PPFAS Flexi Cap",
+      "folioNumber": "ISO-A-1",
+      "isin": "",
+      "currentNav": 100,
+      "currentValueOverride": null,
+      "status": "ACTIVE",
+      "notes": "",
+      "updatedAt": "2026-12-30T01:41:01.915Z"
+    }
+  ],
+  "folioGoalMappings": [],
+  "portfolioSnapshots": [],
+  "sipSchedules": [],
+  "userSettings": {
+    "_id": "default-settings",
+    "ownerId": "primary-owner",
+    "currencyFormat": "COMPACT",
+    "defaultDriftThreshold": 5,
+    "preferredModel": "gemini-4-hydrogen",
+    "theme": "light",
+    "updatedAt": "2026-12-30T01:41:01.914Z"
+  }
+}
