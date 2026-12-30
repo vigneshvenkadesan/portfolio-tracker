@@ -700,6 +700,7 @@ export const repository = {
     // Remove only unconfirmed PENDING SIP placeholders outside the new [goalStart, goalEnd] range
     if (isMongoConnected()) {
       await InvestmentModel.deleteMany({
+        ownerId,
         goalId: new mongoose.Types.ObjectId(goal._id),
         executionStatus: 'PENDING',
         source: 'SIP_SCHEDULER',
@@ -709,6 +710,7 @@ export const repository = {
       const store = readLocalStore();
       const filtered = store.investments.filter((inv) => {
         if (
+          (inv.ownerId ?? DEFAULT_OWNER_ID) === ownerId &&
           inv.goalId === goal._id &&
           inv.executionStatus === 'PENDING' &&
           inv.source === 'SIP_SCHEDULER' &&
@@ -837,7 +839,22 @@ export const repository = {
     if (patch.currentAge !== undefined) safePatch.currentAge = Number(patch.currentAge);
     if (patch.retirementAge !== undefined) safePatch.retirementAge = Number(patch.retirementAge);
     if (patch.lifeExpectancy !== undefined) safePatch.lifeExpectancy = Number(patch.lifeExpectancy);
-    if (patch.startingCorpus !== undefined) safePatch.startingCorpus = Number(patch.startingCorpus);
+    if (patch.startingEquityCorpus !== undefined) {
+      safePatch.startingEquityCorpus = Math.max(0, Number(patch.startingEquityCorpus));
+    }
+    if (patch.startingDebtCorpus !== undefined) {
+      safePatch.startingDebtCorpus = Math.max(0, Number(patch.startingDebtCorpus));
+    }
+    if (patch.startingCorpus !== undefined) {
+      safePatch.startingCorpus = Math.max(0, Number(patch.startingCorpus));
+    } else if (
+      patch.startingEquityCorpus !== undefined ||
+      patch.startingDebtCorpus !== undefined
+    ) {
+      safePatch.startingCorpus =
+        (safePatch.startingEquityCorpus ?? existing.startingEquityCorpus ?? 0) +
+        (safePatch.startingDebtCorpus ?? existing.startingDebtCorpus ?? 0);
+    }
     if (patch.initialMonthlySip !== undefined)
       safePatch.initialMonthlySip = Number(patch.initialMonthlySip);
     if (patch.baseTargetNeed !== undefined) safePatch.baseTargetNeed = Number(patch.baseTargetNeed);
@@ -930,7 +947,21 @@ export const repository = {
     if (isMongoConnected()) {
       if (!mongoose.Types.ObjectId.isValid(id)) return false;
       const res = await GoalModel.findOneAndDelete({ _id: id, ownerId });
-      return Boolean(res);
+      if (!res) return false;
+      // Preserve historical EXECUTED investments/redemptions; clean up only unexecuted PENDING placeholders & cancel active schedules
+      await Promise.all([
+        SipScheduleModel.updateMany(
+          { ownerId, goalId: new mongoose.Types.ObjectId(id), status: { $in: ['ACTIVE', 'PAUSED'] } },
+          { $set: { status: 'CANCELLED' } }
+        ),
+        InvestmentModel.deleteMany({
+          ownerId,
+          goalId: new mongoose.Types.ObjectId(id),
+          executionStatus: 'PENDING',
+          source: 'SIP_SCHEDULER',
+        }),
+      ]);
+      return true;
     }
     const store = readLocalStore();
     const before = store.goals.length;
@@ -938,6 +969,23 @@ export const repository = {
       (g) => !(g._id === id && (g.ownerId ?? DEFAULT_OWNER_ID) === ownerId)
     );
     if (store.goals.length !== before) {
+      // Preserve historical EXECUTED investments/redemptions; clean up only unexecuted PENDING placeholders & cancel active schedules
+      store.sipSchedules = store.sipSchedules.map((s) =>
+        (s.ownerId ?? DEFAULT_OWNER_ID) === ownerId &&
+        s.goalId === id &&
+        (s.status === 'ACTIVE' || s.status === 'PAUSED')
+          ? { ...s, status: 'CANCELLED' as const, updatedAt: new Date().toISOString() }
+          : s
+      );
+      store.investments = store.investments.filter(
+        (inv) =>
+          !(
+            (inv.ownerId ?? DEFAULT_OWNER_ID) === ownerId &&
+            inv.goalId === id &&
+            inv.executionStatus === 'PENDING' &&
+            inv.source === 'SIP_SCHEDULER'
+          )
+      );
       writeLocalStore(store);
       return true;
     }

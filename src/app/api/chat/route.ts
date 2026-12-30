@@ -1,6 +1,6 @@
 import { createAgentUIStreamResponse } from 'ai';
 import { NextResponse } from 'next/server';
-import { portfolioAdvisorAgent } from '../../../server/agents/portfolioAdvisor.ts';
+import { createPortfolioAdvisorAgent } from '../../../server/agents/portfolioAdvisor.ts';
 import { repository } from '../../../server/db/repository.ts';
 import { apiError, ensureRepositoryReady, guardApiRoute } from '../../../server/lib/apiHelpers.ts';
 
@@ -39,7 +39,7 @@ export async function POST(request: Request) {
     const settings = await repository.getSettings(auth.userId);
 
     return await createAgentUIStreamResponse({
-      agent: portfolioAdvisorAgent,
+      agent: createPortfolioAdvisorAgent(auth.userId),
       uiMessages: body.messages,
       abortSignal: request.signal,
       options: {

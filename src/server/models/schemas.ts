@@ -288,7 +288,7 @@ const HoldingSchema = new Schema(
   { timestamps: true, collection: 'holdings' }
 );
 
-HoldingSchema.index({ goalId: 1, schemeName: 1, folioNumber: 1 }, { unique: true });
+HoldingSchema.index({ ownerId: 1, goalId: 1, schemeName: 1, folioNumber: 1 }, { unique: true });
 
 // 5) folioGoalMappings Collection
 const FolioGoalMappingSchema = new Schema(
@@ -303,7 +303,7 @@ const FolioGoalMappingSchema = new Schema(
   { timestamps: true, collection: 'folioGoalMappings' }
 );
 
-FolioGoalMappingSchema.index({ folioNumber: 1, schemeName: 1 }, { unique: true });
+FolioGoalMappingSchema.index({ ownerId: 1, folioNumber: 1, schemeName: 1 }, { unique: true });
 
 // 6) portfolioSnapshots Collection
 const SnapshotHoldingSchema = new Schema(

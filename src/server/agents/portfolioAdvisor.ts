@@ -45,14 +45,18 @@ function formatInrCompact(amount: number, format: CurrencyFormat = 'COMPACT'): s
   return `${sign}₹${Math.round(abs).toLocaleString('en-IN')}`;
 }
 
-async function resolveGoalByIdOrName(goalId?: string, goalName?: string): Promise<GoalDoc | null> {
+async function resolveGoalByIdOrName(
+  ownerId: string,
+  goalId?: string,
+  goalName?: string
+): Promise<GoalDoc | null> {
   if (goalId) {
-    const byId = await repository.getGoal(goalId);
+    const byId = await repository.getGoal(goalId, ownerId);
     if (byId) return byId;
   }
   if (goalName) {
     const q = goalName.trim().toLowerCase();
-    const goals = await repository.listGoals();
+    const goals = await repository.listGoals(ownerId);
     return (
       goals.find((g) => g.name.toLowerCase() === q) ??
       goals.find((g) => g.name.toLowerCase().includes(q)) ??
@@ -71,13 +75,14 @@ const GOAL_TYPES: [GoalType, ...GoalType[]] = [
   'CUSTOM',
 ];
 
-const advisorTools = {
+function buildAdvisorTools(ownerId: string) {
+  return {
   getPortfolioOverview: tool({
     description:
       'Fetch the live portfolio dashboard summary including net invested, current value, returns, asset allocation, drift alerts, fund house exposure, pending scheduled SIPs, and goal health summaries.',
     inputSchema: z.object({}),
     execute: async () => {
-      const summary = await repository.getDashboardSummary();
+      const summary = await repository.getDashboardSummary(ownerId);
       return {
         storageMode: summary.storageMode,
         totalNetInvested: summary.totalNetInvested,
@@ -106,7 +111,7 @@ const advisorTools = {
       'List all configured financial goals with exact startDate, endDate, durationMonths, investmentMonths, firstSipDate, annual rebalanceDates, initial monthly SIP, and target need.',
     inputSchema: z.object({}),
     execute: async () => {
-      const goals = await repository.listGoals();
+      const goals = await repository.listGoals(ownerId);
       return goals.map((goal) => {
         const timeline = resolveGoalTimeline({
           type: goal.type,
@@ -157,11 +162,11 @@ const advisorTools = {
         .describe('Case-insensitive partial or exact name of the goal if goalId is unknown'),
     }),
     execute: async ({ goalId, goalName }) => {
-      const goal = await resolveGoalByIdOrName(goalId, goalName);
+      const goal = await resolveGoalByIdOrName(ownerId, goalId, goalName);
       if (!goal) {
         return { error: 'Goal not found. Call listGoals to inspect available goal IDs and names.' };
       }
-      const projection = await repository.getGoalProjection(goal._id);
+      const projection = await repository.getGoalProjection(goal._id, ownerId);
       if (!projection) {
         return { error: 'Unable to compute projection for this goal.' };
       }
@@ -207,8 +212,8 @@ const advisorTools = {
     }),
     execute: async ({ goalId }) => {
       const [schedules, investments] = await Promise.all([
-        repository.listSipSchedules(),
-        repository.listInvestments(goalId),
+        repository.listSipSchedules(ownerId),
+        repository.listInvestments(goalId, ownerId),
       ]);
       const todayIso = new Date().toISOString().slice(0, 10);
       const filteredSchedules = goalId ? schedules.filter((s) => s.goalId === goalId) : schedules;
@@ -251,8 +256,8 @@ const advisorTools = {
     }),
     execute: async ({ goalId, limit = 12 }) => {
       const [investments, redemptions] = await Promise.all([
-        repository.listInvestments(goalId),
-        repository.listRedemptions(goalId),
+        repository.listInvestments(goalId, ownerId),
+        repository.listRedemptions(goalId, ownerId),
       ]);
       return {
         executedInvestmentsCount: investments.filter(isExecutedInvestment).length,
@@ -415,13 +420,13 @@ const advisorTools = {
       customTargetYear: z.number().int().optional(),
     }),
     execute: async (input) => {
-      const goal = await repository.getGoal(input.goalId);
+      const goal = await repository.getGoal(input.goalId, ownerId);
       if (!goal) {
         return { error: `Goal ${input.goalId} not found.` };
       }
       const [investments, summary] = await Promise.all([
-        repository.listInvestments(goal._id),
-        repository.getDashboardSummary(),
+        repository.listInvestments(goal._id, ownerId),
+        repository.getDashboardSummary(ownerId),
       ]);
       const goalSummary = summary.goalSummaries.find((s) => s.goalId === goal._id);
       const inflows = aggregateGoalAnnualInflows(goal, investments, goal._id);
@@ -478,6 +483,7 @@ const advisorTools = {
         input.sipDayOfMonth ?? Math.max(1, Math.min(28, Number(startDate.slice(8, 10)) || 5));
 
       const created = await repository.createGoal({
+        ownerId,
         name: input.name.trim(),
         type: input.type,
         startDate,
@@ -515,23 +521,29 @@ const advisorTools = {
       };
     },
   }),
-};
+  };
+}
 
-export const portfolioAdvisorAgent = new ToolLoopAgent({
-  id: 'glidepath-portfolio-advisor',
-  model: google('gemini-3.5-flash-lite'),
-  tools: advisorTools,
-  stopWhen: isStepCount(8),
-  maxRetries: 3,
-  toolApproval: {
-    createGoal: 'user-approval',
-  },
-  callOptionsSchema: z.object({
-    modelId: z.string().optional(),
-    currencyFormat: z.enum(['COMPACT', 'FULL']).optional(),
-    focusedGoalId: z.string().optional(),
-  }),
-  instructions: `You are GlidePath AI, an expert Indian personal wealth, mutual fund, and goal-based financial planning advisor built into the GlidePath Portfolio Tracker.
+/**
+ * Builds a user-isolated AI Portfolio Advisor agent strictly scoped to the verified
+ * server-side session ownerId so tools can never read or mutate another user's records.
+ */
+export function createPortfolioAdvisorAgent(ownerId: string) {
+  return new ToolLoopAgent({
+    id: 'glidepath-portfolio-advisor',
+    model: google('gemini-3.5-flash-lite'),
+    tools: buildAdvisorTools(ownerId),
+    stopWhen: isStepCount(8),
+    maxRetries: 3,
+    toolApproval: {
+      createGoal: 'user-approval',
+    },
+    callOptionsSchema: z.object({
+      modelId: z.string().optional(),
+      currencyFormat: z.enum(['COMPACT', 'FULL']).optional(),
+      focusedGoalId: z.string().optional(),
+    }),
+    instructions: `You are GlidePath AI, an expert Indian personal wealth, mutual fund, and goal-based financial planning advisor built into the GlidePath Portfolio Tracker.
 
 Guidelines:
 - Always ground numbers in live portfolio data or simulations by calling your tools before citing figures, holdings, goal timelines, SIP schedules, or drift alerts.
@@ -540,23 +552,26 @@ Guidelines:
 - When explaining rebalancing drift, distinguish between selling/rebalancing corpus vs. inflow rebalancing via monthly Equity/Debt SIP split.
 - Only invoke createGoal when the user clearly asks to save/create a goal. When a tool execution is denied by the user, acknowledge their decision and do not retry createGoal automatically unless they ask again.
 - Give concise, structured, actionable financial analysis (clear bullets/tables, never invent figures). Include a brief note when projections depend on assumed return or inflation rates.`,
-  prepareCall: ({ options, ...settings }) => {
-    const modelId = resolveAdvisorModelId(options?.modelId);
-    const todayIso = new Date().toISOString().slice(0, 10);
-    const formatNote =
-      options?.currencyFormat === 'FULL'
-        ? 'Prefer full Indian rupee comma formatting (e.g. ₹1,25,000).'
-        : 'Prefer Indian compact formatting (Lakhs/Crores, e.g. ₹12.40 L, ₹1.85 Cr) with exact INR in key SIP breakdowns.';
-    const focusNote = options?.focusedGoalId
-      ? `The user currently has goal ID "${options.focusedGoalId}" selected in focus.`
-      : '';
+    prepareCall: ({ options, ...settings }) => {
+      const modelId = resolveAdvisorModelId(options?.modelId);
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const formatNote =
+        options?.currencyFormat === 'FULL'
+          ? 'Prefer full Indian rupee comma formatting (e.g. ₹1,25,000).'
+          : 'Prefer Indian compact formatting (Lakhs/Crores, e.g. ₹12.40 L, ₹1.85 Cr) with exact INR in key SIP breakdowns.';
+      const focusNote = options?.focusedGoalId
+        ? `The user currently has goal ID "${options.focusedGoalId}" selected in focus.`
+        : '';
 
-    return {
-      ...settings,
-      model: google(modelId),
-      instructions: `${settings.instructions}\n\nRuntime context:\n- Today's date: ${todayIso}\n- Active model: ${modelId}\n- ${formatNote}${focusNote ? `\n- ${focusNote}` : ''}`,
-    };
-  },
-});
+      return {
+        ...settings,
+        model: google(modelId),
+        instructions: `${settings.instructions}\n\nRuntime context:\n- Today's date: ${todayIso}\n- Active model: ${modelId}\n- ${formatNote}${focusNote ? `\n- ${focusNote}` : ''}`,
+      };
+    },
+  });
+}
 
-export type PortfolioAdvisorUIMessage = InferAgentUIMessage<typeof portfolioAdvisorAgent>;
+export type PortfolioAdvisorUIMessage = InferAgentUIMessage<
+  ReturnType<typeof createPortfolioAdvisorAgent>
+>;
