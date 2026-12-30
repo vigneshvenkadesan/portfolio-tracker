@@ -138,6 +138,7 @@ export function AddLumpSumModal({
   const [date, setDate] = useState(todayIso);
   const [amount, setAmount] = useState('');
   const [purchaseNav, setPurchaseNav] = useState('');
+  const [gainLoss, setGainLoss] = useState('');
   const [currentValue, setCurrentValue] = useState('');
   const [notes, setNotes] = useState('');
   const [customizeSip, setCustomizeSip] = useState(false);
@@ -159,6 +160,7 @@ export function AddLumpSumModal({
     setDate(todayIso);
     setAmount('');
     setPurchaseNav('');
+    setGainLoss('');
     setCurrentValue('');
     setNotes('');
     setCustomizeSip(false);
@@ -657,7 +659,18 @@ export function AddLumpSumModal({
                 min={1}
                 step="any"
                 value={amount}
-                onChange={(e) => setAmount(e.target.value)}
+                onChange={(e) => {
+                  const nextAmtStr = e.target.value;
+                  setAmount(nextAmtStr);
+                  const nextAmt = Math.max(0, Number(nextAmtStr) || 0);
+                  if (gainLoss.trim() !== '') {
+                    const g = Number(gainLoss) || 0;
+                    setCurrentValue(String(Math.max(0, Number((nextAmt + g).toFixed(2)))));
+                  } else if (currentValue.trim() !== '' && nextAmt > 0) {
+                    const cv = Number(currentValue) || 0;
+                    setGainLoss(String(Number((cv - nextAmt).toFixed(2))));
+                  }
+                }}
                 placeholder="100000"
                 className="poster-input w-full px-3 py-2 text-sm font-mono tabular-nums"
               />
@@ -719,6 +732,40 @@ export function AddLumpSumModal({
               </div>
               <div>
                 <label className="block font-mono text-[11px] uppercase mb-1">
+                  GAIN / LOSS (₹)
+                </label>
+                <input
+                  type="number"
+                  step="any"
+                  value={gainLoss}
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    setGainLoss(raw);
+                    if (raw.trim() === '') {
+                      setCurrentValue('');
+                    } else if (numAmount > 0) {
+                      const g = Number(raw);
+                      if (Number.isFinite(g)) {
+                        setCurrentValue(String(Math.max(0, Number((numAmount + g).toFixed(2)))));
+                      }
+                    }
+                  }}
+                  placeholder="e.g. 25000 or -5000"
+                  className="poster-input w-full px-2.5 py-1.5 text-xs font-mono tabular-nums"
+                />
+                {gainLoss.trim() !== '' && numAmount > 0 && Number.isFinite(Number(gainLoss)) && (
+                  <p
+                    className={`font-mono text-[10px] mt-0.5 font-bold tabular-nums ${
+                      Number(gainLoss) >= 0 ? 'text-[var(--gain)]' : 'text-[var(--loss)]'
+                    }`}
+                  >
+                    {Number(gainLoss) >= 0 ? '▲' : '▼'}{' '}
+                    {((Number(gainLoss) / numAmount) * 100).toFixed(1)}%
+                  </p>
+                )}
+              </div>
+              <div>
+                <label className="block font-mono text-[11px] uppercase mb-1">
                   CURRENT VALUE (₹)
                 </label>
                 <input
@@ -726,7 +773,18 @@ export function AddLumpSumModal({
                   min={0}
                   step="any"
                   value={currentValue}
-                  onChange={(e) => setCurrentValue(e.target.value)}
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    setCurrentValue(raw);
+                    if (raw.trim() === '') {
+                      setGainLoss('');
+                    } else if (numAmount > 0) {
+                      const cv = Number(raw);
+                      if (Number.isFinite(cv)) {
+                        setGainLoss(String(Number((cv - numAmount).toFixed(2))));
+                      }
+                    }
+                  }}
                   placeholder={numAmount > 0 ? String(numAmount) : 'Same as invested'}
                   className="poster-input w-full px-2.5 py-1.5 text-xs font-mono tabular-nums"
                 />

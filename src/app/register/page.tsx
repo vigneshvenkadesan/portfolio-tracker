@@ -42,8 +42,11 @@ export default function RegisterPage() {
     setSubmitting(true);
     try {
       await api.register({ name: name.trim(), email: email.trim(), password });
-      router.replace('/');
-      router.refresh();
+      if (typeof window !== 'undefined') {
+        window.location.replace('/');
+      } else {
+        router.replace('/');
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to create account');
       setSubmitting(false);

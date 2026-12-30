@@ -165,7 +165,7 @@ export function CamsImportView({
           setPdfPassword('');
         } else {
           if (!statementText.trim()) {
-            throw new Error('Paste CAMS statement text or load the sample CAS statement.');
+            throw new Error('Paste CAMS, EPF, or PPF statement text first.');
           }
           result = await api.extractCamsText(statementText, activeModel, controller.signal);
         }
@@ -441,15 +441,6 @@ export function CamsImportView({
               <span className="hidden sm:inline">IMPORT CAMS</span>
             </h1>
           </div>
-
-          <button
-            type="button"
-            onClick={handleLoadSample}
-            className="poster-btn-secondary inline-flex items-center gap-2 px-4 text-xs sm:text-sm uppercase whitespace-nowrap shrink-0"
-          >
-            <FileText className="w-4 h-4" />
-            LOAD SAMPLE CAS
-          </button>
         </div>
 
         {importSuccess && (
@@ -684,7 +675,7 @@ export function CamsImportView({
               rows={8}
               value={statementText}
               onChange={(e) => setStatementText(e.target.value)}
-              placeholder="Paste CAMS / MFCentral text or click Load Sample CAS..."
+              placeholder="Paste CAMS / MFCentral / EPF / PPF statement text..."
               className="poster-input w-full p-3.5 text-xs font-mono"
             />
             <div className="flex justify-end gap-2">

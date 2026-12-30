@@ -135,6 +135,40 @@ export function GoalPlannerView({
   const [applyingSipRebalance, setApplyingSipRebalance] = useState(false);
   const { isLocked: sipRebalanceLocked, runLocked: runSipRebalanceLocked } = useSubmitLock();
   const [sipRebalanceMessage, setSipRebalanceMessage] = useState<string | null>(null);
+  const [deletingHoldingKey, setDeletingHoldingKey] = useState<string | null>(null);
+
+  const handleDeleteGoalHolding = async (holding: {
+    key: string;
+    goalId: string;
+    schemeName: string;
+    folioNumber: string;
+  }) => {
+    if (deletingHoldingKey) return;
+    if (typeof window !== 'undefined') {
+      const ok = window.confirm(
+        `Delete all investments for "${holding.schemeName}" (${holding.folioNumber}) from this goal and realign totals across all pages?`
+      );
+      if (!ok) return;
+    }
+    setDeletingHoldingKey(holding.key);
+    try {
+      const res = await api.deleteHolding({
+        goalId: holding.goalId,
+        schemeName: holding.schemeName,
+        folioNumber: holding.folioNumber,
+      });
+      await onRefresh();
+      setSaveMessage(
+        `Deleted ${holding.schemeName} (${res.deletedInvestments} txns removed) & realigned goal`
+      );
+    } catch (err) {
+      setSaveMessage(
+        err instanceof Error ? `Delete failed: ${err.message}` : 'Unable to delete investment'
+      );
+    } finally {
+      setDeletingHoldingKey(null);
+    }
+  };
 
   useEffect(() => {
     setDraftGoal(activeGoal ? JSON.parse(JSON.stringify(activeGoal)) : null);
@@ -461,7 +495,8 @@ export function GoalPlannerView({
 
   const alignGoalSipToTargetWithStepUp = (
     candidateGoal: GoalDoc,
-    messagePrefix?: string
+    messagePrefix?: string,
+    persistNow = false
   ) => {
     const solved = solveRequiredMonthlySipFromCurrentCorpus({
       goal: candidateGoal,
@@ -480,6 +515,34 @@ export function GoalPlannerView({
         ? aligned.stepUpSchedule.map((t) => `${t.stepUpPercent}%`).join('/')
         : '0%';
     setDraftGoal(aligned);
+
+    if (persistNow) {
+      runSaveLocked(async () => {
+        setSaving(true);
+        try {
+          await api.updateGoal(aligned._id, aligned);
+          setHasUnsavedChanges(false);
+          setSaveMessage(
+            `SIP aligned & saved to ${formatINR(
+              solved.recommendedMonthlySip,
+              'FULL'
+            )}/mo (${stepUpText} step-up)`
+          );
+          await onRefresh();
+        } catch (err) {
+          setHasUnsavedChanges(true);
+          setSaveMessage(
+            err instanceof Error
+              ? `Align save failed: ${err.message}`
+              : 'Unable to save aligned SIP'
+          );
+        } finally {
+          setSaving(false);
+        }
+      });
+      return;
+    }
+
     setHasUnsavedChanges(true);
     setSaveMessage(
       `${messagePrefix ? `${messagePrefix} · ` : ''}SIP aligned to ${formatINR(
@@ -950,19 +1013,21 @@ export function GoalPlannerView({
               <SlidersHorizontal className="w-3.5 h-3.5" />
               MODIFY SIP
             </button>
-            <button
-              type="button"
-              disabled={!hasUnsavedChanges || saving || saveLocked}
-              onClick={handleSaveGoal}
-              className="poster-btn-primary inline-flex items-center gap-1.5 px-4 text-xs uppercase whitespace-nowrap"
-            >
-              <ActionButtonContent
-                busy={saving || saveLocked}
-                idleLabel="SAVE PLAN"
-                busyLabel="SAVING..."
-                idleIcon={<Save className="w-3.5 h-3.5" />}
-              />
-            </button>
+            {hasUnsavedChanges && (
+              <button
+                type="button"
+                disabled={saving || saveLocked}
+                onClick={handleSaveGoal}
+                className="poster-btn-primary inline-flex items-center gap-1.5 px-4 text-xs uppercase whitespace-nowrap"
+              >
+                <ActionButtonContent
+                  busy={saving || saveLocked}
+                  idleLabel="SAVE CHANGES"
+                  busyLabel="SAVING..."
+                  idleIcon={<Save className="w-3.5 h-3.5" />}
+                />
+              </button>
+            )}
             <button
               type="button"
               onClick={onOpenNewGoal}
@@ -1146,7 +1211,7 @@ export function GoalPlannerView({
                   Math.abs(currentMonthlySip - sipTargetSolver.recommendedMonthlySip) >= 50 && (
                     <button
                       type="button"
-                      onClick={() => alignGoalSipToTargetWithStepUp(draftGoal)}
+                      onClick={() => alignGoalSipToTargetWithStepUp(draftGoal, undefined, true)}
                       className="px-2.5 py-1 bg-[var(--lime)] border-2 border-[var(--ink)] text-[11px] font-extrabold uppercase whitespace-nowrap"
                     >
                       ALIGN SIP
@@ -1816,11 +1881,17 @@ export function GoalPlannerView({
           </div>
           <button
             type="button"
-            onClick={() => setShowGlideEditor((v) => !v)}
+            disabled={saving || saveLocked}
+            onClick={async () => {
+              if (showGlideEditor && hasUnsavedChanges) {
+                await handleSaveGoal();
+              }
+              setShowGlideEditor((v) => !v);
+            }}
             className="poster-btn-secondary inline-flex items-center gap-1.5 px-4 text-xs uppercase whitespace-nowrap"
           >
             <Layers className="w-4 h-4" />
-            {showGlideEditor ? 'HIDE EDITOR' : 'EDIT BLOCKS'}
+            {showGlideEditor ? (hasUnsavedChanges ? 'SAVE & HIDE' : 'HIDE EDITOR') : 'EDIT BLOCKS'}
             {showGlideEditor ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
           </button>
         </div>
@@ -1917,7 +1988,7 @@ export function GoalPlannerView({
                 Math.abs(currentMonthlySip - sipTargetSolver.recommendedMonthlySip) >= 50 && (
                   <button
                     type="button"
-                    onClick={() => alignGoalSipToTargetWithStepUp(draftGoal)}
+                    onClick={() => alignGoalSipToTargetWithStepUp(draftGoal, undefined, true)}
                     className="poster-btn-ink px-3.5 text-xs uppercase whitespace-nowrap"
                   >
                     ALIGN SIP TO {formatINR(sipTargetSolver.recommendedMonthlySip, 'FULL')}/MO
@@ -2152,10 +2223,22 @@ export function GoalPlannerView({
             <h2 className="poster-section-title">SIP PLAN</h2>
             <button
               type="button"
-              onClick={() => setShowStepUpEditor((v) => !v)}
+              disabled={saving || saveLocked}
+              onClick={async () => {
+                if (showStepUpEditor && hasUnsavedChanges) {
+                  await handleSaveGoal();
+                }
+                setShowStepUpEditor((v) => !v);
+              }}
               className="poster-btn-secondary px-4 text-xs uppercase"
             >
-              {showStepUpEditor ? 'DONE' : 'EDIT PARAMS'}
+              {showStepUpEditor
+                ? saving || saveLocked
+                  ? 'SAVING...'
+                  : hasUnsavedChanges
+                    ? 'SAVE & DONE'
+                    : 'DONE'
+                : 'EDIT PARAMS'}
             </button>
           </div>
 
@@ -2559,7 +2642,26 @@ export function GoalPlannerView({
                   />
                 </div>
                 <div>
-                  <label className="block font-mono uppercase mb-1">STARTING CORPUS (₹)</label>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label className="block font-mono uppercase">STARTING CORPUS (₹)</label>
+                    {goalSummary &&
+                      goalSummary.currentValue > 0 &&
+                      Math.abs(draftGoal.startingCorpus - goalSummary.currentValue) >= 1 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            patchDraft({
+                              startingCorpus: Math.round(goalSummary.currentValue),
+                              startingEquityCorpus: Math.round(goalSummary.equityValue),
+                              startingDebtCorpus: Math.round(goalSummary.debtValue),
+                            })
+                          }
+                          className="font-mono text-[10px] font-extrabold underline uppercase text-[var(--ink)] hover:text-[var(--vermilion)]"
+                        >
+                          SYNC LIVE ({formatINR(goalSummary.currentValue, 'FULL')})
+                        </button>
+                      )}
+                  </div>
                   <input
                     type="number"
                     value={draftGoal.startingCorpus}
@@ -2848,11 +2950,23 @@ export function GoalPlannerView({
                               ({h.category} · {h.folioNumber})
                             </span>
                           </div>
-                          <div className="text-right shrink-0">
-                            <strong>{formatINR(h.currentValue, currencyFormat)}</strong>
-                            <span className="ml-1.5 text-[10px] text-[var(--ink)]/75">
-                              INV {formatINR(h.netInvested, currencyFormat)}
-                            </span>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <div className="text-right">
+                              <strong>{formatINR(h.currentValue, currencyFormat)}</strong>
+                              <span className="ml-1.5 text-[10px] text-[var(--ink)]/75">
+                                INV {formatINR(h.netInvested, currencyFormat)}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={deletingHoldingKey === h.key}
+                              onClick={() => handleDeleteGoalHolding(h)}
+                              title={`Delete ${h.schemeName} (${h.folioNumber})`}
+                              aria-label={`Delete ${h.schemeName}`}
+                              className="min-h-[32px] min-w-[32px] inline-flex items-center justify-center border-2 border-[var(--ink)] bg-[var(--paper)] hover:bg-[var(--vermilion)] disabled:opacity-40 transition-colors"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
                           </div>
                         </div>
                       ))}

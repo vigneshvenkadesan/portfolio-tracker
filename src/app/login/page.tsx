@@ -37,8 +37,11 @@ function LoginForm() {
     setSubmitting(true);
     try {
       await api.login({ email: email.trim(), password });
-      router.replace(safeNext);
-      router.refresh();
+      if (typeof window !== 'undefined') {
+        window.location.replace(safeNext);
+      } else {
+        router.replace(safeNext);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to sign in');
       setSubmitting(false);

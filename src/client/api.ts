@@ -204,6 +204,11 @@ export const api = {
 
   upsertHolding: (payload: Partial<HoldingDoc>) =>
     request<HoldingDoc>('/api/holdings', { method: 'PUT', body: JSON.stringify(payload) }),
+  deleteHolding: (payload: { goalId: string; schemeName: string; folioNumber: string }) =>
+    request<{ deletedInvestments: number; deletedRedemptions: number; deletedHoldings: number }>(
+      '/api/holdings',
+      { method: 'DELETE', body: JSON.stringify(payload) }
+    ),
 
   listFolioMappings: () => request<FolioGoalMappingDoc[]>('/api/folio-mappings'),
   upsertFolioMapping: (payload: Omit<FolioGoalMappingDoc, '_id'>) =>

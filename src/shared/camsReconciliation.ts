@@ -633,6 +633,14 @@ export function parseStructuredCamsCsv(csvText: string): Array<{
     if (/stamp\s*duty|stt\b|tds\b/.test(lowerDesc)) {
       transactionType = 'STAMP_DUTY';
       targetCollection = 'ignore';
+    } else if (
+      /interest|\bint\.\s*(?:updated|credit|cr|paid|on)\b|\bcr\.?\s*int\b/.test(lowerDesc) &&
+      !/revers|bounc|reject/.test(lowerDesc) &&
+      rawAmount >= 0
+    ) {
+      // EPF / PPF interest credits are positive debt corpus gains, never ignored
+      transactionType = 'PURCHASE';
+      targetCollection = 'investments';
     } else if (/dividend|idcw/.test(lowerDesc) && !/reinvest/.test(lowerDesc)) {
       transactionType = 'DIVIDEND';
       targetCollection = 'ignore';

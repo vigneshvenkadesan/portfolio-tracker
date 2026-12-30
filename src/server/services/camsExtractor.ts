@@ -858,6 +858,14 @@ function normalizeTxType(
     return 'REDEMPTION';
   }
   if (desc.includes('stamp duty') || desc.includes('stt paid')) return 'STAMP_DUTY';
+  // EPF / PPF interest credits are positive debt corpus gains and must NEVER be ignored as dividends
+  if (
+    desc.includes('interest') ||
+    /\bint\.\s*(?:updated|credit|cr|paid|on)\b/.test(desc) ||
+    /\bcr\.?\s*int\b/.test(desc)
+  ) {
+    return 'PURCHASE';
+  }
   if (desc.includes('switch out') || desc.includes('switch-out')) return 'SWITCH_OUT';
   if (desc.includes('switch in') || desc.includes('switch-in')) return 'SWITCH_IN';
   if (desc.includes('redemption') || desc.includes('redeem')) return 'REDEMPTION';
@@ -909,7 +917,7 @@ async function classifyPortfoliosAndNarrationsWithGemini(params: {
   const prompt = `Classify these Indian mutual fund schemes and unique CAMS transaction narration patterns.
 Rules:
 - For each portfolio: return clean "schemeName", clean "fundHouse" (AMC name), "fundType" (EQUITY, DEBT, LIQUID, FD, EPF, or PPF — note Money Market / Arbitrage / Gilt / Bond / Debt = DEBT; Liquid / Overnight = LIQUID; Index / Flexi Cap / Tech / Sectoral = EQUITY), and crisp "category" (e.g. Index, Index (Next 50), Flexi Cap, Sectoral, Money Market, Liquid, Arbitrage, ELSS).
-- For each narration pattern (prefixed with POS:: for positive inflow or NEG:: for negative/parenthesized outflow): classify strictly into SIP, PURCHASE, SWITCH_IN, SWITCH_OUT, REDEMPTION, DIVIDEND, or STAMP_DUTY. Any NEG:: reversal or failed payment MUST be REDEMPTION or SWITCH_OUT.
+- For each narration pattern (prefixed with POS:: for positive inflow or NEG:: for negative/parenthesized outflow): classify strictly into SIP, PURCHASE, SWITCH_IN, SWITCH_OUT, REDEMPTION, DIVIDEND, or STAMP_DUTY. Any NEG:: reversal or failed payment MUST be REDEMPTION or SWITCH_OUT. Any POS:: EPF/PPF interest credit ("Interest", "Int. Updated", "Cr. Int", "Interest on Deposit") MUST be PURCHASE (never DIVIDEND).
 
 Portfolios:
 ${JSON.stringify(portfolioInput)}
@@ -1028,7 +1036,7 @@ async function extractUnstructuredTextWithGemini(params: {
           contents: `Extract ALL investment transactions from this Indian financial statement (supports Mutual Fund CAMS/KFintech/MFCentral CAS, EPF Member Passbook, and PPF Passbook/Bank statements) into JSON.
 Rules:
 - Mutual Fund statements: extract date (YYYY-MM-DD), folioNumber, isin, fundHouse, schemeName, transactionType (SIP, PURCHASE, SWITCH_IN, SWITCH_OUT, REDEMPTION, DIVIDEND, STAMP_DUTY), amount, units, nav, description.
-- EPF Passbook statements: set fundHouse="EPFO", schemeName="EPF Passbook", folioNumber=Member ID or UAN (fallback "EPF-ACCOUNT"). Extract monthly Employee Share + Employer Share deposits as transactionType="SIP" (ignore EPS/Pension column). Extract annual interest credits as transactionType="PURCHASE" with description including "Interest". For EPF rows without NAV/units, set nav=1 and units=amount. Withdrawals use transactionType="REDEMPTION".
+- EPF Passbook statements: set fundHouse="EPFO", schemeName="Employees Provident Fund", folioNumber=Member ID or UAN (fallback "EPF-ACCOUNT"). Extract monthly Employee Share + Employer Share deposits as transactionType="SIP" (ignore EPS/Pension column). Extract annual interest credits as transactionType="PURCHASE" with description including "Interest". For EPF rows without NAV/units, set nav=1 and units=amount. Withdrawals use transactionType="REDEMPTION".
 - PPF statements: set fundHouse=Bank/Post Office name (fallback "PPF"), schemeName="PPF Account", folioNumber=PPF Account No (fallback "PPF-ACCOUNT"). Extract regular monthly deposits as transactionType="SIP" and one-time/annual deposits or interest credits as transactionType="PURCHASE". Set nav=1 and units=amount when missing. Withdrawals use transactionType="REDEMPTION".
 - Return every deposit/contribution/interest row as an individual JSON object (do not merge rows).
 

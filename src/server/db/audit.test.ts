@@ -185,4 +185,71 @@ describe('audit regression: cross-module sync & data integrity', () => {
       null
     );
   });
+
+  it('auto-aligns tagged goal Equity/Debt corpus after bulk statement import', async () => {
+    const owner = `audit-import-align-${Date.now()}`;
+    const goal = await repository.createGoal({
+      ownerId: owner,
+      name: 'Import Align Goal',
+      type: 'RETIREMENT',
+      startYear: 2027,
+      targetYear: 2045,
+      baseTargetNeed: 5000000,
+      startingCorpus: 0,
+      startingEquityCorpus: 0,
+      startingDebtCorpus: 0,
+      initialMonthlySip: 10000,
+    });
+
+    try {
+      await repository.bulkImportCamsRows(
+        {
+          rows: [
+            {
+              date: '2026-01-05',
+              goalId: goal._id,
+              fundHouse: 'PPFAS Mutual Fund',
+              fundType: 'EQUITY',
+              category: 'Flexi Cap',
+              schemeName: 'PPFAS Flexi Cap',
+              folioNumber: 'ALIGN-EQ-1',
+              isin: 'INF879O01027',
+              transactionType: 'SIP',
+              targetCollection: 'investments',
+              amount: 100000,
+              units: 1000,
+              nav: 100,
+              description: 'Systematic Investment',
+            },
+            {
+              date: '2026-02-05',
+              goalId: goal._id,
+              fundHouse: 'EPFO',
+              fundType: 'EPF',
+              category: 'EPF',
+              schemeName: 'EPF Passbook',
+              folioNumber: 'ALIGN-EPF-1',
+              isin: '',
+              transactionType: 'SIP',
+              targetCollection: 'investments',
+              amount: 50000,
+              units: 50000,
+              nav: 1,
+              description: 'EPF Monthly Contribution',
+            },
+          ],
+          rememberMappings: true,
+        },
+        owner
+      );
+
+      const refreshed = await repository.getGoal(goal._id, owner);
+      assert.ok(refreshed);
+      assert.equal(refreshed.startingEquityCorpus, 100000);
+      assert.equal(refreshed.startingDebtCorpus, 50000);
+      assert.equal(refreshed.startingCorpus, 150000);
+    } finally {
+      await repository.resetToSeedData(owner);
+    }
+  });
 });

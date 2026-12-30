@@ -36,10 +36,8 @@ export function middleware(request: NextRequest) {
   }
 
   if (isPublicPage(pathname)) {
-    // Allow authenticated users visiting login/register to go straight to dashboard
-    if (hasSessionCookie && (pathname === '/login' || pathname === '/register')) {
-      return NextResponse.redirect(new URL('/', request.url));
-    }
+    // Do NOT blindly redirect /login -> / based solely on cookie presence:
+    // if the cookie is expired/revoked in MongoDB, / gets 401 -> /login -> / (infinite loop).
     return NextResponse.next();
   }
 

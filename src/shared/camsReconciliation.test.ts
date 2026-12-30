@@ -200,10 +200,12 @@ test('extracts transaction references and deterministically parses structured CA
     '10-Dec-2026,222222,HDFC Liquid Fund Direct Growth,Purchase,10000,2.0000,5000.00,Lumpsum Additional Purchase,TXN654321',
     '12-Dec-2026,111111,Parag Parikh Flexi Cap Direct Growth,Stamp Duty,0.25,0,0,Stamp Duty Deduction,',
     '15-Dec-2026,111111,Parag Parikh Flexi Cap Direct Growth,Redemption,-2000,23.2558,86.00,Partial Redemption,TXN999999',
+    '31-Mar-2026,EPF12345,EPF Passbook,Credit,42500,42500,1,Int. Updated upto 31/03/2026,EPFINT2026',
+    '31-Mar-2026,PPF98765,PPF Account,Credit,18200,18200,1,Interest Credit on Deposit,PPFINT2026',
   ].join('\n');
 
   const parsed = parseStructuredCamsCsv(csv)!;
-  assert.equal(parsed.length, 4);
+  assert.equal(parsed.length, 6);
   assert.equal(parsed[0].date, '2026-12-05');
   assert.equal(parsed[0].transactionType, 'SIP');
   assert.equal(parsed[0].externalRef, 'TXN123456');
@@ -212,4 +214,10 @@ test('extracts transaction references and deterministically parses structured CA
   assert.equal(parsed[2].targetCollection, 'ignore');
   assert.equal(parsed[3].targetCollection, 'redemptions');
   assert.equal(parsed[3].amount, 2000);
+  assert.equal(parsed[4].transactionType, 'PURCHASE');
+  assert.equal(parsed[4].targetCollection, 'investments');
+  assert.equal(parsed[4].amount, 42500);
+  assert.equal(parsed[5].transactionType, 'PURCHASE');
+  assert.equal(parsed[5].targetCollection, 'investments');
+  assert.equal(parsed[5].amount, 18200);
 });

@@ -38,21 +38,25 @@ export function GoogleIcon({ className = 'w-4 h-4' }: { className?: string }) {
 export function AuthShell({ title, subtitle, badge = 'PRIVATE WORKSPACE', children, footer }: AuthShellProps) {
   return (
     <div className="min-h-screen w-full bg-[var(--paper)] text-[var(--ink)] flex flex-col lg:grid lg:grid-cols-12">
-      {/* Left Brand Poster Panel */}
-      <aside className="lg:col-span-5 xl:col-span-6 bg-[var(--hero)] text-[var(--ink)] border-b-[3px] lg:border-b-0 lg:border-r-[3px] border-[var(--ink)] p-6 sm:p-10 lg:p-14 flex flex-col justify-between gap-8">
+      {/* Left Brand Poster Panel (compact 1-row bar on mobile so Sign In sits immediately above the fold) */}
+      <aside className="lg:col-span-5 xl:col-span-6 bg-[var(--hero)] text-[var(--ink)] border-b-[3px] lg:border-b-0 lg:border-r-[3px] border-[var(--ink)] px-4 py-3 lg:p-14 flex flex-row lg:flex-col items-center lg:items-stretch justify-between gap-3 lg:gap-8">
         <div>
           <Link
             href="/login"
-            className="inline-flex items-center gap-2 poster-display text-2xl sm:text-3xl uppercase tracking-tight text-[var(--ink)]"
+            className="inline-flex items-center gap-2 poster-display text-xl sm:text-2xl lg:text-3xl uppercase tracking-tight text-[var(--ink)]"
           >
-            <span className="inline-flex h-9 w-9 items-center justify-center bg-[var(--ink)] text-[var(--lime)] border-2 border-[var(--ink)]">
-              <TrendingUp className="w-5 h-5" />
+            <span className="inline-flex h-8 w-8 lg:h-9 lg:w-9 items-center justify-center bg-[var(--ink)] text-[var(--lime)] border-2 border-[var(--ink)]">
+              <TrendingUp className="w-4 h-4 lg:w-5 lg:h-5" />
             </span>
             GLIDEPATH
           </Link>
         </div>
 
-        <div className="space-y-5 max-w-xl">
+        <span className="lg:hidden inline-block bg-[var(--ink)] text-[var(--lime)] font-mono text-[10px] uppercase tracking-widest px-2.5 py-1 border-2 border-[var(--ink)] whitespace-nowrap">
+          {badge}
+        </span>
+
+        <div className="hidden lg:block space-y-5 max-w-xl">
           <span className="inline-block bg-[var(--ink)] text-[var(--lime)] font-mono text-[11px] uppercase tracking-widest px-3 py-1.5 border-2 border-[var(--ink)]">
             {badge}
           </span>
@@ -87,20 +91,20 @@ export function AuthShell({ title, subtitle, badge = 'PRIVATE WORKSPACE', childr
       </aside>
 
       {/* Right Auth Form Panel */}
-      <main className="lg:col-span-7 xl:col-span-6 flex-1 flex flex-col justify-center items-center p-5 sm:p-10 lg:p-14">
+      <main className="lg:col-span-7 xl:col-span-6 flex-1 flex flex-col justify-start lg:justify-center items-center p-4 pt-6 sm:p-10 lg:p-14">
         <div className="w-full max-w-md">
-          <div className="bg-[var(--paper)] border-[3px] border-[var(--ink)] shadow-[6px_6px_0px_0px_var(--ink)] p-6 sm:p-8">
-            <div className="mb-6 pb-4 border-b-[3px] border-[var(--ink)]">
+          <div className="bg-[var(--paper)] border-[3px] border-[var(--ink)] shadow-[4px_4px_0px_0px_var(--ink)] lg:shadow-[6px_6px_0px_0px_var(--ink)] p-5 sm:p-8">
+            <div className="mb-4 pb-3 lg:mb-6 lg:pb-4 border-b-[3px] border-[var(--ink)]">
               <h2 className="poster-display text-2xl sm:text-3xl uppercase tracking-tight">
                 {title}
               </h2>
-              <p className="mt-1.5 font-mono text-xs text-[var(--ink)]/75">{subtitle}</p>
+              <p className="mt-1 font-mono text-[11px] sm:text-xs text-[var(--ink)]/75">{subtitle}</p>
             </div>
 
             {children}
           </div>
 
-          {footer && <div className="mt-5 text-center font-mono text-xs">{footer}</div>}
+          {footer && <div className="mt-4 lg:mt-5 text-center font-mono text-xs">{footer}</div>}
         </div>
       </main>
     </div>

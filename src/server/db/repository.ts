@@ -1123,19 +1123,22 @@ export const repository = {
   async deleteInvestment(id: string, ownerId: string = DEFAULT_OWNER_ID): Promise<boolean> {
     if (isMongoConnected()) {
       if (!mongoose.Types.ObjectId.isValid(id)) return false;
-      const res = await InvestmentModel.findOneAndDelete({ _id: id, ownerId });
-      return Boolean(res);
-    }
-    const store = readLocalStore();
-    const before = store.investments.length;
-    store.investments = store.investments.filter(
-      (i) => !(i._id === id && (i.ownerId ?? DEFAULT_OWNER_ID) === ownerId)
-    );
-    if (store.investments.length !== before) {
-      writeLocalStore(store);
+      const res = await InvestmentModel.findOneAndDelete({ _id: id, ownerId }).lean();
+      if (!res) return false;
+      if (res.goalId) {
+        await this.alignGoalsAfterImport([String(res.goalId)], ownerId);
+      }
       return true;
     }
-    return false;
+    const store = readLocalStore();
+    const target = store.investments.find(
+      (i) => i._id === id && (i.ownerId ?? DEFAULT_OWNER_ID) === ownerId
+    );
+    if (!target) return false;
+    store.investments = store.investments.filter((i) => i !== target);
+    writeLocalStore(store);
+    await this.alignGoalsAfterImport([target.goalId], ownerId);
+    return true;
   },
 
   // --- REDEMPTIONS ---
@@ -1230,23 +1233,119 @@ export const repository = {
   async deleteRedemption(id: string, ownerId: string = DEFAULT_OWNER_ID): Promise<boolean> {
     if (isMongoConnected()) {
       if (!mongoose.Types.ObjectId.isValid(id)) return false;
-      const res = await RedemptionModel.findOneAndDelete({ _id: id, ownerId });
-      return Boolean(res);
+      const res = await RedemptionModel.findOneAndDelete({ _id: id, ownerId }).lean();
+      if (!res) return false;
+      if (res.goalId) {
+        await this.alignGoalsAfterImport([String(res.goalId)], ownerId);
+      }
+      return true;
     }
     const store = readLocalStore();
-    const before = store.redemptions.length;
+    const target = store.redemptions.find(
+      (r) =>
+        r._id === id &&
+        (((r as RedemptionDoc & { ownerId?: string }).ownerId) ?? DEFAULT_OWNER_ID) === ownerId
+    );
+    if (!target) return false;
+    store.redemptions = store.redemptions.filter((r) => r !== target);
+    writeLocalStore(store);
+    await this.alignGoalsAfterImport([target.goalId], ownerId);
+    return true;
+  },
+
+  /**
+   * Deletes an entire holding (investments, redemptions, holding valuation, and folio rule)
+   * for a specific goal/scheme/folio owned by `ownerId`, and immediately realigns the goal
+   * baseline & linked automated SIP schedules so all pages stay in sync.
+   */
+  async deleteGoalHolding(params: {
+    ownerId: string;
+    goalId: string;
+    schemeName: string;
+    folioNumber: string;
+  }): Promise<{ deletedInvestments: number; deletedRedemptions: number; deletedHoldings: number }> {
+    const { ownerId, goalId, schemeName, folioNumber } = params;
+    const cleanScheme = String(schemeName ?? '').trim();
+    const cleanFolio = String(folioNumber ?? '').trim();
+    if (!goalId || !cleanScheme || !cleanFolio) {
+      throw new Error('goalId, schemeName, and folioNumber are required');
+    }
+
+    if (isMongoConnected()) {
+      if (!mongoose.Types.ObjectId.isValid(goalId)) {
+        return { deletedInvestments: 0, deletedRedemptions: 0, deletedHoldings: 0 };
+      }
+      const oid = new mongoose.Types.ObjectId(goalId);
+      const matchFilter = {
+        ownerId,
+        goalId: oid,
+        schemeName: cleanScheme,
+        folioNumber: cleanFolio,
+      };
+      const [invRes, redRes, holdRes] = await Promise.all([
+        InvestmentModel.deleteMany(matchFilter),
+        RedemptionModel.deleteMany(matchFilter),
+        HoldingModel.deleteMany(matchFilter),
+        FolioGoalMappingModel.deleteMany({
+          ownerId,
+          defaultGoalId: oid,
+          schemeName: cleanScheme,
+          folioNumber: cleanFolio,
+        }),
+      ]);
+      await this.alignGoalsAfterImport([goalId], ownerId);
+      return {
+        deletedInvestments: invRes.deletedCount ?? 0,
+        deletedRedemptions: redRes.deletedCount ?? 0,
+        deletedHoldings: holdRes.deletedCount ?? 0,
+      };
+    }
+
+    const store = readLocalStore();
+    const key = makeHoldingKey(goalId, cleanScheme, cleanFolio);
+    const invBefore = store.investments.length;
+    const redBefore = store.redemptions.length;
+    const holdBefore = store.holdings.length;
+
+    store.investments = store.investments.filter(
+      (i) =>
+        !(
+          (i.ownerId ?? DEFAULT_OWNER_ID) === ownerId &&
+          makeHoldingKey(i.goalId, i.schemeName, i.folioNumber) === key
+        )
+    );
     store.redemptions = store.redemptions.filter(
       (r) =>
         !(
-          r._id === id &&
-          (((r as RedemptionDoc & { ownerId?: string }).ownerId) ?? DEFAULT_OWNER_ID) === ownerId
+          (((r as RedemptionDoc & { ownerId?: string }).ownerId) ?? DEFAULT_OWNER_ID) === ownerId &&
+          makeHoldingKey(r.goalId, r.schemeName, r.folioNumber) === key
         )
     );
-    if (store.redemptions.length !== before) {
-      writeLocalStore(store);
-      return true;
-    }
-    return false;
+    store.holdings = store.holdings.filter(
+      (h) =>
+        !(
+          (((h as HoldingDoc & { ownerId?: string }).ownerId) ?? DEFAULT_OWNER_ID) === ownerId &&
+          makeHoldingKey(h.goalId, h.schemeName, h.folioNumber) === key
+        )
+    );
+    store.folioGoalMappings = store.folioGoalMappings.filter(
+      (m) =>
+        !(
+          (((m as FolioGoalMappingDoc & { ownerId?: string }).ownerId) ?? DEFAULT_OWNER_ID) ===
+            ownerId &&
+          m.defaultGoalId === goalId &&
+          m.schemeName.trim().toLowerCase() === cleanScheme.toLowerCase() &&
+          m.folioNumber.trim().toLowerCase() === cleanFolio.toLowerCase()
+        )
+    );
+
+    writeLocalStore(store);
+    await this.alignGoalsAfterImport([goalId], ownerId);
+    return {
+      deletedInvestments: invBefore - store.investments.length,
+      deletedRedemptions: redBefore - store.redemptions.length,
+      deletedHoldings: holdBefore - store.holdings.length,
+    };
   },
 
   // --- HOLDINGS VALUATIONS ---
@@ -2342,6 +2441,17 @@ export const repository = {
         await session.endSession();
       }
 
+      const affectedGoalIds = Array.from(
+        new Set(
+          [...invRows, ...redRows, ...portfolioValuations]
+            .map((x) => x.goalId)
+            .filter((gid): gid is string => Boolean(gid))
+        )
+      );
+      if (affectedGoalIds.length > 0) {
+        await this.alignGoalsAfterImport(affectedGoalIds, ownerId);
+      }
+
       return {
         importBatchId,
         investmentsInserted,
@@ -2533,6 +2643,17 @@ export const repository = {
 
     writeLocalStore(store);
 
+    const affectedGoalIds = Array.from(
+      new Set(
+        [...invRows, ...redRows, ...portfolioValuations]
+          .map((x) => x.goalId)
+          .filter((gid): gid is string => Boolean(gid))
+      )
+    );
+    if (affectedGoalIds.length > 0) {
+      await this.alignGoalsAfterImport(affectedGoalIds, ownerId);
+    }
+
     return {
       importBatchId,
       investmentsInserted,
@@ -2547,6 +2668,69 @@ export const repository = {
       totalRemainingOutstandingSip: reconciliation.totalRemainingOutstandingSip,
       scheduleSummaries: reconciliation.scheduleSummaries,
     };
+  },
+
+  /**
+   * Aligns every goal tagged in a statement import (CAMS / EPF / PPF) to its live
+   * FIFO Equity/Debt holdings without overwriting the user's chosen SIP target.
+   */
+  async alignGoalsAfterImport(goalIds: string[], ownerId: string = DEFAULT_OWNER_ID): Promise<void> {
+    const uniqueIds = Array.from(new Set(goalIds.filter(Boolean)));
+    for (const goalId of uniqueIds) {
+      const goal = await this.getGoal(goalId, ownerId);
+      if (!goal) continue;
+      const [investments, redemptions, holdingsValuations] = await Promise.all([
+        this.listInvestments(goalId, ownerId),
+        this.listRedemptions(goalId, ownerId),
+        this.listHoldings(ownerId),
+      ]);
+      const computedHoldings = calculateFifoHoldings({
+        goals: [goal],
+        investments,
+        redemptions,
+        holdingsValuations: holdingsValuations.filter((h) => h.goalId === goalId),
+      });
+      const actualEquityValue = Math.round(
+        computedHoldings
+          .filter((h) => h.status === 'ACTIVE' && h.assetClass === 'EQUITY')
+          .reduce((s, h) => s + h.currentValue, 0)
+      );
+      const actualDebtValue = Math.round(
+        computedHoldings
+          .filter((h) => h.status === 'ACTIVE' && h.assetClass === 'DEBT')
+          .reduce((s, h) => s + h.currentValue, 0)
+      );
+
+      // Update goal starting equity/debt baseline directly (never overwrites user's target SIP or historical versions)
+      const patch = {
+        startingEquityCorpus: actualEquityValue,
+        startingDebtCorpus: actualDebtValue,
+        startingCorpus: actualEquityValue + actualDebtValue,
+      };
+      if (isMongoConnected()) {
+        if (mongoose.Types.ObjectId.isValid(goalId)) {
+          await GoalModel.updateOne({ _id: goalId, ownerId }, { $set: patch });
+        }
+      } else {
+        const store = readLocalStore();
+        const idx = store.goals.findIndex(
+          (g) => g._id === goalId && (g.ownerId ?? DEFAULT_OWNER_ID) === ownerId
+        );
+        if (idx !== -1) {
+          store.goals[idx] = {
+            ...store.goals[idx],
+            ...patch,
+            updatedAt: new Date().toISOString(),
+          };
+          writeLocalStore(store);
+        }
+      }
+
+      const refreshedGoal = await this.getGoal(goalId, ownerId);
+      if (refreshedGoal) {
+        await this.syncLinkedSipScheduleAmounts(refreshedGoal, ownerId);
+      }
+    }
   },
 
   // --- FLEXIBLE SIP MODIFICATION & HISTORICAL PLAN VERSIONING ---
