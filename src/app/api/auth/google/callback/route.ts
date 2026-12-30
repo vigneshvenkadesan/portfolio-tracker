@@ -10,9 +10,20 @@ import { ensureRepositoryReady } from '../../../../../server/lib/apiHelpers.ts';
 
 export const dynamic = 'force-dynamic';
 
+function resolveOrigin(request: Request): string {
+  const configured = process.env.APP_URL?.trim();
+  if (configured && /^https?:\/\/[^/\s]+/i.test(configured)) {
+    return configured.replace(/\/$/, '');
+  }
+  const url = new URL(request.url);
+  const proto = request.headers.get('x-forwarded-proto')?.split(',')[0].trim() || url.protocol.replace(':', '');
+  const host = request.headers.get('x-forwarded-host')?.split(',')[0].trim() || url.host;
+  return `${proto}://${host}`.replace(/\/$/, '');
+}
+
 export async function GET(request: Request) {
   const url = new URL(request.url);
-  const origin = (process.env.APP_URL || `${url.protocol}//${url.host}`).replace(/\/$/, '');
+  const origin = resolveOrigin(request);
   const code = url.searchParams.get('code');
   const state = url.searchParams.get('state');
   const errorParam = url.searchParams.get('error');
@@ -26,8 +37,8 @@ export async function GET(request: Request) {
     return NextResponse.redirect(`${origin}/login?error=google_state_mismatch`);
   }
 
-  const clientId = process.env.GOOGLE_CLIENT_ID;
-  const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
+  const clientId = process.env.GOOGLE_CLIENT_ID?.trim();
+  const clientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim();
   if (!clientId || !clientSecret) {
     return NextResponse.redirect(`${origin}/login?error=google_not_configured`);
   }
