@@ -72,7 +72,7 @@ const TAB_TO_PATH: Record<NavTab, string> = {
 
 function pathnameToTab(pathname: string | null): NavTab {
   if (!pathname || pathname === '/') return 'overview';
-  if (pathname.startsWith('/goal-check')) return 'goal-check';
+  if (pathname.startsWith('/goal-check')) return 'review';
   if (pathname.startsWith('/goals')) return 'goals';
   if (pathname.startsWith('/sips')) return 'sips';
   if (pathname.startsWith('/advisor')) return 'advisor';
@@ -92,25 +92,21 @@ const NAV_ITEMS: Array<{
 }> = [
   { id: 'overview', label: 'Overview', mobileLabel: 'Home', icon: Compass },
   { id: 'goals', label: 'Goals', mobileLabel: 'Goals', icon: Target },
-  { id: 'goal-check', label: 'Goal Check', mobileLabel: 'Check', icon: ClipboardCheck },
+  { id: 'review', label: 'Review', mobileLabel: 'Review', icon: ClipboardCheck },
   { id: 'sips', label: 'SIPs', mobileLabel: 'SIPs', icon: CalendarClock },
   { id: 'advisor', label: 'Advisor', mobileLabel: 'AI', icon: Sparkles },
   { id: 'cams', label: 'Import', mobileLabel: 'Import', icon: FileUp },
   { id: 'transactions', label: 'Ledger', mobileLabel: 'Ledger', icon: ArrowLeftRight },
-  { id: 'review', label: 'Review', mobileLabel: 'Review', icon: CalendarCheck },
   { id: 'thanks', label: 'Thanks', mobileLabel: 'Thanks', icon: Heart },
-  { id: 'settings', label: 'Settings', mobileLabel: 'Settings', icon: Settings },
 ];
 
-const MOBILE_PRIMARY_TABS: NavTab[] = ['overview', 'goals', 'goal-check', 'sips'];
+const MOBILE_PRIMARY_TABS: NavTab[] = ['overview', 'goals', 'review', 'sips'];
 
 const MOBILE_MORE_TABS: NavTab[] = [
   'advisor',
   'cams',
   'transactions',
-  'review',
   'thanks',
-  'settings',
 ];
 
 export function GlidePathShell() {
@@ -119,6 +115,9 @@ export function GlidePathShell() {
   const activeTab: NavTab = pathnameToTab(pathname);
 
   const [selectedGoalId, setSelectedGoalId] = useState<string | null>(null);
+  const [reviewSubTab, setReviewSubTab] = useState<'check' | 'annual'>(
+    pathname?.startsWith('/review') ? 'annual' : 'check'
+  );
   const [wizardOpen, setWizardOpen] = useState(false);
   const [lumpSumGoalId, setLumpSumGoalId] = useState<string | null>(null);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
@@ -289,10 +288,11 @@ export function GlidePathShell() {
               type="button"
               onClick={() => navigateTab('settings')}
               aria-label="Settings"
-              className={`md:hidden min-h-[38px] min-w-[38px] inline-flex items-center justify-center border-2 transition-colors ${
+              title="Settings"
+              className={`min-h-[38px] min-w-[38px] md:min-h-[44px] md:min-w-[44px] inline-flex items-center justify-center border-2 transition-colors ${
                 activeTab === 'settings'
                   ? 'border-[var(--lime)] text-[var(--lime)]'
-                  : 'border-[var(--paper)] text-[var(--paper)]'
+                  : 'border-[var(--paper)] text-[var(--paper)] hover:border-[var(--lime)] hover:text-[var(--lime)]'
               }`}
             >
               <Settings className="w-4 h-4" />
@@ -376,25 +376,10 @@ export function GlidePathShell() {
                 onOpenNewGoal={() => setWizardOpen(true)}
                 onAddLumpSum={(gid) => setLumpSumGoalId(gid)}
                 onNavigateSips={() => navigateTab('sips')}
-                onNavigateGoalCheck={() => navigateTab('goal-check')}
-                onRefresh={fetchAll}
-              />
-            )}
-
-            {activeTab === 'goal-check' && (
-              <GoalCheckView
-                goals={goals}
-                dashboard={dashboard}
-                investments={investments}
-                redemptions={redemptions}
-                snapshots={snapshots}
-                sipSchedules={sipSchedules}
-                selectedGoalId={selectedGoalId}
-                currencyFormat={currencyFormat}
-                onSelectGoal={(id) => setSelectedGoalId(id)}
-                onOpenGoalPlan={handleOpenGoal}
-                onNavigateSips={() => navigateTab('sips')}
-                onOpenNewGoal={() => setWizardOpen(true)}
+                onNavigateGoalCheck={() => {
+                  setReviewSubTab('check');
+                  navigateTab('review');
+                }}
                 onRefresh={fetchAll}
               />
             )}
@@ -446,15 +431,61 @@ export function GlidePathShell() {
             )}
 
             {activeTab === 'review' && (
-              <AnnualReviewView
-                goals={goals}
-                dashboard={dashboard}
-                investments={investments}
-                snapshots={snapshots}
-                currencyFormat={currencyFormat}
-                onSelectGoal={handleOpenGoal}
-                onRefresh={fetchAll}
-              />
+              <div className="w-full">
+                <div className="bg-[var(--ink)] text-[var(--paper)] border-b-[3px] border-[var(--ink)] px-3 sm:px-8 py-2 flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setReviewSubTab('check')}
+                    className={`min-h-[36px] sm:min-h-[40px] px-3 sm:px-4 font-mono text-[11px] sm:text-xs font-extrabold uppercase border-2 transition-colors ${
+                      reviewSubTab === 'check'
+                        ? 'bg-[var(--lime)] text-[var(--ink)] border-[var(--lime)]'
+                        : 'border-[var(--paper)]/50 text-[var(--paper)] hover:border-[var(--lime)]'
+                    }`}
+                  >
+                    <ClipboardCheck className="w-3.5 h-3.5 inline-block mr-1.5 -mt-0.5" />
+                    GOAL CHECK
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setReviewSubTab('annual')}
+                    className={`min-h-[36px] sm:min-h-[40px] px-3 sm:px-4 font-mono text-[11px] sm:text-xs font-extrabold uppercase border-2 transition-colors ${
+                      reviewSubTab === 'annual'
+                        ? 'bg-[var(--lime)] text-[var(--ink)] border-[var(--lime)]'
+                        : 'border-[var(--paper)]/50 text-[var(--paper)] hover:border-[var(--lime)]'
+                    }`}
+                  >
+                    <CalendarCheck className="w-3.5 h-3.5 inline-block mr-1.5 -mt-0.5" />
+                    ANNUAL REVIEW
+                  </button>
+                </div>
+                {reviewSubTab === 'check' ? (
+                  <GoalCheckView
+                    goals={goals}
+                    dashboard={dashboard}
+                    investments={investments}
+                    redemptions={redemptions}
+                    snapshots={snapshots}
+                    sipSchedules={sipSchedules}
+                    selectedGoalId={selectedGoalId}
+                    currencyFormat={currencyFormat}
+                    onSelectGoal={(id) => setSelectedGoalId(id)}
+                    onOpenGoalPlan={handleOpenGoal}
+                    onNavigateSips={() => navigateTab('sips')}
+                    onOpenNewGoal={() => setWizardOpen(true)}
+                    onRefresh={fetchAll}
+                  />
+                ) : (
+                  <AnnualReviewView
+                    goals={goals}
+                    dashboard={dashboard}
+                    investments={investments}
+                    snapshots={snapshots}
+                    currencyFormat={currencyFormat}
+                    onSelectGoal={handleOpenGoal}
+                    onRefresh={fetchAll}
+                  />
+                )}
+              </div>
             )}
 
             {activeTab === 'thanks' && (

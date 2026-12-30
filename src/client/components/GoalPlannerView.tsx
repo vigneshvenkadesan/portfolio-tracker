@@ -941,26 +941,6 @@ export function GoalPlannerView({
                 RESET
               </button>
             )}
-            {onAddLumpSum && (
-              <button
-                type="button"
-                onClick={() => onAddLumpSum(draftGoal._id)}
-                className="poster-btn-secondary inline-flex items-center gap-1.5 px-3.5 text-xs uppercase whitespace-nowrap"
-              >
-                <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-                LUMP SUM
-              </button>
-            )}
-            {onNavigateGoalCheck && (
-              <button
-                type="button"
-                onClick={onNavigateGoalCheck}
-                className="poster-btn-secondary inline-flex items-center gap-1.5 px-3.5 text-xs uppercase whitespace-nowrap"
-              >
-                <ClipboardCheck className="w-3.5 h-3.5" />
-                YEARLY CHECK
-              </button>
-            )}
             <button
               type="button"
               onClick={() => setSipModalOpen(true)}

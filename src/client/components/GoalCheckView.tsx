@@ -497,68 +497,53 @@ export function GoalCheckView({
         )}
 
         {/* 4 Simple Plan-vs-Actual Verdict Cards */}
-        <div className="mt-7 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-8 gap-y-5">
-          <div className="border-t-[3px] border-[var(--ink)] pt-3">
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="font-mono text-xs uppercase">{checkYear} CORPUS</span>
-              <span className="poster-stat-value">
-                {formatINR(checkResult.actualCorpus, currencyFormat)}
-              </span>
-            </div>
-            <p className="mt-1 font-mono text-xs tabular-nums">
+        <div className="mt-4 sm:mt-6 grid grid-cols-2 lg:grid-cols-4 gap-x-3 gap-y-2.5 sm:gap-x-8 sm:gap-y-4">
+          <div className="border-t-[2px] sm:border-t-[3px] border-[var(--ink)] pt-2">
+            <span className="block font-mono text-[10px] sm:text-xs uppercase">CORPUS</span>
+            <span className="poster-stat-value block mt-0.5">
+              {formatINR(checkResult.actualCorpus, currencyFormat)}
+            </span>
+            <p className="mt-0.5 font-mono text-[10px] sm:text-xs tabular-nums">
               {checkResult.corpusDiff >= 0 ? '▲' : '▼'}{' '}
-              {formatINR(checkResult.corpusDiff, currencyFormat, { signed: true })} VS PLAN (
-              {formatINR(checkResult.expectedCorpus, currencyFormat)})
+              {formatINR(checkResult.corpusDiff, currencyFormat, { signed: true })}
             </p>
           </div>
 
-          <div className="border-t-[3px] border-[var(--ink)] pt-3">
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="font-mono text-xs uppercase">{checkYear} SIP / MO</span>
-              <span className="poster-stat-value">
-                {formatINR(checkResult.actualMonthlySip, 'FULL')}
-              </span>
-            </div>
-            <p className="mt-1 font-mono text-xs tabular-nums">
-              PLANNED {formatINR(checkResult.plannedMonthlySip, 'FULL')}/MO
-              {checkResult.lumpSumAdded > 0
-                ? ` · +${formatINR(checkResult.lumpSumAdded, currencyFormat)} LUMPSUM`
-                : ''}
+          <div className="border-t-[2px] sm:border-t-[3px] border-[var(--ink)] pt-2">
+            <span className="block font-mono text-[10px] sm:text-xs uppercase">SIP / MO</span>
+            <span className="poster-stat-value block mt-0.5">
+              {formatINR(checkResult.actualMonthlySip, currencyFormat)}
+            </span>
+            <p className="mt-0.5 font-mono text-[10px] sm:text-xs tabular-nums">
+              PLAN {formatINR(checkResult.plannedMonthlySip, currencyFormat)}
             </p>
           </div>
 
-          <div className="border-t-[3px] border-[var(--ink)] pt-3">
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="font-mono text-xs uppercase">EQ / DEBT SPLIT</span>
-              <span className="poster-stat-value">
-                {checkResult.actualCorpus > 0
-                  ? `${checkResult.actualEquityPercent.toFixed(0)}E / ${checkResult.actualDebtPercent.toFixed(0)}D`
-                  : '—'}
-              </span>
-            </div>
-            <p className="mt-1 font-mono text-xs tabular-nums uppercase">
-              TARGET {checkResult.targetEquityPercent}E / {checkResult.targetDebtPercent}D ·{' '}
-              {checkResult.rebalanceShiftText}
+          <div className="border-t-[2px] sm:border-t-[3px] border-[var(--ink)] pt-2">
+            <span className="block font-mono text-[10px] sm:text-xs uppercase">EQ / DEBT</span>
+            <span className="poster-stat-value block mt-0.5">
+              {checkResult.actualCorpus > 0
+                ? `${checkResult.actualEquityPercent.toFixed(0)}/${checkResult.actualDebtPercent.toFixed(0)}`
+                : '—'}
+            </span>
+            <p className="mt-0.5 font-mono text-[10px] sm:text-xs tabular-nums uppercase">
+              TGT {checkResult.targetEquityPercent}/{checkResult.targetDebtPercent}
             </p>
           </div>
 
-          <div className="border-t-[3px] border-[var(--ink)] pt-3">
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="font-mono text-xs uppercase">FUND CHECK ({checkYear})</span>
-              <span className="poster-stat-value">
-                {checkResult.beatCount}/{checkResult.fundEvaluations.length}
-              </span>
-            </div>
-            <p className="mt-1 font-mono text-xs uppercase tabular-nums">
-              {checkResult.beatCount} BEAT · {checkResult.inlineCount} IN-LINE ·{' '}
-              {checkResult.laggedCount} LAGGED
+          <div className="border-t-[2px] sm:border-t-[3px] border-[var(--ink)] pt-2">
+            <span className="block font-mono text-[10px] sm:text-xs uppercase">FUNDS</span>
+            <span className="poster-stat-value block mt-0.5">
+              {checkResult.beatCount}/{checkResult.fundEvaluations.length}
+            </span>
+            <p className="mt-0.5 font-mono text-[10px] sm:text-xs uppercase tabular-nums">
+              {checkResult.laggedCount > 0 ? `${checkResult.laggedCount} LAGGED` : 'OK'}
             </p>
           </div>
         </div>
 
         {checkResult.issues.length > 0 && (
-          <div className="mt-5 p-3.5 bg-[var(--yellow)] border-2 border-[var(--ink)] font-mono text-xs space-y-1">
-            <div className="font-extrabold uppercase">ACTION ITEMS TO FIX IN {checkResult.nextYear}:</div>
+          <div className="mt-3 sm:mt-4 p-2.5 sm:p-3 bg-[var(--yellow)] border-2 border-[var(--ink)] font-mono text-[11px] sm:text-xs space-y-0.5">
             {checkResult.issues.map((issue) => (
               <div key={issue}>• {issue}</div>
             ))}
@@ -566,23 +551,17 @@ export function GoalCheckView({
         )}
       </section>
 
-      {/* BAND 2: BENCHMARK RETURN INPUT & FUND VALIDATION TABLE (PAPER) */}
-      <section className="poster-band bg-[var(--paper)] text-[var(--ink)] space-y-5">
-        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
-          <div>
-            <h2 className="poster-section-title">
-              BENCHMARK RETURN &amp; FUND CHECK ({checkYear})
-            </h2>
-            <p className="mt-1 font-mono text-xs uppercase">
-              ENTER {checkYear} EQUITY &amp; DEBT BENCHMARK RETURNS TO VALIDATE EACH FUND IN{' '}
-              {activeGoal.name.toUpperCase()}
-            </p>
-          </div>
+      {/* BAND 2: BENCHMARK RETURN INPUT & FUND CHECK (PAPER) */}
+      <section className="poster-band bg-[var(--paper)] text-[var(--ink)] space-y-3 sm:space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2.5 sm:gap-4">
+          <h2 className="poster-section-title">
+            FUNDS ({checkYear})
+          </h2>
 
-          <div className="flex flex-wrap items-end gap-3">
+          <div className="flex flex-wrap items-end gap-2 sm:gap-3">
             <label className="block">
               <span className="block font-mono text-[10px] font-extrabold uppercase">
-                EQUITY BENCHMARK ({checkYear}) %
+                EQ BENCH %
               </span>
               <input
                 type="number"
@@ -590,13 +569,13 @@ export function GoalCheckView({
                 aria-label="Equity benchmark return percent"
                 value={eqBenchmarkInput}
                 onChange={(e) => setEqBenchmarkInput(e.target.value)}
-                className="mt-1 poster-input w-28 px-2.5 py-1.5 text-sm font-mono font-extrabold text-right tabular-nums"
+                className="mt-0.5 poster-input w-20 sm:w-24 px-2 py-1 text-sm font-mono font-extrabold text-right tabular-nums"
               />
             </label>
 
             <label className="block">
               <span className="block font-mono text-[10px] font-extrabold uppercase">
-                DEBT BENCHMARK ({checkYear}) %
+                DEBT BENCH %
               </span>
               <input
                 type="number"
@@ -604,7 +583,7 @@ export function GoalCheckView({
                 aria-label="Debt benchmark return percent"
                 value={dtBenchmarkInput}
                 onChange={(e) => setDtBenchmarkInput(e.target.value)}
-                className="mt-1 poster-input w-28 px-2.5 py-1.5 text-sm font-mono font-extrabold text-right tabular-nums"
+                className="mt-0.5 poster-input w-20 sm:w-24 px-2 py-1 text-sm font-mono font-extrabold text-right tabular-nums"
               />
             </label>
 
@@ -612,11 +591,11 @@ export function GoalCheckView({
               type="button"
               disabled={saving || saveLocked}
               onClick={handleSaveBenchmarksOnly}
-              className="poster-btn-secondary inline-flex items-center gap-1.5 px-4 text-xs uppercase whitespace-nowrap"
+              className="poster-btn-secondary inline-flex items-center gap-1.5 px-3 sm:px-4 text-xs uppercase whitespace-nowrap"
             >
               <ActionButtonContent
                 busy={saving || saveLocked}
-                idleLabel="SAVE BENCHMARKS"
+                idleLabel="SAVE"
                 busyLabel="SAVING..."
                 idleIcon={<Save className="w-3.5 h-3.5" />}
               />
@@ -625,8 +604,8 @@ export function GoalCheckView({
         </div>
 
         {checkResult.fundEvaluations.length === 0 ? (
-          <div className="p-6 border-[3px] border-[var(--ink)] bg-[var(--mint)]/35 font-mono text-xs uppercase text-center">
-            NO ACTIVE FUNDS HELD FOR {activeGoal.name.toUpperCase()} YET. IMPORT CAMS OR ADD A LUMP SUM TO VALIDATE FUND PERFORMANCE.
+          <div className="p-4 border-[3px] border-[var(--ink)] bg-[var(--mint)]/35 font-mono text-xs uppercase text-center">
+            NO FUNDS YET.
           </div>
         ) : (
           <>
@@ -1124,28 +1103,20 @@ export function GoalCheckView({
         </section>
       )}
 
-      {/* BAND 3: SIMPLE ONE-STEP FIX IN NEXT YEAR (MINT) */}
+      {/* BAND 3: NEXT-YEAR FIX (MINT) */}
       <section className="poster-band bg-[var(--mint)] text-[var(--ink)]">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-5">
-          <div>
-            <h2 className="poster-section-title">
-              FIX IT IN NEXT YEAR ({checkResult.nextYear})
-            </h2>
-            <p className="mt-1 font-mono text-xs uppercase tabular-nums">
-              ADJUST {checkResult.nextYear} MONTHLY SIP &amp; EQUITY / DEBT SPLIT TO STAY ON TARGET FOR{' '}
-              {activeGoal.targetYear}
-            </p>
-          </div>
-          <span className="font-mono text-xs font-extrabold uppercase px-3 py-1 border-2 border-[var(--ink)] bg-[var(--paper)]">
-            TARGET CORPUS {formatINR(checkResult.targetCorpusAtGoalYear, currencyFormat)}
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3 sm:mb-4">
+          <h2 className="poster-section-title">
+            FIX ({checkResult.nextYear})
+          </h2>
+          <span className="font-mono text-[10px] sm:text-xs font-extrabold uppercase px-2.5 py-1 border-2 border-[var(--ink)] bg-[var(--paper)]">
+            TARGET {formatINR(checkResult.targetCorpusAtGoalYear, currencyFormat)}
           </span>
         </div>
 
         {!checkResult.hasNextYearInPlan ? (
-          <div className="p-5 border-[3px] border-[var(--ink)] bg-[var(--paper)] font-mono text-xs uppercase flex flex-wrap items-center justify-between gap-3">
-            <span>
-              {checkResult.nextYear} IS IN WITHDRAWAL / POST-ACCUMULATION PHASE — NO NEW SIP ADJUSTMENTS SCHEDULED.
-            </span>
+          <div className="p-3.5 sm:p-5 border-[3px] border-[var(--ink)] bg-[var(--paper)] font-mono text-xs uppercase flex flex-wrap items-center justify-between gap-3">
+            <span>WITHDRAWAL PHASE — NO NEW SIP.</span>
             <button
               type="button"
               disabled={saving || saveLocked}
@@ -1154,7 +1125,7 @@ export function GoalCheckView({
             >
               <ActionButtonContent
                 busy={saving || saveLocked}
-                idleLabel={`SAVE ${checkYear} BENCHMARK CHECK`}
+                idleLabel="SAVE"
                 busyLabel="SAVING..."
               />
             </button>
@@ -1162,65 +1133,53 @@ export function GoalCheckView({
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-12 border-[3px] border-[var(--ink)] bg-[var(--paper)]">
             {/* Left: Recommended Catch-Up Summary */}
-            <div className="lg:col-span-5 p-5 bg-[var(--lime)]/45 border-b-[3px] lg:border-b-0 lg:border-r-[3px] border-[var(--ink)] space-y-4 font-mono text-xs tabular-nums">
-              <div className="font-extrabold uppercase flex items-center gap-2">
-                <Target className="w-4 h-4 shrink-0" />
-                RECOMMENDED {checkResult.nextYear} FIX
-              </div>
-
-              <div className="grid grid-cols-2 gap-3 border-t-2 border-[var(--ink)] pt-3">
+            <div className="lg:col-span-5 p-3.5 sm:p-5 bg-[var(--lime)]/45 border-b-[3px] lg:border-b-0 lg:border-r-[3px] border-[var(--ink)] space-y-2.5 sm:space-y-3 font-mono text-xs tabular-nums">
+              <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <div className="text-[10px] uppercase">CURRENT {checkResult.nextYear} SIP</div>
-                  <div className="poster-display text-2xl mt-0.5">
-                    {formatINR(checkResult.nextYearCurrentSip, 'FULL')}
+                  <div className="text-[10px] uppercase">CURRENT SIP</div>
+                  <div className="poster-display text-xl sm:text-2xl mt-0.5">
+                    {formatINR(checkResult.nextYearCurrentSip, currencyFormat)}
                   </div>
                 </div>
                 <div>
-                  <div className="text-[10px] uppercase">CATCH-UP NEEDED</div>
-                  <div className="poster-display text-2xl mt-0.5">
+                  <div className="text-[10px] uppercase">SUGGESTED</div>
+                  <div className="poster-display text-xl sm:text-2xl mt-0.5">
                     {formatINR(
                       fixPreview?.recommendedSipForRatio ?? checkResult.nextYearRecommendedSip,
-                      'FULL'
+                      currencyFormat
                     )}
                   </div>
                 </div>
               </div>
 
               {fixPreview && (
-                <div className="border-t-2 border-[var(--ink)] pt-3 space-y-1.5">
-                  <div className="text-[10px] uppercase font-bold">
-                    {checkResult.nextYear} REBALANCE SIP SPLIT ({parsedNextEqPct}E / {parsedNextDtPct}D):
-                  </div>
-                  <div className="text-xs font-extrabold">
-                    EQ {formatINR(fixPreview.eqSip, 'FULL')}/MO · DEBT{' '}
-                    {formatINR(fixPreview.dtSip, 'FULL')}/MO
-                  </div>
-                  <div className="pt-2 text-xs">
-                    MATURITY PREVIEW ({activeGoal.targetYear}):{' '}
-                    <strong>{formatINR(fixPreview.projectedAtTarget, currencyFormat)}</strong> (
-                    <span
-                      className={
-                        fixPreview.coveragePct >= 100 ? 'text-[var(--gain)] font-extrabold' : 'text-[var(--loss)] font-extrabold'
-                      }
-                    >
-                      {fixPreview.coveragePct.toFixed(0)}% COVER
-                    </span>
-                    )
-                  </div>
+                <div className="border-t-2 border-[var(--ink)] pt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold">
+                  <span>
+                    EQ {formatINR(fixPreview.eqSip, currencyFormat)} · DT {formatINR(fixPreview.dtSip, currencyFormat)}
+                  </span>
+                  <span
+                    className={
+                      fixPreview.coveragePct >= 100
+                        ? 'text-[var(--gain)]'
+                        : 'text-[var(--loss)]'
+                    }
+                  >
+                    {fixPreview.coveragePct.toFixed(0)}% COVER
+                  </span>
                 </div>
               )}
             </div>
 
             {/* Right: Simple Fix Inputs & Apply Button */}
-            <div className="lg:col-span-7 p-5 space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="lg:col-span-7 p-3.5 sm:p-5 space-y-3 sm:space-y-4">
+              <div className="grid grid-cols-2 gap-2.5 sm:gap-4">
                 <div>
-                  <div className="flex items-center justify-between gap-2 mb-1">
+                  <div className="flex items-center justify-between gap-1 mb-1">
                     <label
                       htmlFor="next-year-sip-input"
-                      className="font-mono text-[11px] font-extrabold uppercase"
+                      className="font-mono text-[10px] sm:text-[11px] font-extrabold uppercase"
                     >
-                      {checkResult.nextYear} MONTHLY SIP (₹)
+                      SIP (₹/MO)
                     </label>
                     {fixPreview &&
                       parsedNextSip !== fixPreview.recommendedSipForRatio && (
@@ -1231,7 +1190,7 @@ export function GoalCheckView({
                           }
                           className="font-mono text-[10px] font-extrabold underline uppercase"
                         >
-                          USE {formatINR(fixPreview.recommendedSipForRatio, 'FULL')}
+                          USE {formatINR(fixPreview.recommendedSipForRatio, currencyFormat)}
                         </button>
                       )}
                   </div>
@@ -1242,16 +1201,16 @@ export function GoalCheckView({
                     step={500}
                     value={nextYearSipInput}
                     onChange={(e) => setNextYearSipInput(e.target.value)}
-                    className="poster-input w-full px-3 py-2 text-sm font-mono font-extrabold tabular-nums"
+                    className="poster-input w-full px-2.5 py-1.5 text-sm font-mono font-extrabold tabular-nums"
                   />
                 </div>
 
                 <div>
                   <label
                     htmlFor="next-year-eq-input"
-                    className="block font-mono text-[11px] font-extrabold uppercase mb-1"
+                    className="block font-mono text-[10px] sm:text-[11px] font-extrabold uppercase mb-1"
                   >
-                    {checkResult.nextYear} EQUITY % (DEBT {parsedNextDtPct}%)
+                    EQ % (DT {parsedNextDtPct}%)
                   </label>
                   <input
                     id="next-year-eq-input"
@@ -1261,26 +1220,22 @@ export function GoalCheckView({
                     step={5}
                     value={nextYearEqPctInput}
                     onChange={(e) => setNextYearEqPctInput(e.target.value)}
-                    className="poster-input w-full px-3 py-2 text-sm font-mono font-extrabold tabular-nums"
+                    className="poster-input w-full px-2.5 py-1.5 text-sm font-mono font-extrabold tabular-nums"
                   />
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t-2 border-[var(--ink)]">
-                <p className="font-mono text-[11px] uppercase">
-                  SAVES {checkYear} BENCHMARKS, UPDATES {checkResult.nextYear}+ SIPS &amp; SYNCS LINKED SCHEDULES.
-                </p>
-
+              <div className="flex justify-end pt-2 border-t-2 border-[var(--ink)]">
                 <button
                   type="button"
                   disabled={saving || saveLocked}
                   onClick={handleApplyNextYearFix}
-                  className="poster-btn-primary inline-flex items-center gap-2 px-5 text-xs sm:text-sm uppercase whitespace-nowrap"
+                  className="w-full sm:w-auto poster-btn-primary inline-flex items-center justify-center gap-2 px-5 text-xs sm:text-sm uppercase whitespace-nowrap"
                 >
                   <ActionButtonContent
                     busy={saving || saveLocked}
-                    idleLabel={`FIX IN ${checkResult.nextYear} & SAVE`}
-                    busyLabel="SAVING FIX..."
+                    idleLabel={`APPLY ${checkResult.nextYear} FIX`}
+                    busyLabel="SAVING..."
                     idleIcon={<Check className="w-4 h-4 stroke-[3]" />}
                   />
                 </button>
