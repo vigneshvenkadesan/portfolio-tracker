@@ -9,6 +9,7 @@ import {
   ClipboardCheck,
   Compass,
   FileUp,
+  FlaskConical,
   Heart,
   LogOut,
   Menu,
@@ -39,6 +40,7 @@ import { CamsImportView } from './CamsImportView.tsx';
 import { DashboardView } from './DashboardView.tsx';
 import { GoalCheckView } from './GoalCheckView.tsx';
 import { GoalPlannerView } from './GoalPlannerView.tsx';
+import { MfAnalyticsLabView } from './MfAnalyticsLabView.tsx';
 import { SettingsView } from './SettingsView.tsx';
 import { SipManagementView } from './SipManagementView.tsx';
 import { ThanksView } from './ThanksView.tsx';
@@ -54,6 +56,7 @@ type NavTab =
   | 'transactions'
   | 'cams'
   | 'review'
+  | 'mf-lab'
   | 'thanks'
   | 'settings';
 
@@ -66,6 +69,7 @@ const TAB_TO_PATH: Record<NavTab, string> = {
   cams: '/import',
   transactions: '/ledger',
   review: '/review',
+  'mf-lab': '/mf-lab',
   thanks: '/thanks',
   settings: '/settings',
 };
@@ -79,6 +83,7 @@ function pathnameToTab(pathname: string | null): NavTab {
   if (pathname.startsWith('/import') || pathname.startsWith('/cams')) return 'cams';
   if (pathname.startsWith('/ledger') || pathname.startsWith('/transactions')) return 'transactions';
   if (pathname.startsWith('/review')) return 'review';
+  if (pathname.startsWith('/mf-lab')) return 'mf-lab';
   if (pathname.startsWith('/thanks')) return 'thanks';
   if (pathname.startsWith('/settings')) return 'settings';
   return 'overview';
@@ -97,6 +102,7 @@ const NAV_ITEMS: Array<{
   { id: 'advisor', label: 'Advisor', mobileLabel: 'AI', icon: Sparkles },
   { id: 'cams', label: 'Import', mobileLabel: 'Import', icon: FileUp },
   { id: 'transactions', label: 'Ledger', mobileLabel: 'Ledger', icon: ArrowLeftRight },
+  { id: 'mf-lab', label: 'MF Lab', mobileLabel: 'MF Lab', icon: FlaskConical },
   { id: 'thanks', label: 'Thanks', mobileLabel: 'Thanks', icon: Heart },
 ];
 
@@ -106,6 +112,7 @@ const MOBILE_MORE_TABS: NavTab[] = [
   'advisor',
   'cams',
   'transactions',
+  'mf-lab',
   'thanks',
 ];
 
@@ -486,6 +493,13 @@ export function GlidePathShell() {
                   />
                 )}
               </div>
+            )}
+
+            {activeTab === 'mf-lab' && (
+              <MfAnalyticsLabView
+                currencyFormat={currencyFormat}
+                userId={currentUser?.id}
+              />
             )}
 
             {activeTab === 'thanks' && (

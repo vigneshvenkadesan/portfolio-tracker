@@ -6,6 +6,15 @@ export type GoalType =
   | 'INSURANCE'
   | 'CUSTOM';
 
+export type FundingStrategy =
+  | 'FULL_FUNDING'
+  | 'DOWN_PAYMENT'
+  | 'PARTIAL_FUNDING'
+  | 'ALREADY_FUNDED'
+  | 'HYBRID_FUNDING';
+
+export type GoalLifecycleStatus = 'ACTIVE' | 'PAUSED' | 'COMPLETED';
+
 export type EmergencyTopUpMode = 'STANDARD_SIP' | 'AUTO_INFLATION_SIP' | 'ANNUAL_LUMP_SUM';
 
 export type FundType = 'EQUITY' | 'DEBT' | 'LIQUID' | 'FD' | 'RD' | 'EPF' | 'PPF';
@@ -158,6 +167,12 @@ export interface GoalDoc {
   payoutDurationYears?: number; // 1 = one-time spend, 2-4+ = multi-year spend (e.g., 4-yr college)
   emergencyTopUpMode?: EmergencyTopUpMode;
   isCompletedSavings?: boolean;
+  fundingStrategy?: FundingStrategy;
+  totalEstimatedCost?: number;
+  requiredFundingPercent?: number;
+  externalFundingAmount?: number;
+  fundingSources?: string[];
+  lifecycleStatus?: GoalLifecycleStatus;
   stepUpSchedule: StepUpTier[];
   equityReturnAssumption: number;
   debtReturnAssumption: number;

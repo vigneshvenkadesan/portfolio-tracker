@@ -60,8 +60,10 @@ import type {
   CurrencyFormat,
   DashboardSummary,
   FundType,
+  FundingStrategy,
   GlidePathEntry,
   GoalDoc,
+  GoalLifecycleStatus,
   InvestmentDoc,
   SipScheduleDoc,
 } from '../../shared/types.ts';
@@ -1093,8 +1095,20 @@ export function GoalPlannerView({
                       : ' · 1-TIME'}
                 </span>
               </p>
-              <h1 className="mt-0.5 sm:mt-1 poster-display text-2xl sm:text-5xl uppercase leading-none">
-                {draftGoal.name}
+              <h1 className="mt-0.5 sm:mt-1 poster-display text-2xl sm:text-5xl uppercase leading-none flex flex-wrap items-center gap-2">
+                <span>{draftGoal.name}</span>
+                {draftGoal.lifecycleStatus && draftGoal.lifecycleStatus !== 'ACTIVE' && (
+                  <span className="font-mono text-[10px] sm:text-xs font-extrabold uppercase px-2 py-0.5 border-2 border-[var(--ink)] bg-[var(--yellow)] text-[var(--ink)] tracking-normal">
+                    {draftGoal.lifecycleStatus}
+                  </span>
+                )}
+                {draftGoal.type === 'CUSTOM' &&
+                  draftGoal.fundingStrategy &&
+                  draftGoal.fundingStrategy !== 'FULL_FUNDING' && (
+                    <span className="font-mono text-[10px] sm:text-xs font-extrabold uppercase px-2 py-0.5 border-2 border-[var(--ink)] bg-[var(--mint)] text-[var(--ink)] tracking-normal">
+                      {draftGoal.fundingStrategy.replace('_', ' ')}
+                    </span>
+                  )}
               </h1>
               {/* On hero: ALWAYS ink with ▲ / ● / ▼ */}
               <p className="mt-1 sm:mt-2 font-mono text-[10px] sm:text-sm font-medium uppercase text-[var(--ink)]">
@@ -2680,6 +2694,76 @@ export function GoalPlannerView({
                     className="poster-input w-full px-3 py-1.5 text-sm font-mono tabular-nums"
                   />
                 </div>
+                <div>
+                  <label className="block font-mono uppercase mb-1">GOAL STATUS</label>
+                  <select
+                    value={draftGoal.lifecycleStatus ?? 'ACTIVE'}
+                    onChange={(e) =>
+                      patchDraft({
+                        lifecycleStatus: e.target.value as GoalLifecycleStatus,
+                      })
+                    }
+                    className="poster-input w-full px-3 py-1.5 text-sm font-mono uppercase"
+                  >
+                    <option value="ACTIVE">ACTIVE</option>
+                    <option value="PAUSED">PAUSED</option>
+                    <option value="COMPLETED">COMPLETED</option>
+                  </select>
+                </div>
+                {draftGoal.type === 'CUSTOM' && (
+                  <>
+                    <div>
+                      <label className="block font-mono uppercase mb-1">FUNDING STRATEGY</label>
+                      <select
+                        value={
+                          draftGoal.fundingStrategy ??
+                          (draftGoal.isCompletedSavings ? 'ALREADY_FUNDED' : 'FULL_FUNDING')
+                        }
+                        onChange={(e) => {
+                          const nextStrategy = e.target.value as FundingStrategy;
+                          patchDraft({
+                            fundingStrategy: nextStrategy,
+                            isCompletedSavings: nextStrategy === 'ALREADY_FUNDED',
+                            ...(nextStrategy === 'ALREADY_FUNDED' ? { initialMonthlySip: 0 } : {}),
+                          });
+                        }}
+                        className="poster-input w-full px-3 py-1.5 text-sm font-mono uppercase"
+                      >
+                        <option value="FULL_FUNDING">FULL FUNDING</option>
+                        <option value="DOWN_PAYMENT">DOWN PAYMENT</option>
+                        <option value="PARTIAL_FUNDING">PARTIAL FUNDING</option>
+                        <option value="ALREADY_FUNDED">ALREADY FUNDED (₹0 SIP)</option>
+                        <option value="HYBRID_FUNDING">HYBRID FUNDING</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-mono uppercase mb-1">TOTAL COST (₹)</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={draftGoal.totalEstimatedCost ?? draftGoal.baseTargetNeed}
+                        onChange={(e) =>
+                          patchDraft({ totalEstimatedCost: Math.max(0, Number(e.target.value) || 0) })
+                        }
+                        className="poster-input w-full px-3 py-1.5 text-sm font-mono tabular-nums"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-mono uppercase mb-1">EXTERNAL / LOAN (₹)</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={draftGoal.externalFundingAmount ?? 0}
+                        onChange={(e) =>
+                          patchDraft({
+                            externalFundingAmount: Math.max(0, Number(e.target.value) || 0),
+                          })
+                        }
+                        className="poster-input w-full px-3 py-1.5 text-sm font-mono tabular-nums"
+                      />
+                    </div>
+                  </>
+                )}
               </div>
 
               <div className="space-y-2.5 border-t-2 border-[var(--ink)] pt-4">

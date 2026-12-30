@@ -168,6 +168,20 @@ function serializeGoal(doc: any): GoalDoc {
       doc.payoutDurationYears != null ? Math.max(1, Number(doc.payoutDurationYears)) : 1,
     emergencyTopUpMode: doc.emergencyTopUpMode ?? undefined,
     isCompletedSavings: Boolean(doc.isCompletedSavings ?? false),
+    fundingStrategy:
+      doc.fundingStrategy ??
+      (doc.isCompletedSavings ? 'ALREADY_FUNDED' : 'FULL_FUNDING'),
+    totalEstimatedCost:
+      doc.totalEstimatedCost != null ? Number(doc.totalEstimatedCost) : undefined,
+    requiredFundingPercent:
+      doc.requiredFundingPercent != null ? Number(doc.requiredFundingPercent) : undefined,
+    externalFundingAmount:
+      doc.externalFundingAmount != null ? Number(doc.externalFundingAmount) : undefined,
+    fundingSources: Array.isArray(doc.fundingSources) ? doc.fundingSources.map(String) : undefined,
+    lifecycleStatus:
+      doc.lifecycleStatus === 'PAUSED' || doc.lifecycleStatus === 'COMPLETED'
+        ? doc.lifecycleStatus
+        : 'ACTIVE',
     stepUpSchedule: Array.isArray(doc.stepUpSchedule) ? doc.stepUpSchedule : [],
     equityReturnAssumption: Number(doc.equityReturnAssumption ?? 12),
     debtReturnAssumption: Number(doc.debtReturnAssumption ?? 6.5),
@@ -485,7 +499,25 @@ export const repository = {
           : undefined,
       payoutDurationYears,
       ...(input.emergencyTopUpMode ? { emergencyTopUpMode: input.emergencyTopUpMode } : {}),
-      ...(input.isCompletedSavings ? { isCompletedSavings: true } : {}),
+      isCompletedSavings: Boolean(
+        input.isCompletedSavings || input.fundingStrategy === 'ALREADY_FUNDED'
+      ),
+      fundingStrategy:
+        input.fundingStrategy ??
+        (input.isCompletedSavings ? 'ALREADY_FUNDED' : 'FULL_FUNDING'),
+      ...(input.totalEstimatedCost != null
+        ? { totalEstimatedCost: Math.max(0, Number(input.totalEstimatedCost)) }
+        : {}),
+      ...(input.requiredFundingPercent != null
+        ? { requiredFundingPercent: Math.max(0, Math.min(100, Number(input.requiredFundingPercent))) }
+        : {}),
+      ...(input.externalFundingAmount != null
+        ? { externalFundingAmount: Math.max(0, Number(input.externalFundingAmount)) }
+        : {}),
+      ...(Array.isArray(input.fundingSources)
+        ? { fundingSources: input.fundingSources.map(String).filter(Boolean) }
+        : {}),
+      lifecycleStatus: input.lifecycleStatus ?? 'ACTIVE',
       stepUpSchedule,
       equityReturnAssumption: eqRet,
       debtReturnAssumption: dtRet,
@@ -538,7 +570,19 @@ export const repository = {
       postRetirementInflationRate: baseDraft.postRetirementInflationRate,
       payoutDurationYears: baseDraft.payoutDurationYears,
       ...(baseDraft.emergencyTopUpMode ? { emergencyTopUpMode: baseDraft.emergencyTopUpMode } : {}),
-      ...(baseDraft.isCompletedSavings ? { isCompletedSavings: true } : {}),
+      isCompletedSavings: Boolean(baseDraft.isCompletedSavings),
+      fundingStrategy: baseDraft.fundingStrategy,
+      ...(baseDraft.totalEstimatedCost != null
+        ? { totalEstimatedCost: baseDraft.totalEstimatedCost }
+        : {}),
+      ...(baseDraft.requiredFundingPercent != null
+        ? { requiredFundingPercent: baseDraft.requiredFundingPercent }
+        : {}),
+      ...(baseDraft.externalFundingAmount != null
+        ? { externalFundingAmount: baseDraft.externalFundingAmount }
+        : {}),
+      ...(baseDraft.fundingSources ? { fundingSources: baseDraft.fundingSources } : {}),
+      lifecycleStatus: baseDraft.lifecycleStatus ?? 'ACTIVE',
       stepUpSchedule: baseDraft.stepUpSchedule,
       equityReturnAssumption: baseDraft.equityReturnAssumption,
       debtReturnAssumption: baseDraft.debtReturnAssumption,
@@ -878,6 +922,42 @@ export const repository = {
       safePatch.emergencyTopUpMode = patch.emergencyTopUpMode;
     if (patch.isCompletedSavings !== undefined)
       safePatch.isCompletedSavings = Boolean(patch.isCompletedSavings);
+    if (
+      patch.fundingStrategy === 'FULL_FUNDING' ||
+      patch.fundingStrategy === 'DOWN_PAYMENT' ||
+      patch.fundingStrategy === 'PARTIAL_FUNDING' ||
+      patch.fundingStrategy === 'ALREADY_FUNDED' ||
+      patch.fundingStrategy === 'HYBRID_FUNDING'
+    ) {
+      safePatch.fundingStrategy = patch.fundingStrategy;
+      if (patch.fundingStrategy === 'ALREADY_FUNDED') {
+        safePatch.isCompletedSavings = true;
+      } else if (patch.isCompletedSavings === undefined) {
+        safePatch.isCompletedSavings = false;
+      }
+    }
+    if (patch.totalEstimatedCost !== undefined) {
+      safePatch.totalEstimatedCost = Math.max(0, Number(patch.totalEstimatedCost));
+    }
+    if (patch.requiredFundingPercent !== undefined) {
+      safePatch.requiredFundingPercent = Math.max(
+        0,
+        Math.min(100, Number(patch.requiredFundingPercent))
+      );
+    }
+    if (patch.externalFundingAmount !== undefined) {
+      safePatch.externalFundingAmount = Math.max(0, Number(patch.externalFundingAmount));
+    }
+    if (Array.isArray(patch.fundingSources)) {
+      safePatch.fundingSources = patch.fundingSources.map(String).filter(Boolean);
+    }
+    if (
+      patch.lifecycleStatus === 'ACTIVE' ||
+      patch.lifecycleStatus === 'PAUSED' ||
+      patch.lifecycleStatus === 'COMPLETED'
+    ) {
+      safePatch.lifecycleStatus = patch.lifecycleStatus;
+    }
     if (patch.stepUpSchedule !== undefined) safePatch.stepUpSchedule = patch.stepUpSchedule;
     if (patch.equityReturnAssumption !== undefined)
       safePatch.equityReturnAssumption = Number(patch.equityReturnAssumption);
@@ -928,6 +1008,16 @@ export const repository = {
     }
 
     if (
+      savedGoal &&
+      (patch.lifecycleStatus === 'PAUSED' || patch.lifecycleStatus === 'COMPLETED')
+    ) {
+      await this.syncLinkedSipScheduleAmounts(
+        savedGoal,
+        savedGoal.ownerId ?? DEFAULT_OWNER_ID,
+        savedGoal.sipControl?.effectiveFromDate,
+        'PAUSE'
+      );
+    } else if (
       savedGoal &&
       (timelineChanged ||
         patch.sipControl !== undefined ||

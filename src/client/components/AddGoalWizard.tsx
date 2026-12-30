@@ -27,6 +27,7 @@ import type {
   AllocationBlock,
   CurrencyFormat,
   EmergencyTopUpMode,
+  FundingStrategy,
   GoalDoc,
   GoalType,
   StepUpTier,
@@ -253,6 +254,11 @@ export function AddGoalWizard({
   const [emergencyTopUpMode, setEmergencyTopUpMode] =
     useState<EmergencyTopUpMode>('STANDARD_SIP');
   const [isCompletedSavings, setIsCompletedSavings] = useState(false);
+  const [fundingStrategy, setFundingStrategy] = useState<FundingStrategy>('FULL_FUNDING');
+  const [totalEstimatedCost, setTotalEstimatedCost] = useState(720000);
+  const [requiredFundingPercent, setRequiredFundingPercent] = useState(100);
+  const [externalFundingAmount, setExternalFundingAmount] = useState(0);
+  const [fundingSources, setFundingSources] = useState<string[]>([]);
 
   const [submitting, setSubmitting] = useState(false);
   const { isLocked: submitLocked, runLocked: runCreateLocked } = useSubmitLock();
@@ -306,6 +312,69 @@ export function AddGoalWizard({
     setRiskProfile('BALANCED');
     setEmergencyTopUpMode('STANDARD_SIP');
     setIsCompletedSavings(false);
+    setFundingStrategy('FULL_FUNDING');
+    setTotalEstimatedCost(preset.defaultTargetToday);
+    setRequiredFundingPercent(100);
+    setExternalFundingAmount(0);
+    setFundingSources([]);
+  };
+
+  const applyFundingStrategy = (next: FundingStrategy) => {
+    setFundingStrategy(next);
+    const effectiveCost = Math.max(baseTargetNeed, totalEstimatedCost || baseTargetNeed);
+
+    if (next === 'ALREADY_FUNDED') {
+      setTotalEstimatedCost(effectiveCost);
+      setRequiredFundingPercent(100);
+      setExternalFundingAmount(0);
+      applyCompletedSavingsToggle(true);
+      return;
+    }
+
+    if (isCompletedSavings) {
+      applyCompletedSavingsToggle(false);
+    }
+
+    if (next === 'FULL_FUNDING') {
+      setTotalEstimatedCost(effectiveCost);
+      setRequiredFundingPercent(100);
+      setExternalFundingAmount(0);
+      setBaseTargetNeed(effectiveCost);
+    } else if (next === 'DOWN_PAYMENT') {
+      const pct =
+        requiredFundingPercent > 0 && requiredFundingPercent < 100
+          ? requiredFundingPercent
+          : 20;
+      const req = Math.max(10000, Math.round((effectiveCost * pct) / 100));
+      setTotalEstimatedCost(effectiveCost);
+      setRequiredFundingPercent(pct);
+      setBaseTargetNeed(req);
+      setExternalFundingAmount(Math.max(0, effectiveCost - req));
+      setFundingSources((prev) => (prev.length > 0 ? prev : ['Loan']));
+    } else if (next === 'PARTIAL_FUNDING') {
+      const pct =
+        requiredFundingPercent > 0 && requiredFundingPercent < 100
+          ? requiredFundingPercent
+          : 50;
+      const req = Math.max(10000, Math.round((effectiveCost * pct) / 100));
+      setTotalEstimatedCost(effectiveCost);
+      setRequiredFundingPercent(pct);
+      setBaseTargetNeed(req);
+      setExternalFundingAmount(Math.max(0, effectiveCost - req));
+    } else if (next === 'HYBRID_FUNDING') {
+      const ext = Math.min(externalFundingAmount, Math.max(0, effectiveCost - 10000));
+      const req = Math.max(10000, effectiveCost - ext);
+      setTotalEstimatedCost(effectiveCost);
+      setExternalFundingAmount(ext);
+      setBaseTargetNeed(req);
+      setRequiredFundingPercent(effectiveCost > 0 ? Math.round((req / effectiveCost) * 100) : 100);
+    }
+  };
+
+  const toggleFundingSource = (src: string) => {
+    setFundingSources((prev) =>
+      prev.includes(src) ? prev.filter((item) => item !== src) : [...prev, src]
+    );
   };
 
   const applyCompletedSavingsToggle = (enabled: boolean) => {
@@ -580,7 +649,16 @@ export function AddGoalWizard({
             goalType === 'RETIREMENT' ? postRetirementInflationRate : undefined,
           payoutDurationYears: goalType === 'RETIREMENT' ? 1 : payoutDurationYears,
           ...(goalType === 'EMERGENCY' ? { emergencyTopUpMode } : {}),
-          ...(goalType === 'CUSTOM' && isCompletedSavings ? { isCompletedSavings: true } : {}),
+          ...(goalType === 'CUSTOM'
+            ? {
+                isCompletedSavings: fundingStrategy === 'ALREADY_FUNDED' || isCompletedSavings,
+                fundingStrategy,
+                totalEstimatedCost: Math.max(baseTargetNeed, totalEstimatedCost || baseTargetNeed),
+                requiredFundingPercent,
+                externalFundingAmount: Math.max(0, externalFundingAmount),
+                fundingSources,
+              }
+            : {}),
           stepUpSchedule: stepUpTiers,
           equityReturnAssumption: equityReturn,
           debtReturnAssumption: debtReturn,
@@ -708,7 +786,48 @@ export function AddGoalWizard({
                 />
               </div>
 
-              {goalType !== 'RETIREMENT' && (
+              {goalType === 'CUSTOM' && (
+                <div className="sm:col-span-2 p-3 border-2 border-[var(--ink)] bg-[var(--mint)] space-y-2">
+                  <span className="block font-mono text-[11px] font-extrabold uppercase">
+                    HOW WILL YOU FUND IT?
+                  </span>
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
+                    {(
+                      [
+                        { id: 'FULL_FUNDING', label: 'Full', hint: 'Save 100%' },
+                        { id: 'DOWN_PAYMENT', label: 'Down Payment', hint: 'Part + loan' },
+                        { id: 'PARTIAL_FUNDING', label: 'Partial', hint: 'Custom %' },
+                        { id: 'ALREADY_FUNDED', label: 'Already Funded', hint: '₹0 SIP' },
+                        { id: 'HYBRID_FUNDING', label: 'Hybrid', hint: 'Mix sources' },
+                      ] as Array<{ id: FundingStrategy; label: string; hint: string }>
+                    ).map((opt) => {
+                      const active = fundingStrategy === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => applyFundingStrategy(opt.id)}
+                          className={`px-2 py-1.5 border-2 border-[var(--ink)] text-left font-mono transition-colors ${
+                            active
+                              ? 'bg-[var(--ink)] text-[var(--lime)]'
+                              : 'bg-[var(--paper)] text-[var(--ink)] hover:bg-[var(--yellow)]'
+                          }`}
+                        >
+                          <span className="block text-[10px] font-extrabold uppercase leading-tight">
+                            {opt.label}
+                          </span>
+                          <span className="block text-[9px] opacity-80 leading-tight">
+                            {opt.hint}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {goalType !== 'RETIREMENT' &&
+                !(goalType === 'CUSTOM' && fundingStrategy === 'ALREADY_FUNDED') && (
                 <div className="sm:col-span-2">
                   <label className="block font-mono text-xs uppercase mb-1.5">
                     SPEND / WITHDRAWAL DURATION (AFTER END DATE)
@@ -752,29 +871,144 @@ export function AddGoalWizard({
                 </div>
               )}
 
-              <div>
-                <label className="block font-mono text-xs uppercase mb-1.5">
-                  {goalType === 'RETIREMENT'
-                    ? 'ANNUAL EXPENSE TODAY (₹)'
-                    : payoutDurationYears > 1
-                      ? 'ANNUAL COST TODAY (₹/YR)'
-                      : 'COST TODAY (₹)'}
-                </label>
-                <input
-                  type="number"
-                  min={10000}
-                  step={50000}
-                  value={baseTargetNeed}
-                  onChange={(e) => setBaseTargetNeed(Math.max(10000, Number(e.target.value) || 0))}
-                  className="poster-input w-full px-3.5 py-2.5 text-sm font-mono tabular-nums"
-                />
-                <p className="font-mono text-[11px] mt-1 tabular-nums">
-                  {formatINR(baseTargetNeed, currencyFormat)}
-                  {goalType !== 'RETIREMENT' && payoutDurationYears > 1
-                    ? ` × ${payoutDurationYears} YRS`
-                    : ''}
-                </p>
-              </div>
+              {goalType === 'CUSTOM' &&
+              (fundingStrategy === 'DOWN_PAYMENT' ||
+                fundingStrategy === 'PARTIAL_FUNDING' ||
+                fundingStrategy === 'HYBRID_FUNDING') ? (
+                <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 border-2 border-[var(--ink)] bg-[var(--paper)]">
+                  <div>
+                    <label className="block font-mono text-xs uppercase mb-1">
+                      TOTAL PRICE (₹)
+                    </label>
+                    <input
+                      type="number"
+                      min={10000}
+                      step={50000}
+                      value={totalEstimatedCost}
+                      onChange={(e) => {
+                        const nextCost = Math.max(0, Number(e.target.value) || 0);
+                        setTotalEstimatedCost(nextCost);
+                        if (fundingStrategy === 'HYBRID_FUNDING') {
+                          const ext = Math.min(externalFundingAmount, nextCost);
+                          const req = Math.max(0, nextCost - ext);
+                          setExternalFundingAmount(ext);
+                          setBaseTargetNeed(req);
+                          setRequiredFundingPercent(
+                            nextCost > 0 ? Math.round((req / nextCost) * 100) : 100
+                          );
+                        } else {
+                          const req = Math.round((nextCost * requiredFundingPercent) / 100);
+                          setBaseTargetNeed(req);
+                          setExternalFundingAmount(Math.max(0, nextCost - req));
+                        }
+                      }}
+                      className="poster-input w-full px-3 py-2 text-sm font-mono tabular-nums"
+                    />
+                    <p className="font-mono text-[10px] mt-1 opacity-75 tabular-nums">
+                      {formatINR(totalEstimatedCost, currencyFormat)}
+                    </p>
+                  </div>
+
+                  {fundingStrategy !== 'HYBRID_FUNDING' ? (
+                    <div>
+                      <label className="block font-mono text-xs uppercase mb-1">
+                        {fundingStrategy === 'DOWN_PAYMENT' ? 'DOWN PAYMENT (%)' : 'YOUR SHARE (%)'}
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={100}
+                        value={requiredFundingPercent}
+                        onChange={(e) => {
+                          const pct = Math.max(1, Math.min(100, Number(e.target.value) || 0));
+                          const req = Math.round((totalEstimatedCost * pct) / 100);
+                          setRequiredFundingPercent(pct);
+                          setBaseTargetNeed(req);
+                          setExternalFundingAmount(Math.max(0, totalEstimatedCost - req));
+                        }}
+                        className="poster-input w-full px-3 py-2 text-sm font-mono tabular-nums"
+                      />
+                      <p className="font-mono text-[10px] mt-1 opacity-75 tabular-nums">
+                        {fundingStrategy === 'DOWN_PAYMENT' ? 'Loan' : 'Other'}:{' '}
+                        {formatINR(externalFundingAmount, currencyFormat)}
+                      </p>
+                    </div>
+                  ) : (
+                    <div>
+                      <label className="block font-mono text-xs uppercase mb-1">
+                        LOAN / OTHER (₹)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        step={25000}
+                        value={externalFundingAmount}
+                        onChange={(e) => {
+                          const ext = Math.max(0, Number(e.target.value) || 0);
+                          const req = Math.max(0, totalEstimatedCost - ext);
+                          setExternalFundingAmount(ext);
+                          setBaseTargetNeed(req);
+                          setRequiredFundingPercent(
+                            totalEstimatedCost > 0
+                              ? Math.round((req / totalEstimatedCost) * 100)
+                              : 100
+                          );
+                        }}
+                        className="poster-input w-full px-3 py-2 text-sm font-mono tabular-nums"
+                      />
+                      <p className="font-mono text-[10px] mt-1 opacity-75 tabular-nums">
+                        {formatINR(externalFundingAmount, currencyFormat)}
+                      </p>
+                    </div>
+                  )}
+
+                  <div className="flex flex-col justify-center px-3 py-2 border-2 border-[var(--ink)] bg-[var(--lime)]">
+                    <span className="font-mono text-[10px] font-bold uppercase">
+                      YOUR GOAL TARGET
+                    </span>
+                    <strong className="font-mono text-lg leading-tight tabular-nums">
+                      {formatINR(baseTargetNeed, currencyFormat)}
+                    </strong>
+                    <span className="font-mono text-[10px] opacity-80 tabular-nums">
+                      {requiredFundingPercent}% of total
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <div>
+                  <label className="block font-mono text-xs uppercase mb-1.5">
+                    {goalType === 'RETIREMENT'
+                      ? 'ANNUAL EXPENSE TODAY (₹)'
+                      : payoutDurationYears > 1
+                        ? 'ANNUAL COST TODAY (₹/YR)'
+                        : goalType === 'CUSTOM' && fundingStrategy === 'ALREADY_FUNDED'
+                          ? 'SAVED GOAL AMOUNT (₹)'
+                          : 'COST TODAY (₹)'}
+                  </label>
+                  <input
+                    type="number"
+                    min={10000}
+                    step={50000}
+                    value={baseTargetNeed}
+                    onChange={(e) => {
+                      const v = Math.max(10000, Number(e.target.value) || 0);
+                      setBaseTargetNeed(v);
+                      if (goalType === 'CUSTOM') {
+                        setTotalEstimatedCost(v);
+                        setExternalFundingAmount(0);
+                        setRequiredFundingPercent(100);
+                      }
+                    }}
+                    className="poster-input w-full px-3.5 py-2.5 text-sm font-mono tabular-nums"
+                  />
+                  <p className="font-mono text-[11px] mt-1 tabular-nums">
+                    {formatINR(baseTargetNeed, currencyFormat)}
+                    {goalType !== 'RETIREMENT' && payoutDurationYears > 1
+                      ? ` × ${payoutDurationYears} YRS`
+                      : ''}
+                  </p>
+                </div>
+              )}
 
               <div className="sm:col-span-2 p-4 border-2 border-[var(--ink)] bg-[var(--paper)] space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -963,46 +1197,84 @@ export function AddGoalWizard({
                   </div>
                 )}
 
-                {goalType === 'CUSTOM' && (
-                  <div className="mt-3 p-3 border-2 border-[var(--ink)] bg-[var(--mint)] space-y-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-mono text-[11px] font-extrabold uppercase">
-                        {isCompletedSavings
-                          ? '● COMPLETED EXISTING SAVINGS GOAL (₹0 MONTHLY SIP)'
-                          : 'ALREADY COMPLETED THIS SAVING?'}
-                      </span>
-                      <div className="flex flex-wrap items-center gap-2">
-                        {isCompletedSavings && startingCorpus > 0 && startingCorpus !== baseTargetNeed && (
-                          <button
-                            type="button"
-                            onClick={() => setBaseTargetNeed(startingCorpus)}
-                            className="px-2.5 py-1 border-2 border-[var(--ink)] bg-[var(--paper)] font-mono text-[11px] font-extrabold uppercase hover:bg-[var(--yellow)]"
-                          >
-                            MATCH TARGET ({formatINR(startingCorpus, currencyFormat)})
-                          </button>
+                {goalType === 'CUSTOM' && (() => {
+                  const remainingToFund = Math.max(0, baseTargetNeed - startingCorpus);
+                  const showSources = fundingStrategy !== 'FULL_FUNDING';
+                  const SOURCE_OPTIONS = [
+                    'Savings',
+                    'FD',
+                    'Mutual Funds',
+                    'EPF / PPF',
+                    'Loan',
+                    'Bonus',
+                  ];
+                  return (
+                    <div className="mt-3 p-3 border-2 border-[var(--ink)] bg-[var(--paper)] space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] uppercase tabular-nums">
+                        <span>
+                          <strong>GOAL {formatINR(baseTargetNeed, currencyFormat)}</strong>
+                          {' − '}
+                          SAVED {formatINR(startingCorpus, currencyFormat)}
+                          {' = '}
+                          <strong className="px-1.5 py-0.5 border border-[var(--ink)] bg-[var(--lime)]">
+                            {fundingStrategy === 'ALREADY_FUNDED' || remainingToFund === 0
+                              ? '₹0 TO INVEST'
+                              : `TO INVEST ${formatINR(remainingToFund, currencyFormat)}`}
+                          </strong>
+                        </span>
+                        {externalFundingAmount > 0 && (
+                          <span className="opacity-75">
+                            Loan / Other: {formatINR(externalFundingAmount, currencyFormat)}
+                          </span>
                         )}
-                        <button
-                          type="button"
-                          onClick={() => applyCompletedSavingsToggle(!isCompletedSavings)}
-                          className={`px-2.5 py-1 border-2 border-[var(--ink)] font-mono text-[11px] font-extrabold uppercase ${
-                            isCompletedSavings
-                              ? 'bg-[var(--ink)] text-[var(--lime)]'
-                              : 'bg-[var(--lime)] text-[var(--ink)]'
-                          }`}
-                        >
-                          {isCompletedSavings
-                            ? '✓ COMPLETED SAVINGS (₹0 SIP)'
-                            : 'STORE AS COMPLETED SAVING (₹0 SIP)'}
-                        </button>
                       </div>
+
+                      {fundingStrategy === 'ALREADY_FUNDED' && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px]">
+                          <span>✓ Tracked with ₹0 monthly SIP and no forced allocation.</span>
+                          {startingCorpus > 0 && startingCorpus !== baseTargetNeed && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setBaseTargetNeed(startingCorpus);
+                                setTotalEstimatedCost(startingCorpus);
+                              }}
+                              className="px-2 py-0.5 border border-[var(--ink)] bg-[var(--yellow)] font-extrabold uppercase"
+                            >
+                              MATCH SAVED ({formatINR(startingCorpus, currencyFormat)})
+                            </button>
+                          )}
+                        </div>
+                      )}
+
+                      {showSources && (
+                        <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-[var(--ink)]/20">
+                          <span className="font-mono text-[10px] font-bold uppercase mr-1 opacity-75">
+                            SOURCES:
+                          </span>
+                          {SOURCE_OPTIONS.map((src) => {
+                            const selected = fundingSources.includes(src);
+                            return (
+                              <button
+                                key={src}
+                                type="button"
+                                onClick={() => toggleFundingSource(src)}
+                                className={`px-2 py-0.5 border border-[var(--ink)] font-mono text-[10px] font-bold uppercase ${
+                                  selected
+                                    ? 'bg-[var(--ink)] text-[var(--lime)]'
+                                    : 'bg-[var(--paper)] text-[var(--ink)] hover:bg-[var(--yellow)]'
+                                }`}
+                              >
+                                {selected ? '✓ ' : ''}
+                                {src}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
-                    <p className="font-mono text-[11px]">
-                      {isCompletedSavings
-                        ? `Tracks your existing ${formatINR(startingCorpus, 'FULL')} (${formatINR(startingEquityCorpus, currencyFormat)} Eq + ${formatINR(startingDebtCorpus, currencyFormat)} Debt) as a completed goal with ₹0 monthly SIP and 0 automated SIP schedules.`
-                        : 'Enable to store already-saved Equity & Debt balances under this Custom goal with ₹0 monthly SIP.'}
-                    </p>
-                  </div>
-                )}
+                  );
+                })()}
               </div>
 
               {goalType === 'RETIREMENT' && (

@@ -252,4 +252,58 @@ describe('audit regression: cross-module sync & data integrity', () => {
       await repository.resetToSeedData(owner);
     }
   });
+
+  it('persists CUSTOM funding strategies and pauses active SIP schedules on lifecycleStatus=PAUSED', async () => {
+    const owner = `audit-funding-strategy-${Date.now()}`;
+    const goal = await repository.createGoal({
+      ownerId: owner,
+      name: 'Home Down Payment',
+      type: 'CUSTOM',
+      startDate: '2027-01-01',
+      durationMonths: 60,
+      baseTargetNeed: 1000000,
+      fundingStrategy: 'DOWN_PAYMENT',
+      totalEstimatedCost: 5000000,
+      requiredFundingPercent: 20,
+      externalFundingAmount: 4000000,
+      fundingSources: ['Savings', 'Loan'],
+      initialMonthlySip: 12000,
+    });
+
+    try {
+      assert.equal(goal.fundingStrategy, 'DOWN_PAYMENT');
+      assert.equal(goal.totalEstimatedCost, 5000000);
+      assert.equal(goal.requiredFundingPercent, 20);
+      assert.equal(goal.externalFundingAmount, 4000000);
+      assert.deepEqual(goal.fundingSources, ['Savings', 'Loan']);
+      assert.equal(goal.lifecycleStatus, 'ACTIVE');
+      assert.equal(goal.isCompletedSavings, false);
+
+      const schedulesBefore = (await repository.listSipSchedules(owner)).filter(
+        (s) => s.goalId === goal._id
+      );
+      assert.ok(schedulesBefore.some((s) => s.status === 'ACTIVE'));
+
+      const paused = await repository.updateGoal(
+        goal._id,
+        { lifecycleStatus: 'PAUSED', fundingStrategy: 'ALREADY_FUNDED' },
+        owner
+      );
+      assert.ok(paused);
+      assert.equal(paused.lifecycleStatus, 'PAUSED');
+      assert.equal(paused.fundingStrategy, 'ALREADY_FUNDED');
+      assert.equal(paused.isCompletedSavings, true);
+
+      const schedulesAfter = (await repository.listSipSchedules(owner)).filter(
+        (s) => s.goalId === goal._id
+      );
+      assert.equal(
+        schedulesAfter.some((s) => s.status === 'ACTIVE'),
+        false,
+        'active SIP schedules must be paused when lifecycleStatus becomes PAUSED'
+      );
+    } finally {
+      await repository.resetToSeedData(owner);
+    }
+  });
 });
