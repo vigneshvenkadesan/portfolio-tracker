@@ -124,7 +124,8 @@ export function GoalPlannerView({
   const [chartMode, setChartMode] = useState<JourneyChartMode>('TARGET_VS_PROJECTED');
   const [showOriginalOverlay, setShowOriginalOverlay] = useState(true);
   const [sipModalOpen, setSipModalOpen] = useState(false);
-  const [showSimulator, setShowSimulator] = useState(true);
+  const [activeSectionTab, setActiveSectionTab] = useState<'summary' | 'funds' | 'glide' | 'yearly'>('summary');
+  const [showSimulator, setShowSimulator] = useState(false);
   const [showGlideEditor, setShowGlideEditor] = useState(false);
   const [glideEditMode, setGlideEditMode] = useState<'BLOCKS' | 'YEARLY'>('BLOCKS');
   const [autoAlignSipOnRatioChange, setAutoAlignSipOnRatioChange] = useState(true);
@@ -1164,7 +1165,43 @@ export function GoalPlannerView({
         </div>
       </section>
 
+      {/* FOCUSED SECTION TABS (reduces vertical scroll without removing any feature) */}
+      <div
+        role="tablist"
+        aria-label="Goal planner sections"
+        className="bg-[var(--ink)] text-[var(--paper)] border-b-[3px] border-[var(--ink)] px-3 sm:px-8 py-2 flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar"
+      >
+        {(
+          [
+            { id: 'summary', label: 'SUMMARY' },
+            { id: 'funds', label: `FUNDS & SIPS${sipAlignment ? ` (${sipAlignment.fundHoldings.length})` : ''}` },
+            { id: 'glide', label: 'GLIDE PATH' },
+            { id: 'yearly', label: 'YEARLY PLAN' },
+          ] as const
+        ).map((tab) => {
+          const active = activeSectionTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setActiveSectionTab(tab.id)}
+              className={`min-h-[36px] sm:min-h-[40px] px-3 sm:px-4 font-mono text-[11px] sm:text-xs font-extrabold uppercase whitespace-nowrap shrink-0 border-2 transition-colors ${
+                active
+                  ? 'bg-[var(--lime)] text-[var(--ink)] border-[var(--lime)]'
+                  : 'border-[var(--paper)]/45 text-[var(--paper)] hover:border-[var(--lime)]'
+              }`}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+
       {/* BAND 2: WEALTH CURVE CHART (INK) */}
+      {activeSectionTab === 'summary' && (
+      <>
       <section className="on-ink poster-band bg-[var(--ink)] text-[var(--paper)]">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 sm:gap-4 mb-3 sm:mb-5">
           <div className="flex flex-wrap items-center gap-2">
@@ -1762,8 +1799,11 @@ export function GoalPlannerView({
           </div>
         </section>
       )}
+      </>
+      )}
 
       {/* BAND 3: EQUITY-TO-DEBT GLIDE PATH (PAPER + INK CHART + MINT EDITOR) */}
+      {activeSectionTab === 'glide' && (
       <section className="poster-band bg-[var(--paper)] text-[var(--ink)]">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <div>
@@ -2101,8 +2141,10 @@ export function GoalPlannerView({
           </div>
         )}
       </section>
+      )}
 
       {/* BAND 4: SPLIT — SIP PLAN (LILAC) BESIDE REBALANCE (YELLOW) */}
+      {activeSectionTab === 'summary' && (
       <section className="w-full grid grid-cols-1 xl:grid-cols-2 border-b-[3px] border-[var(--ink)]">
         {/* Left: SIP PLAN (LILAC) */}
         <div className="bg-[var(--lilac)] text-[var(--ink)] px-4 py-5 sm:px-8 sm:py-6 space-y-5">
@@ -2822,9 +2864,10 @@ export function GoalPlannerView({
           </div>
         </div>
       </section>
+      )}
 
       {/* BAND 4.5: AUTOMATED SIP ANALYSIS, YEAR-END REBALANCE & FUND HOLDINGS (PAPER) */}
-      {sipAlignment && (
+      {activeSectionTab === 'funds' && sipAlignment && (
         <section className="poster-band bg-[var(--paper)] text-[var(--ink)] space-y-6">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div>
@@ -3407,6 +3450,8 @@ export function GoalPlannerView({
       )}
 
       {/* BAND 5: TWO-SHEET YEARLY WORKBOOK (MINT) */}
+      {activeSectionTab === 'yearly' && (
+      <>
       <section className="poster-band bg-[var(--mint)] text-[var(--ink)]">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-4">
           <button
@@ -4065,6 +4110,8 @@ export function GoalPlannerView({
           </table>
         </div>
       </section>
+      </>
+      )}
 
       <SipModifyModal
         open={sipModalOpen}
