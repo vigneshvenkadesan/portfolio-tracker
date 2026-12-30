@@ -597,3 +597,41 @@ export async function resetPasswordWithToken(params: {
   await revokeAllUserSessions(userDoc._id);
   return { reset: true };
 }
+
+/**
+ * Permanently deletes a user account, all sessions, password reset tokens,
+ * and every financial record owned by that user across all 8 collections.
+ * Never affects any other user's data.
+ */
+export async function deleteUserAccount(userId: string): Promise<{ deleted: boolean }> {
+  if (!userId) throw new AuthError('Invalid user ID.', 400);
+
+  if (isMongoConnected()) {
+    if (!mongoose.Types.ObjectId.isValid(userId)) {
+      throw new AuthError('Invalid user ID.', 400);
+    }
+    const oid = new mongoose.Types.ObjectId(userId);
+    await Promise.all([
+      GoalModel.deleteMany({ ownerId: userId }),
+      InvestmentModel.deleteMany({ ownerId: userId }),
+      RedemptionModel.deleteMany({ ownerId: userId }),
+      HoldingModel.deleteMany({ ownerId: userId }),
+      FolioGoalMappingModel.deleteMany({ ownerId: userId }),
+      PortfolioSnapshotModel.deleteMany({ ownerId: userId }),
+      SipScheduleModel.deleteMany({ ownerId: userId }),
+      UserSettingsModel.deleteMany({ ownerId: userId }),
+      SessionModel.deleteMany({ userId: oid }),
+      PasswordResetTokenModel.deleteMany({ userId: oid }),
+    ]);
+    const res = await UserModel.findByIdAndDelete(oid);
+    return { deleted: Boolean(res) };
+  }
+
+  const db = readLocalAuth();
+  const before = db.users.length;
+  db.users = db.users.filter((u) => u._id !== userId);
+  db.sessions = db.sessions.filter((s) => s.userId !== userId);
+  db.resetTokens = db.resetTokens.filter((t) => t.userId !== userId);
+  writeLocalAuth(db);
+  return { deleted: db.users.length !== before };
+}

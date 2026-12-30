@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Download, FileSpreadsheet, Plus, RotateCcw, Trash2 } from 'lucide-react';
-import type { CurrencyFormat, FolioGoalMappingDoc, GoalDoc } from '../../shared/types.ts';
+import { useRouter } from 'next/navigation';
+import { AlertTriangle, Download, FileSpreadsheet, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import type { AuthUser, CurrencyFormat, FolioGoalMappingDoc, GoalDoc } from '../../shared/types.ts';
 import { api, type SettingsResponse } from '../api.ts';
 import { ActionButtonContent, useSubmitLock } from '../loadingUX.tsx';
 
@@ -8,6 +9,7 @@ interface SettingsViewProps {
   settings: SettingsResponse;
   goals: GoalDoc[];
   folioMappings: FolioGoalMappingDoc[];
+  currentUser?: AuthUser | null;
   onUpdateSettings: (patch: Partial<SettingsResponse>) => Promise<void>;
   onRefresh: () => Promise<void>;
 }
@@ -16,15 +18,36 @@ export function SettingsView({
   settings,
   goals,
   folioMappings,
+  currentUser,
   onUpdateSettings,
   onRefresh,
 }: SettingsViewProps) {
+  const router = useRouter();
   const [folioNumber, setFolioNumber] = useState('');
   const [schemeName, setSchemeName] = useState('');
   const [isin, setIsin] = useState('');
   const [defaultGoalId, setDefaultGoalId] = useState(goals[0]?._id ?? '');
   const [resetting, setResetting] = useState(false);
   const { isLocked: resetLocked, runLocked: runResetLocked } = useSubmitLock();
+  const [deleteConfirmText, setDeleteConfirmText] = useState('');
+  const [deletingProfile, setDeletingProfile] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const { isLocked: deleteLocked, runLocked: runDeleteLocked } = useSubmitLock();
+
+  const handleDeleteProfile = () =>
+    runDeleteLocked(async () => {
+      if (deleteConfirmText.trim().toUpperCase() !== 'DELETE') return;
+      setDeleteError(null);
+      setDeletingProfile(true);
+      try {
+        await api.deleteAccount();
+        router.replace('/login');
+        router.refresh();
+      } catch (err) {
+        setDeleteError(err instanceof Error ? err.message : 'Unable to delete profile');
+        setDeletingProfile(false);
+      }
+    });
 
   useEffect(() => {
     setDefaultGoalId((prev) =>
@@ -321,6 +344,62 @@ export function SettingsView({
               ))}
             </tbody>
           </table>
+        </div>
+      </section>
+
+      {/* DANGER ZONE: DELETE PROFILE & ALL DATA */}
+      <section className="poster-band bg-[var(--yellow)] text-[var(--ink)] space-y-4">
+        <div className="flex items-start gap-3">
+          <AlertTriangle className="w-6 h-6 shrink-0 text-[var(--loss)] mt-0.5" />
+          <div>
+            <h2 className="poster-section-title text-[var(--loss)]">DELETE PROFILE</h2>
+            <p className="mt-1 font-mono text-xs uppercase">
+              {currentUser?.email ? `${currentUser.email} · ` : ''}
+              PERMANENTLY DELETES YOUR ACCOUNT, GOALS, HOLDINGS, SIP SCHEDULES, TRANSACTIONS, SNAPSHOTS, AND SETTINGS. THIS CANNOT BE UNDONE.
+            </p>
+          </div>
+        </div>
+
+        {deleteError && (
+          <div
+            role="alert"
+            className="p-3 bg-[var(--paper)] border-2 border-[var(--loss)] font-mono text-xs text-[var(--loss)] font-bold uppercase"
+          >
+            ▼ {deleteError}
+          </div>
+        )}
+
+        <div className="flex flex-col sm:flex-row sm:items-end gap-3 pt-2 border-t-[3px] border-[var(--ink)]">
+          <label className="block flex-1 max-w-xs">
+            <span className="block font-mono text-[11px] font-extrabold uppercase mb-1">
+              TYPE <strong>DELETE</strong> TO CONFIRM
+            </span>
+            <input
+              type="text"
+              value={deleteConfirmText}
+              onChange={(e) => setDeleteConfirmText(e.target.value)}
+              placeholder="DELETE"
+              autoComplete="off"
+              className="poster-input w-full px-3 py-2 font-mono text-sm uppercase"
+            />
+          </label>
+          <button
+            type="button"
+            disabled={
+              deleteConfirmText.trim().toUpperCase() !== 'DELETE' ||
+              deletingProfile ||
+              deleteLocked
+            }
+            onClick={handleDeleteProfile}
+            className="min-h-[44px] px-5 border-[3px] border-[var(--ink)] bg-[var(--loss)] text-[var(--paper)] font-mono text-xs font-extrabold uppercase inline-flex items-center justify-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
+          >
+            <ActionButtonContent
+              busy={deletingProfile || deleteLocked}
+              idleLabel="DELETE PROFILE & ALL DATA"
+              busyLabel="DELETING..."
+              idleIcon={<Trash2 className="w-4 h-4" />}
+            />
+          </button>
         </div>
       </section>
     </div>

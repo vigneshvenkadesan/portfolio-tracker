@@ -775,6 +775,18 @@ function normalizeNarrationPatternKey(narration: string, isNegative: boolean): s
 
 function normalizeFundType(raw: string | undefined, schemeName: string): FundType {
   const lower = schemeName.toLowerCase();
+  const isPpfas = lower.includes('ppfas') || lower.includes('parag parikh');
+  if (!isPpfas && (lower.includes('ppf') || lower.includes('public provident'))) return 'PPF';
+  if (
+    lower.includes('epf') ||
+    lower.includes('epfo') ||
+    lower.includes('employee provident') ||
+    lower.includes("employees' provident") ||
+    lower.includes('pf passbook') ||
+    lower.includes('provident fund')
+  ) {
+    return 'EPF';
+  }
   if (lower.includes('liquid') || lower.includes('overnight')) return 'LIQUID';
   if (
     lower.includes('money market') ||
@@ -801,6 +813,16 @@ function inferCategory(raw: string | undefined, schemeName: string): string {
     return cleaned;
   }
   const lower = schemeName.toLowerCase();
+  const isPpfas = lower.includes('ppfas') || lower.includes('parag parikh');
+  if (!isPpfas && (lower.includes('ppf') || lower.includes('public provident'))) return 'PPF';
+  if (
+    lower.includes('epf') ||
+    lower.includes('epfo') ||
+    lower.includes('provident fund') ||
+    lower.includes('pf passbook')
+  ) {
+    return 'EPF';
+  }
   if (lower.includes('nifty next 50')) return 'Index (Next 50)';
   if (lower.includes('nifty 50') || lower.includes('sensex') || lower.includes('index')) return 'Index';
   if (lower.includes('flexi cap') || lower.includes('flexicap')) return 'Flexi Cap';
@@ -1003,7 +1025,15 @@ async function extractUnstructuredTextWithGemini(params: {
       (activeModel, abortSignal) =>
         ai.models.generateContent({
           model: activeModel,
-          contents: `Extract all mutual fund transactions from this statement text into JSON:\n\n${chunkText}`,
+          contents: `Extract ALL investment transactions from this Indian financial statement (supports Mutual Fund CAMS/KFintech/MFCentral CAS, EPF Member Passbook, and PPF Passbook/Bank statements) into JSON.
+Rules:
+- Mutual Fund statements: extract date (YYYY-MM-DD), folioNumber, isin, fundHouse, schemeName, transactionType (SIP, PURCHASE, SWITCH_IN, SWITCH_OUT, REDEMPTION, DIVIDEND, STAMP_DUTY), amount, units, nav, description.
+- EPF Passbook statements: set fundHouse="EPFO", schemeName="EPF Passbook", folioNumber=Member ID or UAN (fallback "EPF-ACCOUNT"). Extract monthly Employee Share + Employer Share deposits as transactionType="SIP" (ignore EPS/Pension column). Extract annual interest credits as transactionType="PURCHASE" with description including "Interest". For EPF rows without NAV/units, set nav=1 and units=amount. Withdrawals use transactionType="REDEMPTION".
+- PPF statements: set fundHouse=Bank/Post Office name (fallback "PPF"), schemeName="PPF Account", folioNumber=PPF Account No (fallback "PPF-ACCOUNT"). Extract regular monthly deposits as transactionType="SIP" and one-time/annual deposits or interest credits as transactionType="PURCHASE". Set nav=1 and units=amount when missing. Withdrawals use transactionType="REDEMPTION".
+- Return every deposit/contribution/interest row as an individual JSON object (do not merge rows).
+
+Statement text:
+${chunkText}`,
           config: {
             ...buildThinkingConfig(activeModel),
             abortSignal,
@@ -1044,12 +1074,26 @@ async function extractUnstructuredTextWithGemini(params: {
   for (const it of Array.isArray(items) ? items : []) {
     const folio = normalizeFolioNumber(it.folioNumber || 'UNKNOWN');
     const scheme = cleanSchemeName(it.schemeName || 'Unknown Scheme');
+    const lowerScheme = scheme.toLowerCase();
+    const isPpfas = lowerScheme.includes('ppfas') || lowerScheme.includes('parag parikh');
+    const isEpf =
+      lowerScheme.includes('epf') ||
+      lowerScheme.includes('epfo') ||
+      lowerScheme.includes('employee provident') ||
+      lowerScheme.includes('pf passbook');
+    const isPpf = !isPpfas && (lowerScheme.includes('ppf') || lowerScheme.includes('public provident'));
+    const defaultFundHouse = isEpf
+      ? 'EPFO'
+      : isPpf
+        ? 'PPF'
+        : `${scheme.split(' ')[0]} Mutual Fund`;
+
     const key = makePortfolioKey(folio, scheme);
     let block = grouped.get(key);
     if (!block) {
       block = {
         blockId: grouped.size,
-        fundHouse: String(it.fundHouse || `${scheme.split(' ')[0]} Mutual Fund`).trim(),
+        fundHouse: String(it.fundHouse || defaultFundHouse).trim(),
         folioNumber: folio,
         isin: String(it.isin || '').trim(),
         schemeHeader: scheme,
@@ -1064,12 +1108,21 @@ async function extractUnstructuredTextWithGemini(params: {
       Number(it.units) < 0 ||
       ['REDEMPTION', 'SWITCH_OUT'].includes(String(it.transactionType || '').toUpperCase());
 
+    const cleanAmt = Math.abs(Number(it.amount) || 0);
+    let cleanUnits = Math.abs(Number(it.units) || 0);
+    let cleanNav = Math.abs(Number(it.nav) || 0);
+    // For EPF/PPF passbooks with rupee-only amounts, use ₹1 unit convention so FIFO values match INR balance exactly
+    if ((isEpf || isPpf) && cleanAmt > 0 && cleanNav <= 0 && cleanUnits <= 0) {
+      cleanNav = 1;
+      cleanUnits = cleanAmt;
+    }
+
     block.parsedRows.push({
       date: normalizeDate(it.date),
       narration: String(it.description || it.transactionType || '').trim(),
-      amount: Math.abs(Number(it.amount) || 0),
-      units: Math.abs(Number(it.units) || 0),
-      nav: Math.abs(Number(it.nav) || 0),
+      amount: cleanAmt,
+      units: cleanUnits,
+      nav: cleanNav,
       isNegative: isNeg,
     });
   }

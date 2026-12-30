@@ -155,7 +155,7 @@ export function CamsImportView({
         let result: CamsExtractionResponse;
         if (inputMode === 'pdf') {
           if (!selectedFile) {
-            throw new Error('Select a CAMS / KFintech / MFCentral PDF statement first.');
+            throw new Error('Select a CAMS / KFintech / MFCentral / EPF / PPF PDF or CSV statement first.');
           }
           const formData = new FormData();
           formData.append('file', selectedFile);
@@ -434,7 +434,7 @@ export function CamsImportView({
         <div className="flex flex-row items-end justify-between gap-2 sm:gap-4">
           <div>
             <p className="hidden sm:block font-mono text-xs uppercase tracking-wider">
-              CAMS / KFINTECH / MFCENTRAL CAS EXTRACTOR
+              CAMS / KFINTECH / MFCENTRAL / EPF / PPF EXTRACTOR
             </p>
             <h1 className="sm:mt-1 poster-display text-2xl sm:text-6xl uppercase leading-none">
               <span className="sm:hidden">IMPORT</span>

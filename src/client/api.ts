@@ -94,6 +94,7 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   logout: () => request<{ loggedOut: boolean }>('/api/auth/logout', { method: 'POST' }),
+  deleteAccount: () => request<{ deleted: boolean }>('/api/auth/delete-account', { method: 'DELETE' }),
   forgotPassword: (email: string) =>
     request<{ ok: boolean; message: string; devResetUrl?: string }>('/api/auth/forgot-password', {
       method: 'POST',

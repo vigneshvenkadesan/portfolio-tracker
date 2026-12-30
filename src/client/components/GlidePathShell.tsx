@@ -500,6 +500,7 @@ export function GlidePathShell() {
                 settings={settings}
                 goals={goals}
                 folioMappings={folioMappings}
+                currentUser={currentUser}
                 onUpdateSettings={handleUpdateSettings}
                 onRefresh={fetchAll}
               />
